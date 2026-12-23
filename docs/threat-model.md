@@ -146,7 +146,8 @@ routing that depends on it.
 
 | Packet | Signed | Why |
 |---|---|---|
-| `ROUTE` 0x04 | Always | A2 — highest-value target, and a bounded, predictable 60s cadence |
+| `ROUTE` 0x04 | Always | A2 — highest-value target, and rare since [`routing.md`](routing.md) REV 0.2 |
+| `BEACON` 0x07 | Always | A forged one makes an absent address look present; one per silent node per 300s |
 | `BROADCAST` 0x03 | Always | A3 — highest consequence, and rare |
 | `APP_DATA` 0x10 | Always | A5 — executable code |
 | `IDENT` (new) | Always, self-signed | Identity records must carry their own proof |
@@ -171,7 +172,11 @@ covers every attack in the list that authentication can address at all.
 0x80` means "a 64-byte Ed25519 signature follows the payload". No new
 header field, no bytes spent on negotiation.
 
-The signature covers `LEN ‖ SRC ‖ DST ‖ SEQ ‖ TYPE ‖ PAYLOAD`. `CRC16` is
+The signature covers `LEN ‖ SRC ‖ DST ‖ SEQ ‖ TYPE ‖ PAYLOAD`, **with `TYPE`
+bit 6 (`RELAYED`) taken as zero**: relays set that bit, and a signature over
+the byte as transmitted would fail at the second hop. The bit itself is
+therefore unauthenticated, and clearing it in a replayed packet makes a
+distant node look adjacent. `LEN` does not count the signature. `CRC16` is
 computed over everything including the signature — it is there for bit
 errors, not for security, and this ordering keeps it that way.
 
@@ -238,7 +243,11 @@ from spending their own airtime to make everyone else's worse.
 
 `ROUTE` does not scale, independently of anything security-related.
 
-A full-size advertisement occupies the channel for ~920ms. At the specified
+**Since fixed — see [`routing.md`](routing.md).** The table below assumes
+every node advertises a full 51-row table; twenty nodes on an isolated
+segment measured 13.2%, not 30.7%. The conclusion held either way.
+
+A full-size advertisement occupies the channel for ~920ms. At the then-specified
 60s interval:
 
 | Neighbours | Channel used by routing | With signatures |

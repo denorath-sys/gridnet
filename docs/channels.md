@@ -13,7 +13,10 @@ powerline; it is the only thing that joins anything the powerline cannot.
 This document works out what each channel actually reaches, and what the
 routing layer should do with two interfaces instead of a ranked pair.
 
-Nothing here is implemented.
+C4's costs are implemented in [`tools/protocol-sim`](../tools/protocol-sim/),
+which keeps neighbours and routes per interface as C3 asks. Choosing the
+outgoing interface by cost is not: the simulator still sends on PLC unless the
+line is marked damaged.
 
 ## Wi-Fi is doing two unrelated jobs
 
