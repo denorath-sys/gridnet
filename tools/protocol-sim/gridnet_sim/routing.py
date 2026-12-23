@@ -27,8 +27,15 @@ TIMER_JITTER = 0.1
 
 # Bounds on what strangers can put in our tables (docs/threat-model.md D9).
 MAX_STRANGE_NEIGHBOURS = 64  # per interface
-MAX_ROUTES = 256
-MAX_STRANGE_ROUTES = 128  # of those, through neighbours that are strangers
+MAX_ROUTES = 192
+MAX_STRANGE_ROUTES = 96  # of those, through neighbours that are strangers
+
+# Every address we remember anything about, on any interface: neighbours,
+# routes, and lost destinations whose poison is still being repeated. The
+# firmware keeps one 28-byte record for each. Strangers can take up at most
+# 2 x 64 + 96 of them.
+MAX_DESTINATIONS = 256
+MAX_ASKED = 16  # destinations we remember asking for, or refusing, lately
 
 
 def _stale_after(interval: float) -> float:
@@ -83,13 +90,14 @@ class Interface:
 
     medium: Medium
     neighbours: Dict[Address, float] = field(default_factory=dict)  # directly audible -> last heard, proven
-    overheard: Dict[Address, float] = field(default_factory=dict)  # same, but only by the name on the packet
+    overheard: Dict[Address, float] = field(default_factory=dict)  # of those: last heard, signed or not
     advertised: Dict[Address, int] = field(default_factory=dict)  # what we last told this medium
     withdrawn: Dict[Address, float] = field(default_factory=dict)  # poisoned -> repeat in syncs until
     wanted: Dict[Address, float] = field(default_factory=dict)  # audible to us, but someone asked -> until
     pending: Set[Address] = field(default_factory=set)  # changed since last advertised
     answers: Set[Address] = field(default_factory=set)  # owed to someone who asked, changed or not
     flush_scheduled: bool = False
+    announce_scheduled: bool = False
     last_triggered: float = _NEVER
     last_transmit: float = _NEVER  # our last own, signed transmission: what a beacon would only repeat
 
@@ -201,8 +209,9 @@ class Router:
     def on_overheard(self, pkt: Packet, medium: Medium) -> None:
         """Somebody using the name pkt.src is in earshot. Enough to excuse a
         lost packet (see distrust), not to believe in a neighbour."""
-        if not pkt.relayed:
-            self._interface(medium).overheard[pkt.src] = self.sim.now
+        iface = self._interface(medium)
+        if not pkt.relayed and pkt.src in iface.neighbours:
+            iface.overheard[pkt.src] = self.sim.now
 
     def on_receive(self, pkt: Packet, medium: Medium) -> None:
         """Passive discovery (R1): whoever transmitted this is one hop away.
@@ -218,7 +227,9 @@ class Router:
             strangers = sum(not self._is_acquaintance(a) for a in iface.neighbours)
             if strangers >= MAX_STRANGE_NEIGHBOURS:
                 return
-        iface.neighbours[pkt.src] = self.sim.now
+        if new and not self._make_room_for(pkt.src):
+            return
+        iface.neighbours[pkt.src] = iface.overheard[pkt.src] = self.sim.now
         if new:
             self.sim.log(f"{self.address}: hears {pkt.src} on {medium.name}")
             entry = self.table.get(pkt.src)
@@ -228,10 +239,14 @@ class Router:
 
     def on_route(self, pkt: Packet, medium: Medium) -> None:
         iface = self._interface(medium)
+        if not self._audible(pkt.src, iface):
+            return  # no room for this neighbour, so none for what it knows
         for addr, cost in unpack_route_entries(pkt.payload):
             if addr == self.address:
-                if cost >= COST_INFINITY and self.sim.now - iface.last_transmit >= TRIGGER_MIN_INTERVAL:
-                    self.sim.schedule(self._rng.uniform(0, TRIGGER_DELAY_MIN), lambda: self._announce(iface))
+                recently = self.sim.now - iface.last_transmit < TRIGGER_MIN_INTERVAL
+                if cost >= COST_INFINITY and not recently and not iface.announce_scheduled:
+                    iface.announce_scheduled = True
+                    self.sim.schedule(self._rng.uniform(0, TRIGGER_DELAY_MIN), lambda: self._answer_for_ourselves(iface))
                 continue
             self._stand_down(addr, cost, iface)
             total = cost + medium.hop_cost
@@ -251,7 +266,7 @@ class Router:
             return
         if entry is not None and not ours and cost >= entry.cost:
             return
-        if entry is None and not self._room_for_route_via(via):
+        if entry is None and not (self._room_for_route_via(via) and self._make_room_for(addr)):
             return
         self.table[addr] = RouteEntry(cost=cost, next_hop=via, interface=iface, last_seen=self.sim.now)
         if entry is None or entry.cost != cost or not ours:
@@ -264,6 +279,38 @@ class Router:
         if self._is_acquaintance(neighbour):
             return True
         return sum(not self._is_acquaintance(e.next_hop) for e in self.table.values()) < MAX_STRANGE_ROUTES
+
+    def _make_room_for(self, addr: Address) -> bool:
+        """May we start remembering `addr`? If we are full, the lost
+        destination that would be forgotten soonest makes room, unless its
+        loss has yet to be advertised."""
+        known = set(self.table)
+        for i in self.interfaces:
+            known.update(i.neighbours, i.advertised, i.withdrawn, i.wanted, i.pending, i.answers)
+        if addr in known or len(known) < MAX_DESTINATIONS:
+            return True
+        lost = known.difference(self.table, *(i.neighbours for i in self.interfaces), *(i.pending for i in self.interfaces))
+        if not lost:
+            return False
+
+        def until(a: Address) -> float:
+            return max(max(i.withdrawn.get(a, _NEVER), i.wanted.get(a, _NEVER)) for i in self.interfaces)
+
+        victim = min(lost, key=lambda a: (until(a), a))
+        for i in self.interfaces:
+            for memory in (i.advertised, i.withdrawn, i.wanted):
+                memory.pop(victim, None)
+            i.answers.discard(victim)
+        return True
+
+    def _forget_neighbour(self, addr: Address, iface: Interface) -> None:
+        """And everything routed through it."""
+        del iface.neighbours[addr]
+        del iface.overheard[addr]
+        for dest, entry in list(self.table.items()):
+            if entry.next_hop == addr and entry.interface is iface:
+                self._unlearn(dest, addr, iface)
+        self._changed(addr)
 
     def _unlearn(self, addr: Address, via: Address, iface: Interface) -> None:
         entry = self.table.get(addr)
@@ -282,7 +329,7 @@ class Router:
         must stop, and anyone with another way should speak up."""
         if self.sim.now - self._last_query.get(addr, _NEVER) < QUERY_INTERVAL:
             return
-        self._last_query[addr] = self.sim.now
+        self._note(self._last_query, addr)
         self.sim.log(f"{self.address}: asking for a route to {addr}")
         for iface in self.interfaces:
             self._send(iface.medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
@@ -292,8 +339,13 @@ class Router:
         they missed the poison. Say it again."""
         if self.sim.now - self._last_refusal.get(addr, _NEVER) < TRIGGER_MIN_INTERVAL or not self._may_refuse():
             return
-        self._last_refusal[addr] = self.sim.now
+        self._note(self._last_refusal, addr)
         self._send(medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
+
+    def _note(self, asked: Dict[Address, float], addr: Address) -> None:
+        if addr not in asked and len(asked) >= MAX_ASKED:
+            del asked[min(asked, key=lambda a: (asked[a], a))]
+        asked[addr] = self.sim.now
 
     def distrust(self, addr: Address, path: Path, since: float) -> None:
         """A packet sent to `addr` along `path` at time `since` got no answer,
@@ -305,8 +357,8 @@ class Router:
             return  # still there; the packet was just lost
         self.sim.log(f"{self.address}: gives up on {path.next_hop} on {path.medium.name}")
         if path.next_hop == addr:
-            if iface.neighbours.pop(addr, None) is not None:
-                self._changed(addr)
+            if addr in iface.neighbours:
+                self._forget_neighbour(addr, iface)
         else:
             self._unlearn(addr, path.next_hop, iface)
 
@@ -396,6 +448,10 @@ class Router:
     def _announce(self, iface: Interface) -> None:
         self._send(iface.medium, MessageType.BEACON, b"")
 
+    def _answer_for_ourselves(self, iface: Interface) -> None:
+        iface.announce_scheduled = False
+        self._announce(iface)
+
     def _beacon(self, iface: Interface) -> None:
         """R2: only a node that has said nothing of its own for a whole
         interval has to announce itself."""
@@ -408,7 +464,7 @@ class Router:
         return self._rng.uniform(0, window)
 
     def _jittered(self, interval: float) -> float:
-        return interval * (1 + self._rng.uniform(0, TIMER_JITTER))
+        return interval + self._rng.uniform(0, interval * TIMER_JITTER)
 
     def _sweep(self) -> None:
         """Forget neighbours gone quiet, everything routed through them, and
@@ -417,12 +473,10 @@ class Router:
         for iface in self.interfaces:
             for addr, heard in list(iface.neighbours.items()):
                 if now - heard > NEIGHBOUR_STALE:
-                    del iface.neighbours[addr]
                     self.sim.log(f"{self.address}: no longer hears {addr} on {iface.medium.name}")
-                    for dest, entry in list(self.table.items()):
-                        if entry.next_hop == addr and entry.interface is iface:
-                            self._unlearn(dest, addr, iface)
-                    self._changed(addr)
+                    self._forget_neighbour(addr, iface)
+            for addr in [a for a, until in iface.wanted.items() if now >= until]:
+                del iface.wanted[addr]
         for addr, entry in list(self.table.items()):
             if now - entry.last_seen > ROUTE_STALE:
                 self._unlearn(addr, entry.next_hop, entry.interface)

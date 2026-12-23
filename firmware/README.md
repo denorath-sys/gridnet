@@ -8,23 +8,35 @@ table.
 |---|---|
 | [`src/protocol/packet.c`](src/protocol/packet.h) | Encoding, decoding, relaying, and the bytes a signature covers |
 | [`src/protocol/stream.c`](src/protocol/stream.h) | Finding packets on a UART, past lost and damaged bytes |
-| Everything else below | Not started |
+| [`src/router/router.c`](src/router/router.h) | Neighbours, beacons, routes: who can be reached and by which way ([`docs/routing.md`](../docs/routing.md) R1–R7) |
+| Everything else below | Not started. In particular, nothing forwards or retries messages yet |
 
-It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC it
-takes 1.4 KB of flash, at most about 100 bytes of stack, and 260 bytes of RAM
-for each UART receiver.
-Nothing has run on the target.
+It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
+
+| | Flash | RAM |
+|---|---|---|
+| Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
+| Router | 6.7 KB | 7.6 KB, of the 32 KB there are |
+
+The router needs roughly 500 bytes of stack, plus what its `send` callback
+takes. Nothing has run on the target.
 
 ## Tests
 
 ```bash
-make -C firmware/tests
+make -j4 -C firmware/tests
 ```
 
 This needs a C compiler and Python 3. It builds the code for the PC and holds it
 to [`tools/protocol-sim`](../tools/protocol-sim/): both must produce the same
 bytes and reach the same verdict on damaged packets. A second program feeds it
 damaged and random input under the address and undefined-behaviour sanitizers.
+
+The router is tested in three ways. It runs in lockstep with the simulator's: the
+same events, and after each the same packets sent, the same next deadline and the
+same routes. It replaces the simulator's in every node of whole networks, which
+have to pass the simulator's own tests. And it gets random packets under the
+sanitizers.
 
 Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
@@ -49,7 +61,7 @@ firmware/
 │   ├── protocol/          ← Packet format (exists)
 │   ├── plc/               ← ST7580 driver
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
-│   ├── router/            ← Mesh routing, store-and-forward
+│   ├── router/            ← Mesh routing (exists), store-and-forward
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox

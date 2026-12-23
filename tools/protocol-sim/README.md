@@ -56,7 +56,7 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 132 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`. 136 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -259,6 +259,19 @@ The specification allowed 256 bytes of payload, up to 341 bytes for the modem to
 carry with header, signature and CRC. The ST7580 delivers at most
 251. Nothing here noticed, because the simulated medium takes any length. It
 came up when the format was written in C. Payloads are now at most 230 bytes, 166 if signed.
+
+### 17. FIXED (design) — the router could remember without limit
+
+Neighbours and routes were bounded, and what is left of them was not. Every
+route a neighbour announces and takes back leaves a poison to repeat for 11
+minutes, every unsigned packet left the name it carried, every question the
+destination asked for. A PC does not notice; a microcontroller with 32 KB has to
+say how much. All of it now fits 256 addresses, see
+[`docs/routing.md`](../../docs/routing.md), "Memory".
+
+Two smaller things came up in the same work: giving up on a neighbour kept the
+routes through it, and a node that several others asked for at once sent as many
+beacons.
 
 ## Assumptions made where the docs didn't specify a value
 

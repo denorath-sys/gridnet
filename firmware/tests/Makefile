@@ -3,25 +3,32 @@
 
 CC ?= cc
 PYTHON ?= python3
-PROTOCOL = ../src/protocol
-SOURCES = $(wildcard $(PROTOCOL)/*.c)
-HEADERS = $(wildcard $(PROTOCOL)/*.h)
-CFLAGS = -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -I$(PROTOCOL)
+SOURCES = $(wildcard ../src/protocol/*.c ../src/router/*.c)
+HEADERS = $(wildcard ../src/protocol/*.h ../src/router/*.h)
+CFLAGS = -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -I../src/protocol -I../src/router
+# Under the sanitizers: hostile input must not make the code read or write
+# outside its buffers.
+SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-.PHONY: test clean
-test: build/libprotocol.so build/stress
-	./build/stress
-	$(PYTHON) -m unittest -v test_against_simulator
+TESTS = test_against_simulator test_router test_router_in_simulator
 
-build/libprotocol.so: $(SOURCES) $(HEADERS)
+# They do not depend on each other: `make -j` runs them side by side.
+.PHONY: test clean stress stress_router $(TESTS)
+test: stress stress_router $(TESTS)
+
+stress stress_router: %: build/%
+	./build/$@
+
+$(TESTS): build/libgridnet.so
+	$(PYTHON) -m unittest $@
+
+build/libgridnet.so: $(SOURCES) $(HEADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -O2 -shared -fPIC $(SOURCES) -o $@
 
-# Under the sanitizers: hostile input must not make the decoder read or write
-# outside its buffers.
-build/stress: stress.c $(SOURCES) $(HEADERS)
+build/%: %.c $(SOURCES) $(HEADERS)
 	@mkdir -p build
-	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all stress.c $(SOURCES) -o $@
+	$(CC) $(CFLAGS) $(SANITIZE) $< $(SOURCES) -o $@
 
 clean:
 	rm -rf build
