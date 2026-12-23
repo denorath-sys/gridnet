@@ -222,7 +222,7 @@ class TestStream(Case):
             self.assertEqual([p for p in got if p != victim], [before, *after])
 
     def test_impossible_length_is_not_waited_for(self):
-        pkt = self.packet()
+        pkt = self.packet(max_payload=20)  # short, so that a full buffer does not hide it
         for length in (b"\xff\xff", b"\x00\xe7"):  # 65535, and one more than fits
             self.assertEqual(self.feed(PREFIX + length + pkt.encode()), [pkt])
 
