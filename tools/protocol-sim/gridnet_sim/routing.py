@@ -126,6 +126,7 @@ class Router:
         send: Callable[[Medium, MessageType, bytes], None],
         is_acquaintance: Callable[[Address], bool] = lambda addr: False,
         may_refuse: Callable[[], bool] = lambda: True,
+        on_new_route: Callable[[Address], None] = lambda addr: None,
     ) -> None:
         self.sim = sim
         self.address = address
@@ -135,6 +136,7 @@ class Router:
         self._send = send
         self._is_acquaintance = is_acquaintance
         self._may_refuse = may_refuse
+        self._on_new_route = on_new_route
         self._last_query: Dict[Address, float] = {}
         self._last_refusal: Dict[Address, float] = {}
         sim.schedule(SWEEP_INTERVAL, self._sweep)
@@ -272,6 +274,8 @@ class Router:
         if entry is None or entry.cost != cost or not ours:
             self.sim.log(f"{self.address}: route to {addr} via {via} on {iface.medium.name}, cost {cost}")
             self._changed(addr)
+        if entry is None:
+            self._on_new_route(addr)
 
     def _room_for_route_via(self, neighbour: Address) -> bool:
         if len(self.table) >= MAX_ROUTES:

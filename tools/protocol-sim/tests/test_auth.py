@@ -6,7 +6,7 @@ from gridnet_sim import ed25519
 from gridnet_sim.address import BROADCAST, Address
 from gridnet_sim.auth import MESSAGE_LIFETIME, REPLAY_WINDOW, SAVE_INTERVAL, Authenticator, Freshness, Store, Trust
 from gridnet_sim.medium import Medium
-from gridnet_sim.node import HOLD_PER_SOURCE, HOLD_SOURCES, OUTBOX_RETRY_INTERVAL, Node
+from gridnet_sim.node import HOLD_PER_SOURCE, MAX_HELD, MAX_QUESTIONS, MAX_RECENT, OUTBOX_RETRY_INTERVAL, Node
 from gridnet_sim.packet import MessageType, Packet
 from gridnet_sim.routing import BEACON_INTERVAL, pack_route_entries
 from gridnet_sim.simulator import Simulator
@@ -105,8 +105,11 @@ class TestLearningKeys(AuthCase):
             for seq in range(10):
                 pkt = self.forged(_addr(unit), MessageType.BEACON, seq=seq, signature=bytes(64))
                 a._on_receive_raw(pkt.encode(), self.plc)
-        self.assertLessEqual(len(a._held), HOLD_SOURCES)
-        self.assertLessEqual(max(map(len, a._held.values())), HOLD_PER_SOURCE)
+        self.assertLessEqual(len(a._held), MAX_HELD)
+        self.assertLessEqual(len(a._questions), MAX_QUESTIONS)
+        self.assertLessEqual(len(a._recent), MAX_RECENT)
+        for src in {h[1].src for h in a._held}:
+            self.assertLessEqual(sum(h[1].src == src for h in a._held), HOLD_PER_SOURCE)
 
 
 class TestForgery(AuthCase):
@@ -236,7 +239,7 @@ class TestReplay(AuthCase):
         b.broadcast(b"fire")
         self.wait(30)
         frame = next(f for f in self.captured if Packet.decode(f).type == MessageType.BROADCAST)
-        a._broadcasts.clear()  # forgetting which copies it repeated must not matter
+        a._recent.clear()  # forgetting which copies it repeated must not matter
         self.plc.transmit(self.sim, "mallory", frame)
         self.wait(30)
         self.assertEqual(len(a.inbox), 1)

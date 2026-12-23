@@ -182,6 +182,13 @@ real walls, and ESP-NOW's effective throughput for small frames are all
 taken from general knowledge and datasheet-class reasoning. All three want
 the same prototype survey that [`routing.md`](routing.md) already asks for.
 
+**Which processor forwards.** C1 puts the mesh on the Adapter, whose only
+processor is an ESP32-C3. [`firmware-arch.md`](firmware-arch.md) has the
+`ROUTER` task on the Terminal's GD32VF103. The code runs on either. It takes
+16.9 KB of RAM: little of the ESP32-C3's 400 KB, but with the task stacks and
+the Forth VM 30 of the GD32's 32 KB, before any driver. That speaks for the
+ESP32-C3 in both devices, where the keys are as well.
+
 **The Adapter has no storage for store-and-forward.** C1 puts the mesh on a
 unit whose flash is not allocated for holding a week of messages. If
 Adapters relay while Terminals sleep, either they need that allocation or

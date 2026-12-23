@@ -51,6 +51,8 @@ struct gn_router_callbacks {
 	bool (*is_acquaintance)(void *ctx, struct gn_addr addr);
 	/* Is there airtime left for telling someone that we have no route? */
 	bool (*may_refuse)(void *ctx);
+	/* There is a route to `addr` now, and there was none before. */
+	void (*new_route)(void *ctx, struct gn_addr addr);
 };
 
 /* The rest of this file down to the functions is private to router.c. */

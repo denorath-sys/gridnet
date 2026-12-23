@@ -11,6 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Hashable
 
+from .address import Address
+
+# Accounts of acquaintances we keep at a time. The one closest to being full
+# again makes room for another, since forgetting it gives away the least.
+MAX_ACCOUNTS = 32
+
 
 @dataclass(frozen=True)
 class Allowance:
@@ -34,12 +40,22 @@ REFUSALS = Allowance(burst=5, rate=1 / 300)
 
 class Quotas:
     def __init__(self) -> None:
-        self._levels: Dict[Hashable, tuple] = {}
+        # When each account will be back at its burst. One number says it all:
+        # what is missing now is the time until then, times the rate.
+        self._full_at: Dict[Hashable, float] = {}
 
     def spend(self, account: Hashable, allowance: Allowance, amount: float, now: float) -> bool:
         """Take `amount` from `account`, or refuse and leave it as it was."""
-        level, since = self._levels.get(account, (allowance.burst, now))
-        level = min(allowance.burst, level + (now - since) * allowance.rate)
-        granted = amount <= level
-        self._levels[account] = (level - amount if granted else level, now)
-        return granted
+        full_at = max(now, self._full_at.get(account, now)) + amount / allowance.rate
+        if full_at - now > allowance.burst / allowance.rate + 1e-6:
+            return False
+        if account not in self._full_at and self._is_acquaintances(account):
+            theirs = [a for a in self._full_at if self._is_acquaintances(a)]
+            if len(theirs) >= MAX_ACCOUNTS:
+                del self._full_at[min(theirs, key=self._full_at.__getitem__)]
+        self._full_at[account] = full_at
+        return True
+
+    @staticmethod
+    def _is_acquaintances(account: Hashable) -> bool:
+        return isinstance(account, tuple) and isinstance(account[-1], Address)

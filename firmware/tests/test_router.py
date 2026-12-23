@@ -44,7 +44,13 @@ class Clock:
             iface = next(c.cell_contents for c in callback.__closure__ if isinstance(c.cell_contents, routing.Interface))
             kind = next(k for k, name in enumerate(self.KINDS) if name in callback.__code__.co_names)
             rank = (self.router.interfaces.index(iface), kind)
+        self.push(delay, rank, callback)
+
+    def push(self, delay, rank, callback):
         heapq.heappush(self.queue, (self.now + round(delay), rank, next(self.count), callback))
+
+    def pop(self):
+        return heapq.heappop(self.queue)[3]
 
     def log(self, message):
         pass
@@ -58,10 +64,11 @@ class Pair:
         self.friends, self.may_refuse = set(), True
         self.draws, self.sent, self.packets = [], [], 0
         self.clock = Clock()
-        self.py = routing.Router(self.clock, ME, self, self._py_send, self.friends.__contains__, lambda: self.may_refuse)
+        self.py = routing.Router(self.clock, ME, self, self._py_send, self.friends.__contains__, lambda: self.may_refuse,
+                                 lambda addr: self.sent.append(("new route", addr)))
         self.clock.router = self.py
         self.c = CRouter(ME, lambda: self.clock.now, self._c_random, self._c_send, self.friends.__contains__,
-                         lambda: self.may_refuse)
+                         lambda: self.may_refuse, lambda addr: self.c_sent.append(("new route", addr)))
         for medium in media:
             self.do(lambda r: r.attach(medium))
 
@@ -102,7 +109,7 @@ class Pair:
             self.clock.now = due = self.clock.queue[0][0]
             self.sent, self.c_sent, self.mismatch = [], [], None
             while self.clock.queue[0][0] == due:
-                heapq.heappop(self.clock.queue)[3]()
+                self.clock.pop()()
             self.c.run()
             self._compare()
         self.clock.now = end

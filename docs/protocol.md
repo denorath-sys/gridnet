@@ -150,7 +150,8 @@ automatically; one of the two has to choose another address.
 - Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
 - Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. A node on two interfaces carries a flood across after a random delay of up to 0.5 s, unless it hears another node do it first
 - Broadcast: every node repeats it once on each interface after a random delay of up to 5 s, unless it has by then heard three copies there from nodes that hear exactly whom it hears
-- Store-and-forward: if destination is unreachable, message is stored for up to 7 days
+- Store-and-forward: if the destination is unreachable, the sender keeps the message for up to 7 days, across reboots. At most 32 messages wait at a time; the next is refused, and the user told
+- Retries: four after 30 s each, then after 1, 2, 4, 8 and from there on every 16 minutes, each plus up to 10% random. A signed packet from the destination, an `ACK` from it or a new route to it starts the schedule over, with the first attempt within 5 s but not less than 30 s after the last
 - Every device forwards for others automatically. A message received twice is acknowledged twice and shown once
 - CSMA/CA collision avoidance: listen before transmit, back off if channel busy
 

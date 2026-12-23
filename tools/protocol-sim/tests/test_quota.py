@@ -8,7 +8,7 @@ from gridnet_sim.auth import ACQUAINTED_AFTER, MAX_PINS, MAX_REMEMBERED, Authent
 from gridnet_sim.medium import Medium
 from gridnet_sim.node import Node
 from gridnet_sim.packet import MessageType, Packet
-from gridnet_sim.quota import Allowance, Quotas
+from gridnet_sim.quota import MAX_ACCOUNTS, Allowance, Quotas
 from gridnet_sim.routing import (
     MAX_ASKED,
     MAX_DESTINATIONS,
@@ -33,6 +33,15 @@ class TestAllowance(unittest.TestCase):
         self.assertFalse(quotas.spend("a", allowance, 1, 9))
         self.assertTrue(quotas.spend("a", allowance, 1, 10))
         self.assertEqual([quotas.spend("a", allowance, 1, 10**6) for _ in range(4)], [True, True, True, False])
+
+    def test_accounts_are_bounded_and_forgetting_one_gives_away_little(self):
+        quotas, allowance = Quotas(), Allowance(burst=3, rate=0.1)
+        for i in range(MAX_ACCOUNTS):
+            self.assertTrue(quotas.spend((False, "plc", _addr(i)), allowance, 3 if i else 1, 0))
+        self.assertTrue(quotas.spend((False, "plc", _addr(200)), allowance, 1, 0))
+        self.assertEqual(len(quotas._full_at), MAX_ACCOUNTS)
+        for i in range(1, MAX_ACCOUNTS):  # who has used it up still has
+            self.assertFalse(quotas.spend((False, "plc", _addr(i)), allowance, 1, 0))
 
 
 class QuotaCase(unittest.TestCase):

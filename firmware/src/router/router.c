@@ -369,6 +369,9 @@ static void learn(struct gn_router *r, struct gn_addr addr, uint8_t cost, const 
 	if (!ours || old_cost != cost) {
 		changed(r, d, now);
 	}
+	if (!old_cost) {
+		r->cb.new_route(r->cb.ctx, addr);
+	}
 }
 
 /* Someone on `i` just offered `d`. If we were about to answer the same question
