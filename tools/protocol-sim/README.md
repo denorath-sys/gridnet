@@ -34,13 +34,12 @@ implementation takes over, checked against the same RFC 8032 vectors.
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 - **Authentication** (`gridnet_sim/auth.py`, `gridnet_sim/ed25519.py`) —
-  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.2: keys pinned on
+  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.3: keys pinned on
   first use, conflicts, tiered signing, replay protection across reboots.
+- **Limits on strangers** (`gridnet_sim/quota.py`) — the same document's D9.
 
 What it does **not** do, so its results are not read as more than they are:
 
-- **Limit strangers.** `docs/threat-model.md` wants per-neighbour quotas;
-  nothing here counts what a node with a hundred keys asks others to repeat.
 - **Model contention realistically.** Carrier sensing is instantaneous, so
   airtime figures are channel occupancy, not throughput under load.
 
@@ -55,8 +54,8 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 95 unit tests in `tests/` cover packet framing, flooding
-loop-prevention, store-and-forward, forwarding, attacks and routing, including random topologies
+`channel-choice`. 112 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding, attacks, quotas and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
 
@@ -235,6 +234,15 @@ Found by reading the design as an attacker and then running one
 - One replay window for everything refused messages that store-and-forward had held for days (D7).
 - Duplicates were recognised by number alone, so junk sent under a node's next number got the real packet dropped (D8).
 
+### 14. FIXED (design) — one stranger could make twenty nodes fill the channel
+
+Keys are free, and every new one got its broadcasts repeated by everybody. A
+modified node using 4.7% of the channel for itself cost the others 97% where
+nodes are deaf to each other. `docs/threat-model.md` D9 has the limits. The
+first version of them was itself wrong: it rationed a node's answers to
+`IDENT_REQ` as if one served every asker, and signed messages between distant
+nodes went undelivered. Random topologies found that; the unit tests had not.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **CRC16 variant**: CCITT-FALSE (poly `0x1021`, init `0xFFFF`) —
@@ -261,6 +269,7 @@ tools/protocol-sim/
 │   ├── address.py          4-byte hierarchical addressing
 │   ├── auth.py             key pinning, verdicts, replay protection
 │   ├── ed25519.py          RFC 8032 signatures
+│   ├── quota.py            how much airtime others may cost us
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
@@ -271,6 +280,7 @@ tools/protocol-sim/
 └── tests/
     ├── test_auth.py
     ├── test_ed25519.py
+    ├── test_quota.py
     ├── test_packet.py
     ├── test_flooding.py
     ├── test_forwarding.py

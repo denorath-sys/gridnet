@@ -224,8 +224,8 @@ in the simulator only:
 - **Unsigned messages prove nothing**, and their acknowledgements neither.
 - **A signed route can still be a lie.** It says who claims to know the way, not that there is one.
 - **First contact.** Whoever is heard first under an address owns it on that device, until people compare fingerprints.
-- **Flooding by strangers.** Keys are free, and there are no quotas yet.
+- **Flooding by the patient.** Strangers share one small allowance of other nodes' airtime, but a key that has been around for a day gets its own.
 
 ---
 
-Last updated: 2026 — REV 0.10
+Last updated: 2026 — REV 0.11

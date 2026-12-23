@@ -25,6 +25,11 @@ from .packet import MAX_PAYLOAD, MessageType, Packet
 # receive either: carrier sensing cannot separate hidden terminals.
 TIMER_JITTER = 0.1
 
+# Bounds on what strangers can put in our tables (docs/threat-model.md D9).
+MAX_STRANGE_NEIGHBOURS = 64  # per interface
+MAX_ROUTES = 256
+MAX_STRANGE_ROUTES = 128  # of those, through neighbours that are strangers
+
 
 def _stale_after(interval: float) -> float:
     """Long enough that three announcements in a row have to go missing, even
@@ -111,6 +116,8 @@ class Router:
         address: Address,
         rng: random.Random,
         send: Callable[[Medium, MessageType, bytes], None],
+        is_acquaintance: Callable[[Address], bool] = lambda addr: False,
+        may_refuse: Callable[[], bool] = lambda: True,
     ) -> None:
         self.sim = sim
         self.address = address
@@ -118,6 +125,8 @@ class Router:
         self.table: Dict[Address, RouteEntry] = {}  # remote destinations; neighbours are not in here
         self._rng = rng
         self._send = send
+        self._is_acquaintance = is_acquaintance
+        self._may_refuse = may_refuse
         self._last_query: Dict[Address, float] = {}
         self._last_refusal: Dict[Address, float] = {}
         sim.schedule(SWEEP_INTERVAL, self._sweep)
@@ -205,6 +214,10 @@ class Router:
             return
         iface = self._interface(medium)
         new = not self._audible(pkt.src, iface)
+        if new and not self._is_acquaintance(pkt.src):
+            strangers = sum(not self._is_acquaintance(a) for a in iface.neighbours)
+            if strangers >= MAX_STRANGE_NEIGHBOURS:
+                return
         iface.neighbours[pkt.src] = self.sim.now
         if new:
             self.sim.log(f"{self.address}: hears {pkt.src} on {medium.name}")
@@ -238,10 +251,19 @@ class Router:
             return
         if entry is not None and not ours and cost >= entry.cost:
             return
+        if entry is None and not self._room_for_route_via(via):
+            return
         self.table[addr] = RouteEntry(cost=cost, next_hop=via, interface=iface, last_seen=self.sim.now)
         if entry is None or entry.cost != cost or not ours:
             self.sim.log(f"{self.address}: route to {addr} via {via} on {iface.medium.name}, cost {cost}")
             self._changed(addr)
+
+    def _room_for_route_via(self, neighbour: Address) -> bool:
+        if len(self.table) >= MAX_ROUTES:
+            return False
+        if self._is_acquaintance(neighbour):
+            return True
+        return sum(not self._is_acquaintance(e.next_hop) for e in self.table.values()) < MAX_STRANGE_ROUTES
 
     def _unlearn(self, addr: Address, via: Address, iface: Interface) -> None:
         entry = self.table.get(addr)
@@ -268,7 +290,7 @@ class Router:
     def refuse(self, addr: Address, medium: Medium) -> None:
         """Someone on `medium` handed us a packet for a place we cannot reach:
         they missed the poison. Say it again."""
-        if self.sim.now - self._last_refusal.get(addr, _NEVER) < TRIGGER_MIN_INTERVAL:
+        if self.sim.now - self._last_refusal.get(addr, _NEVER) < TRIGGER_MIN_INTERVAL or not self._may_refuse():
             return
         self._last_refusal[addr] = self.sim.now
         self._send(medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))

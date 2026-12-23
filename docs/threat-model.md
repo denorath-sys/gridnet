@@ -1,16 +1,16 @@
 # GRIDNET — Threat Model
 
-**REV 0.2**
+**REV 0.3**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
 statement of what that cost.
 
-D1–D4 and D6–D8 are implemented in
+D1–D4 and D6–D9 are implemented in
 [`tools/protocol-sim`](../tools/protocol-sim/), with real Ed25519 and an
 attacker on the wire in `tests/test_auth.py`. D5 is about hardware, and no
 firmware exists. Building it added D6–D8 and changed D2–D4; what changed is
-marked REV 0.2.
+marked REV 0.2. REV 0.3 adds D9, limits on strangers.
 
 ## Scope
 
@@ -46,8 +46,9 @@ This bounds the adversary set to people who are physically present, and it
 is what makes Sybil attacks expensive here. Minting a thousand identities
 is free — an Ed25519 keypair costs nothing — but a thousand identities
 transmitting from one flat is still one wire, one CSMA/CA participant, one
-physical location. Quotas should therefore be **per neighbour**, meaning
-per node observed at one hop, not per identity.
+physical location. Counting per identity therefore limits nobody. Earlier
+revisions wanted quotas per neighbour, but no packet says which neighbour put it
+on the wire; D9 is what is done instead.
 
 Wi-Fi mesh fallback weakens this: RF crosses walls and reaches the street.
 Anything relying on the physical anchor is weaker in fallback mode, and the
@@ -65,7 +66,7 @@ fallback path should be treated as the more exposed one.
 Each of these was reachable with a modified node and no special equipment
 when this was written. A1 for signed packets, A3, A5 and A6 are now closed in
 the simulator, within the limits below; A2 is attributable; A7 is detected; A4
-is open.
+is bounded by D9.
 
 ### A1 — Source spoofing
 
@@ -88,6 +89,10 @@ the highest-consequence attack in this list.
 
 Every node holds messages for up to 7 days on behalf of senders it cannot
 identify. Filling neighbours' queues costs the attacker only airtime.
+
+In the simulator only the sender stores a message, and relays keep nothing, so
+there is no queue of other people's messages to fill. What remains is airtime
+and tables. If firmware ever stores on others' behalf, it needs a quota for it.
 
 ### A5 — Unverified code distribution
 
@@ -286,6 +291,46 @@ Duplicate suppression used `(SRC, SEQ)`. Sequence numbers are predictable, so
 anyone could send junk under a neighbour's next number and have the real packet
 discarded as a copy. The contents are now part of the comparison.
 
+### D9 — Strangers share one allowance (REV 0.3)
+
+An attacker's own airtime is theirs to spend. What needs a limit is what they
+can make *others* spend, and measured on twenty nodes at 2.4 kbps that was a lot:
+
+| Attacker sends, each time under a new name | Attacker | Others, before | Others, after |
+|---|---|---|---|
+| Emergency broadcasts, all in earshot | 4.7% | 17.7% | 7.0% |
+| Emergency broadcasts, each node deaf to five | 4.7% | **97.4%** | 9.3% |
+| `IDENT_REQ` | 8.3% | 33.9% | 4.6% |
+| Packets for unknown destinations | 8.3% | 31.6% | 4.1% |
+
+Percentages are of the channel, over half an hour. "Others" includes about 2–3%
+of ordinary traffic.
+
+**An address is an acquaintance once its key has been heard in 24 separate
+hours.** They are hours of the receiver's uptime, since the Adapter has no
+clock, and they are kept in flash. Each acquaintance has an allowance of its
+own. All strangers share one, so a thousand identities are worth one.
+
+| Allowance, per interface | Burst | Then |
+|---|---|---|
+| Repeating one acquaintance's broadcasts | 3 s airtime | 0.2% of the channel |
+| Repeating all strangers' broadcasts | 3 s | 0.2% |
+| Forwarding one acquaintance's signed packets | 10 s | 2% |
+| Forwarding all strangers' signed packets | 30 s | 10% |
+| Forwarding all unsigned packets | 30 s | 20% |
+| `IDENT` to everyone in earshot | 4 | one per 5 min |
+| `IDENT` to somebody further away (not per interface) | 32 | one per 2 min |
+| `IDENT_REQ` (not per interface) | 32 | one per min |
+| Saying "no route" (not per interface) | 5 | one per 5 min |
+
+- **Unsigned packets share one allowance whatever name they carry.** Otherwise borrowing twenty names is worth twenty allowances. The way out for somebody being crowded out is to sign.
+- **Airtime is what is counted**, so on the mesh the same allowance goes a hundred times further.
+- **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
+- **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 256 routes, at most 128 of them through strangers; 1024 delivered message numbers per sender.
+
+The numbers are judgement, not measurement. They are in
+`gridnet_sim/quota.py`.
+
 ## What this does not fix
 
 Three things stay broken after all of the above, and stating them is the
@@ -317,13 +362,24 @@ neighbour's ESP32-C3 has been replaced, even its emergency broadcasts are
 refused by everyone who pinned the old key, and the conflict is shown instead.
 The alternative is that anyone can raise a false alarm in a trusted name.
 
-**Sybil identities are free.** Every one of them passes every check here, and
-the per-neighbour quotas that should bound them are not specified. They also
-cannot be, yet: a relayed packet does not say who relayed it.
+**On its first day a network is all strangers.** Everyone shares the one
+allowance, so a spammer can use up the repeats a genuine emergency needs. In the
+measurements above 47 of 57 deliveries still arrived with nodes deaf to each
+other and 62 of 72 across a bridge. After a day, all of them did. A newcomer to
+an old network is in the same position for its first day.
+
+**Patience defeats it.** Someone who keeps a hundred keys alive for a day has a
+hundred allowances, and two hundred and fifty fill a key table for good, after
+which newcomers are refused. Whether to let people vouch for each other, or
+prune acquaintances that have gone silent, is undecided.
+
+**An acquaintance in a real emergency can run out.** After about five short
+broadcasts in a row, or two long ones, repeats drop to one every few minutes.
 
 **Availability is not addressed.** Signing does nothing about jamming, and
-per-neighbour quotas limit queue exhaustion without preventing an attacker
-from spending their own airtime to make everyone else's worse.
+nothing here stops an attacker from filling the channel with their own
+transmissions. Nor is the time spent verifying signatures limited; on the mesh
+that could matter on an ESP32-C3.
 
 ## A finding that came out of this analysis
 
