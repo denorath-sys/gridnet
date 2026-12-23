@@ -11,7 +11,7 @@ No dependencies beyond the Python 3 standard library.
 ## What it implements
 
 - **Packet framing** (`gridnet_sim/packet.py`) — the exact wire format from
-  `docs/protocol.md`: preamble/sync/len/src/dst/seq/type/payload/CRC16, with
+  `docs/protocol.md`: preamble/sync/len/src/dst/next/seq/type/payload/CRC16, with
   encode/decode and CRC validation.
 - **Hierarchical addressing** (`gridnet_sim/address.py`) — the 4-byte
   `CITY.DISTRICT.BUILDING.UNIT` scheme, including the broadcast address.
@@ -23,22 +23,19 @@ No dependencies beyond the Python 3 standard library.
   and collisions between overlapping transmissions. Simplified (no PHY-level
   bit errors, no capture effect) — it's here to exercise the *link-layer
   contention* the protocol assumes, not to model CENELEC OFDM/FSK.
-- **Mesh flooding + store-and-forward** (`gridnet_sim/node.py`) — a `Node`
-  that floods unknown destinations, relays each `(src, seq)` exactly once,
-  and retries undelivered messages until ACKed or expired.
+- **Forwarding + store-and-forward** (`gridnet_sim/node.py`) — a `Node` that
+  sends by the cheapest known path on either interface, floods when it has none
+  or the path failed, and retries undelivered messages until ACKed or expired.
 - **Routing** (`gridnet_sim/routing.py`) — [`docs/routing.md`](../../docs/routing.md)
-  REV 0.2: neighbours learned by listening, beacons only from silent nodes,
+  REV 0.3: neighbours learned by listening, beacons only from silent nodes,
   `ROUTE` only for what cannot be heard, triggered updates, split horizon,
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 What it does **not** do, so its results are not read as more than they are:
 
-- **Forward by the table.** The packet header has no next-hop field, so
-  delivery is flooding, and a relay never repeats onto the interface a packet
-  came in on. Two nodes on one segment that are deaf to each other
-  (`Medium.block`) can find a route and still not exchange a message.
-- **Choose an interface by cost** (`docs/channels.md` C3). It sends on PLC
-  unless `line_damaged()` was called.
+- **Repeat a broadcast within a segment.** A relay never repeats a flood onto
+  the interface it came in on, so nodes deaf to the sender of a `BROADCAST`
+  miss it (`docs/routing.md`, open question 4).
 - **Sign or verify anything.** `ROUTE` and `BEACON` carry 64 zero bytes so
   that airtime is right.
 - **Model contention realistically.** Carrier sensing is instantaneous, so
@@ -55,8 +52,8 @@ python3 -m unittest discover -s tests -v
 
 Six scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `store-and-forward`,
-`channel-fallback`. 52 unit tests in `tests/` cover packet framing, flooding
-loop-prevention, store-and-forward and routing, including random topologies
+`channel-choice`. 62 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
 
@@ -201,9 +198,18 @@ intervals now stretch by up to 10% at random. That in turn made "stale after 3
 intervals" mean two missed announcements rather than three, which showed up as
 routes dropping out on a 10%-loss medium, so the timeouts now allow for it.
 
-### 9. OPEN — nothing on the wire says who should forward
+### 9. FIXED (design) — nothing on the wire said who should forward
 
-See `docs/routing.md`, open question 5.
+Tables knew the next hop and the header could not carry it. It now has `NEXT`
+(`docs/routing.md` R8). `tests/test_forwarding.py`.
+
+### 10. FIXED (design) — a dead link kept being used for a quarter of an hour
+
+`docs/channels.md` C3 has no "line damaged" state and relies on a dead path
+no longer being advertised, which takes ~1000 s. Meanwhile every message wasted
+its first attempt, and an `ACK` sent over the dead link never arrived at all. A
+path is now dropped once flooding has proved the destination is alive.
+`TestBrokenLink`.
 
 ## Assumptions made where the docs didn't specify a value
 
@@ -233,13 +239,14 @@ tools/protocol-sim/
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
-│   ├── node.py                 flooding, store-and-forward
+│   ├── node.py                 forwarding, flooding, store-and-forward
 │   ├── routing.py              neighbours, beacons, ROUTE
 │   ├── scenarios.py             six runnable demonstrations
 │   └── simulator.py              discrete-event core
 └── tests/
     ├── test_packet.py
     ├── test_flooding.py
+    ├── test_forwarding.py
     ├── test_routing.py
     └── test_store_and_forward.py
 ```

@@ -14,10 +14,10 @@ def _count_transmissions(medium: Medium):
     counts = {}
     original = medium.transmit
 
-    def wrapped(sim, node_id, frame):
+    def wrapped(sim, node_id, frame, *args, **kwargs):
         pkt = Packet.decode(frame)
         counts[(node_id, pkt.key())] = counts.get((node_id, pkt.key()), 0) + 1
-        original(sim, node_id, frame)
+        original(sim, node_id, frame, *args, **kwargs)
 
     medium.transmit = wrapped
     return counts

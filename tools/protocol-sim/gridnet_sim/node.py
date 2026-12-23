@@ -1,18 +1,18 @@
-"""A single GRIDNET device: flooding and store-and-forward (docs/protocol.md).
-The routing control plane is in routing.py.
+"""A single GRIDNET device: forwarding and store-and-forward
+(docs/protocol.md). What the forwarding decisions are based on is in routing.py.
 """
 from __future__ import annotations
 
 import itertools
 import random
 import struct
-from dataclasses import dataclass
-from typing import Dict, List, Optional
+from dataclasses import dataclass, replace
+from typing import Dict, List, Optional, Set, Tuple
 
 from .address import BROADCAST, Address
 from .medium import Medium
 from .packet import SIGNATURE_SIZE, MessageType, Packet, PacketError
-from .routing import Router
+from .routing import Path, Router
 
 # --- Mesh routing timing — not specified in docs/protocol.md, chosen to be
 # small relative to the 7-day retention so retries actually happen, and large
@@ -21,6 +21,11 @@ from .routing import Router
 DEDUP_WINDOW = 15.0
 OUTBOX_RETRY_INTERVAL = 30.0
 OUTBOX_EXPIRY = 7 * 24 * 3600.0  # 7 days, per docs/protocol.md
+
+# A relay waits a random part of this before repeating a flooded packet onto
+# another interface, and gives up if it hears the packet there first. Every
+# station on two interfaces is a potential relay; one is enough.
+FLOOD_RELAY_WINDOW = 0.5
 
 # ROUTE and BEACON are always signed (docs/threat-model.md D2). Nothing here
 # computes a signature; the bytes are carried so the airtime is honest.
@@ -33,6 +38,8 @@ class OutboxEntry:
     added_at: float
     expire_at: float
     attempts: int = 0
+    last_was_routed: bool = False
+    tried: Optional[Tuple[Path, float]] = None  # the last route trusted with this, and when
 
 
 class Node:
@@ -50,7 +57,6 @@ class Node:
         self.id = str(address)
         self.plc_medium = plc_medium
         self.wifi_medium = wifi_medium
-        self.line_intact = True
         self.grid_on = True
         self.battery_pct = battery_pct
         self._rng = rng or random.Random()
@@ -63,7 +69,11 @@ class Node:
 
         self.outbox: List[OutboxEntry] = []
         self.inbox: List[Packet] = []  # application-delivered messages, for tests/inspection
-        self.seen: Dict[tuple, float] = {}
+        self.seen: Dict[tuple, float] = {}  # packets already acted on, so each is relayed once
+        self._on_air: Dict[tuple, float] = {}  # (packet, medium name) -> last time it was there
+        # Messages already shown to the user, and the route their ACK was
+        # trusted to. A retry of one means that ACK never arrived.
+        self._delivered: Dict[tuple, Optional[Tuple[Path, float]]] = {}
         self._seq = itertools.count(1)
 
         for medium in (self.plc_medium, self.wifi_medium):
@@ -75,8 +85,7 @@ class Node:
 
     def attach_wifi(self, medium: Medium) -> None:
         """Attach a WiFi mesh medium after construction — used by scenarios
-        that build the PLC segment first and add WiFi fallback capability
-        afterwards."""
+        that build the PLC segment first and add the mesh afterwards."""
         self.wifi_medium = medium
         self._attach(medium)
 
@@ -104,24 +113,41 @@ class Node:
             self.sim.log(f"{self.address}: {entry.packet} expired undelivered after {entry.attempts} attempt(s)")
             return
         entry.attempts += 1
-        dst = entry.packet.dst
-        if entry.attempts > 1 and dst != BROADCAST and self.router.path_to(dst) is None:
-            # Flooding alone did not get an ACK and nobody has mentioned this
-            # destination. Not on the first attempt: a node that has just
-            # booted knows nobody, and asking then would be noise.
-            self.router.query(dst)
         self.sim.log(f"{self.address}: sending {entry.packet} (attempt {entry.attempts})")
-        self._transmit(entry.packet)
+        dst = entry.packet.dst
+        path = None if entry.last_was_routed else self._send_routed(entry.packet)
+        if path is not None:
+            entry.last_was_routed = True
+            entry.tried = (path, self.sim.now)
+        else:
+            # Either there is no route or the last attempt trusted one and got
+            # no ACK. Flood: it does not depend on the table being right.
+            entry.last_was_routed = False
+            self._flood(entry.packet)
+            if entry.attempts > 1 and dst != BROADCAST and self.router.path_to(dst) is None:
+                # Not on the first attempt: a node that has just booted knows
+                # nobody, and asking then would be noise.
+                self.router.query(dst)
         self.sim.schedule(OUTBOX_RETRY_INTERVAL, lambda: self._attempt_delivery(entry))
 
-    def _send_control(self, dst: Address, msg_type: MessageType, payload: bytes = b"") -> Packet:
-        seq = next(self._seq)
-        pkt = Packet(src=self.address, dst=dst, seq=seq, type=msg_type, payload=payload)
-        self._transmit(pkt)
-        return pkt
-
     def _send_ack(self, original: Packet) -> None:
-        self._send_control(original.src, MessageType.ACK, struct.pack(">I", original.seq))
+        ack = Packet(
+            src=self.address, dst=original.src, seq=next(self._seq),
+            type=MessageType.ACK, payload=struct.pack(">I", original.seq),
+        )
+        failed = self._delivered.get(original.key())
+        if failed is not None:
+            self.router.distrust(original.src, *failed)
+            self._delivered[original.key()] = None
+            self._flood(ack)
+            return
+        path = self._send_routed(ack)
+        if path is not None:
+            self._delivered[original.key()] = (path, self.sim.now)
+            return
+        self._flood(ack)
+        # The sender will retry, and by then we may know the way back.
+        self.router.query(original.src)
 
     def _on_ack(self, pkt: Packet) -> None:
         if len(pkt.payload) < 4:
@@ -131,25 +157,33 @@ class Node:
             if entry.packet.dst == pkt.src and entry.packet.seq == acked_seq:
                 self.outbox.remove(entry)
                 self.sim.log(f"{self.address}: {entry.packet} acknowledged by {pkt.src}")
+                if entry.tried is not None and not entry.last_was_routed:
+                    self.router.distrust(pkt.src, *entry.tried)
                 return
 
     # ------------------------------------------------------------------ #
     # Transmission / reception plumbing
     # ------------------------------------------------------------------ #
 
-    def _active_medium(self) -> Optional[Medium]:
-        if self.line_intact and self.plc_medium is not None:
-            return self.plc_medium
-        return self.wifi_medium
+    def _media(self) -> List[Medium]:
+        return [m for m in (self.plc_medium, self.wifi_medium) if m is not None]
 
-    def _transmit(self, pkt: Packet) -> None:
-        medium = self._active_medium()
-        if medium is None:
-            return
-        self._put_on(medium, pkt)
+    def _send_routed(self, pkt: Packet) -> Optional[Path]:
+        """Send by the cheapest known path, whichever interface that is on.
+        Returns the path used, or None if there is none and nothing was sent."""
+        path = self.router.path_to(pkt.dst)
+        if path is not None:
+            self._put_on(path.medium, replace(pkt, next_hop=path.next_hop))
+        return path
+
+    def _flood(self, pkt: Packet) -> None:
+        for medium in self._media():
+            self._put_on(medium, pkt)
 
     def _put_on(self, medium: Medium, pkt: Packet) -> None:
+        """Transmit a packet this node originated."""
         self.seen[pkt.key()] = self.sim.now
+        self._on_air[pkt.key(), medium.name] = self.sim.now
         self.router.on_transmit(medium)
         medium.transmit(self.sim, self.id, pkt.encode())
 
@@ -169,6 +203,12 @@ class Node:
 
     def _handle_packet(self, pkt: Packet, medium: Medium) -> None:
         key = pkt.key()
+        self._on_air[key, medium.name] = self.sim.now
+        if pkt.next_hop not in (self.address, BROADCAST) and pkt.dst != self.address:
+            # Somebody else's to forward. Not marked as seen: if the route
+            # turns out to pass through here too, it is not a duplicate.
+            self.router.on_receive(pkt, medium)
+            return
         is_dup = key in self.seen and (self.sim.now - self.seen[key]) < DEDUP_WINDOW
         self.router.on_receive(pkt, medium)
         if is_dup:
@@ -184,8 +224,10 @@ class Node:
         deliver_to_app = pkt.dst == self.address or pkt.dst == BROADCAST
         if deliver_to_app:
             if pkt.type == MessageType.MSG:
-                self.sim.log(f"{self.address}: delivered {pkt}")
-                self.inbox.append(pkt)
+                if key not in self._delivered:
+                    self._delivered[key] = None
+                    self.sim.log(f"{self.address}: delivered {pkt}")
+                    self.inbox.append(pkt)
                 if pkt.dst != BROADCAST:
                     self._send_ack(pkt)
             elif pkt.type == MessageType.ACK:
@@ -195,25 +237,36 @@ class Node:
                 self.inbox.append(pkt)
 
         if pkt.dst != self.address:
-            self._relay(pkt, arrived_via=medium)
+            if pkt.next_hop == self.address:
+                self._forward(pkt, arrived_via=medium)
+            else:
+                self._relay_flood(pkt, arrived_via=medium)
 
-    def _relay(self, pkt: Packet, arrived_via: Medium) -> None:
-        for medium in (self.plc_medium, self.wifi_medium):
-            if medium is not None and medium is not arrived_via:
-                medium.transmit(self.sim, self.id, pkt.as_relayed().encode())
-
-    # ------------------------------------------------------------------ #
-    # Physical channel events
-    # ------------------------------------------------------------------ #
-
-    def line_damaged(self) -> None:
-        if not self.line_intact:
+    def _forward(self, pkt: Packet, arrived_via: Medium) -> None:
+        """We were named as the next hop. The way on may well be the interface
+        the packet came in on: that is how two stations deaf to each other
+        talk through a third."""
+        path = self.router.path_to(pkt.dst)
+        if path is None:
+            self.router.refuse(pkt.dst, arrived_via)
+            self._relay_flood(pkt, arrived_via)
             return
-        self.line_intact = False
-        self.sim.log(f"{self.address}: PLC line damaged, falling back to WiFi mesh")
+        self.sim.log(f"{self.address}: forwarding {pkt} to {path.next_hop} on {path.medium.name}")
+        self._on_air[pkt.key(), path.medium.name] = self.sim.now
+        path.medium.transmit(self.sim, self.id, pkt.as_relayed(path.next_hop).encode())
 
-    def line_restored(self) -> None:
-        if self.line_intact:
-            return
-        self.line_intact = True
-        self.sim.log(f"{self.address}: PLC line restored")
+    def _relay_flood(self, pkt: Packet, arrived_via: Medium) -> None:
+        frame = pkt.as_relayed().encode()
+        for medium in self._media():
+            if medium is not arrived_via:
+                self.sim.schedule(
+                    self.router.random_delay(FLOOD_RELAY_WINDOW),
+                    lambda medium=medium: medium.transmit(
+                        self.sim, self.id, frame,
+                        still_wanted=lambda: not self._was_on_air(pkt, medium),
+                    ),
+                )
+
+    def _was_on_air(self, pkt: Packet, medium: Medium) -> bool:
+        heard = self._on_air.get((pkt.key(), medium.name))
+        return heard is not None and self.sim.now - heard < DEDUP_WINDOW

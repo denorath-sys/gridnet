@@ -67,7 +67,7 @@ def scenario_routing():
 
 def scenario_hidden_node():
     """A and C share a segment but cannot hear each other. B hears both and
-    has no way to know that; A has to ask."""
+    has no way to know that; A has to ask, and then C has to ask back."""
     sim = Simulator()
     plc = Medium("plc-segment", bitrate_bps=2400)
     a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc)
@@ -76,9 +76,8 @@ def scenario_hidden_node():
     plc.block(a.id, c.id)
 
     sim.run(60)
-    a.router.query(c.address)
-    sim.run(sim.now + 10)
-    _show_routes(sim, a)
+    a.send_message(c.address, b"are you on this wire?")
+    sim.run(sim.now + 240)
     return sim, {"a": a, "b": b, "c": c}
 
 
@@ -99,25 +98,25 @@ def scenario_store_and_forward():
     return sim, {"a": a, "c": c}
 
 
-def scenario_channel_fallback():
-    """Two nodes have both PLC and WiFi attached. The PLC line gets physically
-    damaged mid-conversation — the next message should go out over WiFi mesh
-    instead, per the channel priority table in docs/protocol.md."""
+def scenario_channel_choice():
+    """Two nodes share both a wire and the mesh. Traffic takes the mesh because
+    it is cheaper, not because anything is broken; when the mesh link fades,
+    the first retry gets through on the wire. Nobody declares a channel dead."""
     sim = Simulator()
     plc = Medium("plc-segment", bitrate_bps=4800)
-    wifi = Medium("wifi-mesh", bitrate_bps=1_000_000, hop_cost=MESH_HOP_COST)
+    mesh = Medium("mesh", bitrate_bps=250_000, hop_cost=MESH_HOP_COST)
 
-    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc)
-    a.attach_wifi(wifi)
-    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=plc)
-    b.attach_wifi(wifi)
+    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc, wifi_medium=mesh)
+    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=plc, wifi_medium=mesh)
 
-    a.send_message(b.address, b"over the wire")
-    sim.run(2)
-
-    a.line_damaged()
+    sim.run(60)
     a.send_message(b.address, b"over the air")
     sim.run(sim.now + 2)
+
+    mesh.block(a.id, b.id)
+    sim.log("--- mesh link fades ---")
+    a.send_message(b.address, b"over the wire")
+    sim.run(sim.now + 35)
     return sim, {"a": a, "b": b}
 
 
@@ -127,5 +126,5 @@ SCENARIOS = {
     "routing": scenario_routing,
     "hidden-node": scenario_hidden_node,
     "store-and-forward": scenario_store_and_forward,
-    "channel-fallback": scenario_channel_fallback,
+    "channel-choice": scenario_channel_choice,
 }

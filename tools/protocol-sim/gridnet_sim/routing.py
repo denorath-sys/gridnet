@@ -117,6 +117,7 @@ class Router:
         self._rng = rng
         self._send = send
         self._last_query: Dict[Address, float] = {}
+        self._last_refusal: Dict[Address, float] = {}
         sim.schedule(SWEEP_INTERVAL, self._sweep)
 
     def attach(self, medium: Medium) -> None:
@@ -244,6 +245,29 @@ class Router:
         for iface in self.interfaces:
             self._send(iface.medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
 
+    def refuse(self, addr: Address, medium: Medium) -> None:
+        """Someone on `medium` handed us a packet for a place we cannot reach:
+        they missed the poison. Say it again."""
+        if self.sim.now - self._last_refusal.get(addr, _NEVER) < TRIGGER_MIN_INTERVAL:
+            return
+        self._last_refusal[addr] = self.sim.now
+        self._send(medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
+
+    def distrust(self, addr: Address, path: Path, since: float) -> None:
+        """A packet sent to `addr` along `path` at time `since` got no answer,
+        and flooding then did: the destination is fine and the path is not.
+        Waiting for it to go stale would cost every message a failed attempt
+        for up to NEIGHBOUR_STALE. Hearing the next hop again undoes this."""
+        iface = self._interface(path.medium)
+        if iface.neighbours.get(path.next_hop, _NEVER) > since:
+            return  # still there; the packet was just lost
+        self.sim.log(f"{self.address}: gives up on {path.next_hop} on {path.medium.name}")
+        if path.next_hop == addr:
+            if iface.neighbours.pop(addr, None) is not None:
+                self._changed(addr)
+        else:
+            self._unlearn(addr, path.next_hop, iface)
+
     def _answer(self, addr: Address, iface: Interface) -> None:
         if self._audible(addr, iface):
             iface.wanted[addr] = self.sim.now + WANTED_LIFETIME
@@ -337,6 +361,9 @@ class Router:
             self._announce(iface)
         due = iface.last_transmit + self._jittered(BEACON_INTERVAL)
         self.sim.schedule(due - self.sim.now, lambda: self._beacon(iface))
+
+    def random_delay(self, window: float) -> float:
+        return self._rng.uniform(0, window)
 
     def _jittered(self, interval: float) -> float:
         return interval * (1 + self._rng.uniform(0, TIMER_JITTER))

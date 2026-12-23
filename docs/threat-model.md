@@ -158,10 +158,10 @@ The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
 
 | Packet | Now | With a 64-byte signature |
 |---|---|---|
-| Short message, 40B payload | 61B → 203ms | 125B → 417ms (**+105%**) |
-| Full-size `ROUTE`, 255B payload | 276B → 920ms | 340B → 1133ms (+23%) |
+| Short message, 40B payload | 65B → 217ms | 129B → 430ms (**+98%**) |
+| Full-size `ROUTE`, 255B payload | 280B → 933ms | 344B → 1147ms (+23%) |
 
-Signing every packet costs a short message more than double its airtime, in
+Signing every packet costs a short message about double its airtime, in
 a band where airtime is the scarcest resource and is scarcest exactly when
 everyone needs it at once. Signing the four types above costs far less and
 covers every attack in the list that authentication can address at all.
@@ -176,13 +176,14 @@ The signature covers `LEN ‖ SRC ‖ DST ‖ SEQ ‖ TYPE ‖ PAYLOAD`, **with 
 bit 6 (`RELAYED`) taken as zero**: relays set that bit, and a signature over
 the byte as transmitted would fail at the second hop. The bit itself is
 therefore unauthenticated, and clearing it in a replayed packet makes a
-distant node look adjacent. `LEN` does not count the signature. `CRC16` is
+distant node look adjacent. `NEXT` is left out for the same reason; a relay
+that rewrites it badly achieves no more than one that drops the packet. `LEN` does not count the signature. `CRC16` is
 computed over everything including the signature — it is there for bit
 errors, not for security, and this ordering keeps it that way.
 
 ### D4 — Two new packet types for key distribution
 
-- **`IDENT` 0x05** — a self-signed record binding an address to a public key. 4B address + 32B key + 64B signature = 100B payload, ~403ms on air. Broadcast on join and in response to a request.
+- **`IDENT` 0x05** — a self-signed record binding an address to a public key. 4B address + 32B key + 64B signature = 100B payload, ~417ms on air. Broadcast on join and in response to a request.
 - **`IDENT_REQ` 0x06** — asks for the key belonging to an address. 4B payload.
 
 Keys are not carried in ordinary packets. A node that receives a signed

@@ -13,10 +13,11 @@ powerline; it is the only thing that joins anything the powerline cannot.
 This document works out what each channel actually reaches, and what the
 routing layer should do with two interfaces instead of a ranked pair.
 
-C4's costs are implemented in [`tools/protocol-sim`](../tools/protocol-sim/),
-which keeps neighbours and routes per interface as C3 asks. Choosing the
-outgoing interface by cost is not: the simulator still sends on PLC unless the
-line is marked damaged.
+C3 and C4 are implemented in [`tools/protocol-sim`](../tools/protocol-sim/),
+not in firmware. Running them showed that "a path that stops working simply
+stops being advertised" is too slow by itself: a neighbour takes about 1000 s
+to go stale. A failed delivery now drops the path at the first retry
+([`routing.md`](routing.md) R8).
 
 ## Wi-Fi is doing two unrelated jobs
 

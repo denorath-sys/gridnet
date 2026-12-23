@@ -1,6 +1,6 @@
 # GRIDNET — Routing
 
-**REV 0.2**
+**REV 0.3**
 
 `ROUTE` as specified through [`protocol.md`](protocol.md) REV 0.6 did not
 scale. This document works out why, and redesigns it around a property of
@@ -10,6 +10,8 @@ Implemented in [`tools/protocol-sim`](../tools/protocol-sim/), not in
 firmware. Building it changed the design in three places, each marked below:
 R3 as first written could not form a route at all, R7 is new, and the timers
 needed jitter. It also corrected the numbers this document opened with.
+REV 0.3 adds R8: until then the tables knew the way and no packet could follow
+it.
 
 ## The problem
 
@@ -121,12 +123,12 @@ every relayed `BROADCAST` would fail verification at the second hop.
 Passive discovery only finds nodes that transmit. A silent node still has to
 be reachable, so it announces itself.
 
-**`BEACON` 0x07** — header only, no payload. 21 bytes on air unsigned; 85
-bytes signed, which is 283 ms.
+**`BEACON` 0x07** — header only, no payload. 25 bytes on air unsigned; 89
+bytes signed, which is 297 ms.
 
 It is signed because a forged beacon is a cheap denial attack: it makes
 every node believe an absent address is present, so traffic is sent to it,
-never acknowledged, and retried. The signature is 64 bytes on a 21-byte
+never acknowledged, and retried. The signature is 64 bytes on a 25-byte
 packet — a terrible ratio, and affordable only because the interval is long.
 
 **Interval: 300 s plus up to 10% random, suppressed if the node has
@@ -246,6 +248,47 @@ not pass the question on. Repeating it would mean every node on the segment
 asking about every device that is merely switched off. Beyond two hops in one
 segment, delivery is left to flooding.
 
+### R8 — The packet names who should act on it (new in REV 0.3)
+
+`SRC` and `DST` are the endpoints, and nothing in the header said who should
+carry a packet between them. A node could know that C is behind B and have no
+way to tell B to relay it, or the other eighteen not to. So the header gains
+a 4-byte `NEXT`, rewritten at every hop:
+
+| `NEXT` | Meaning |
+|---|---|
+| = `DST` | The destination is in earshot. Nobody relays. |
+| a neighbour | That node forwards it, by its own table, and nobody else does. |
+| `FF.FF.FF.FF` | Flood. |
+
+- **Sending.** By the cheapest known path, on whichever interface that path
+  uses ([`channels.md`](channels.md) C3). With no path, flood on every
+  interface. If a routed attempt gets no `ACK`, the next one floods, so a
+  wrong table costs one retry and not the message.
+- **Forwarding.** The named node sends it on, possibly out of the interface it
+  came in on: that is how two nodes deaf to each other talk through a third.
+  If it has no route after all, it says so with an entry at 64 and floods.
+- **Flooding, once.** Every node on two interfaces is a candidate to carry a
+  flood across, and a building can have twenty of them. Each waits a random
+  part of 0.5 s and drops its copy if it hears the packet on the target
+  interface first. No election, no state.
+- **Distrusting a path.** If a routed attempt went unanswered and the flood
+  after it was acknowledged, the path is at fault and not the destination, and
+  it is forgotten — unless its next hop has been heard since, in which case the
+  packet was merely lost. Without this, a dead mesh link costs every message a
+  wasted attempt until the neighbour goes stale, a quarter of an hour later.
+- **The `ACK` needs a route too.** If C cannot reach A it floods the `ACK` and
+  asks for one (R7). A second copy of an already delivered message means the
+  first `ACK` was lost, so its path is distrusted the same way.
+
+`NEXT` cannot be signed, because relays change it. A hostile relay could
+already drop a packet; rewriting `NEXT` gives it nothing more.
+
+**Cost of finding a hidden node.** The first message between two nodes that
+are deaf to each other takes one to four minutes to be acknowledged, because
+each end discovers it needs a route by a retry failing, and retries are 30 s
+apart. Later ones take under two seconds.
+
 ## What it costs
 
 All figures at 2.4 kbps, from the simulator, with `ROUTE` and `BEACON`
@@ -254,24 +297,38 @@ actually transmitted; active nodes suppress theirs.
 
 | Nodes, all audible to each other | Old protocol (unsigned) | Redesigned |
 |---|---|---|
-| 5 | 1.2% | 0.45% |
-| 10 | 3.8% | 0.90% |
-| 20 | **13.2%** | **1.80%** |
-| 30 | 28.2% | 2.71% |
+| 5 | 1.2% | 0.47% |
+| 10 | 3.8% | 0.94% |
+| 20 | **13.2%** | **1.89%** |
+| 30 | 28.2% | 2.84% |
 
-A **7× reduction** at twenty nodes on an isolated segment, and 17× against
+A **7× reduction** at twenty nodes on an isolated segment, and 16× against
 the 30.7% that full tables would cost. The old protocol grows with the square
 of the node count and this one grows linearly, so the gap widens with density.
-(REV 0.1 claimed 16× by comparing against full tables without saying so.)
+(REV 0.1 claimed 16× without saying it was comparing against full tables.)
 
 Less friendly shapes:
 
 | | Beacons | `ROUTE` | Total |
 |---|---|---|---|
-| Two 5-node phases, one mesh link between them | 0.43% | 0.06% | 0.5% per phase |
-| Three 7-node phases, every node also on the mesh | 0.5% | 0.57% | 1.1% per phase |
-| 20 nodes, each deaf to 5 others, nobody asking | 1.8% | 0 | 1.8% |
-| Same, everyone wants all 5 | 1.5% | 1.5% | **3.0%** |
+| Two 5-node phases, one mesh link between them | 0.45% | 0.06% | 0.5% per phase |
+| Three 7-node phases, every node also on the mesh | 0.5% | 0.59% | 1.1% per phase |
+| 20 nodes, each deaf to 5 others, nobody asking | 1.9% | 0 | 1.9% |
+| Same, everyone wants all 5 | 1.6% | 1.5% | **3.1%** |
+
+Delivery, as channel time on the powerline per 40-byte message with its `ACK`,
+over 300 messages between random pairs. "Before" already has R1–R7 and still
+floods:
+
+| | Before R8 | With R8 |
+|---|---|---|
+| 20 nodes, all audible to each other | 287 ms | 313 ms |
+| Two 10-node phases, three bridges | 1104 ms | **363 ms** |
+| Three 7-node phases, every node also on the mesh | 4109 ms | **0** — all of it on the mesh |
+| 20 nodes, each deaf to 5 others | 8904 ms, 207 of 300 delivered | **755 ms, 300 of 300** |
+
+The first row is the price: four bytes per packet, 9%, on a segment that never
+needed them.
 
 The simulator's carrier sensing is ideal, so these are channel occupancy, not
 a prediction of how a real segment behaves under load.
@@ -302,6 +359,7 @@ The format is not frozen, and these should land before it is:
 |---|---|
 | `TYPE` bit 6 = RELAYED | 0 bytes |
 | `TYPE` bit 7 = SIGNED (from the threat model) | 0 bytes |
+| `NEXT`, the station meant to act on this hop (R8) | **+4 bytes**, 13 ms per packet |
 | New type `BEACON` 0x07 | new code, no format change |
 | `hop_count` byte becomes a cost, infinity = 64 | none, field is already a byte |
 | `ROUTE` semantics: per interface, only what is not audible there | none |
@@ -310,26 +368,26 @@ The format is not frozen, and these should land before it is:
 | `ROUTE` payload is a bare `RouteEntry[]` | **−7 bytes** |
 | `SEQ` 2B → 4B | +2 bytes |
 
-The `SEQ` widening is the one change that costs anything, and it is settled
+`SEQ` and `NEXT` are the changes that cost anything. `SEQ` is settled
 rather than open — see [`protocol.md`](protocol.md) "`SEQ` is 4 bytes". At
 16 bits the counter wraps in 3.6 hours at the Forth app rate limit, while
 store-and-forward retains messages for 7 days, so a stored message can
-outlive the counter that identifies it. Every figure in this document
-already includes the wider header.
+outlive the counter that identifies it. Every "redesigned" figure in this
+document includes both.
 
 Removing the `RoutePacket` wrapper gives most of it back: that struct
 restated `type`, `src` and `seq` from the header, so a `ROUTE` packet pays
-+2 for `SEQ` and −7 for the wrapper, and comes out 5 bytes smaller than
-before.
++2 for `SEQ`, +4 for `NEXT` and −7 for the wrapper, and comes out one byte
+smaller than before.
 
 ## Open questions
 
 1. **Does a segment really behave as one broadcast domain?** The whole design rests on it. Needs a link-budget survey on real hardware.
 2. **Is 300 s the right beacon interval?** It sets worst-case liveness detection at about 1000 s (three missed beacons). Shorter costs airtime linearly; longer delays noticing a node that has gone away silently.
 3. ~~**How do segments actually join?**~~ Settled in [`channels.md`](channels.md): two interfaces on one router, chosen per destination by cost, with no ranking and no "line damaged" state to detect. What remains open there is the measurement — cross-phase attenuation and real mesh reach.
-4. **Does relay election need to exist?** On a broadcast domain where all nodes hear a flood, "each device repeats once" means twenty simultaneous retransmissions of one packet. That is a separate scaling problem in `protocol.md`'s flooding rule, not addressed here. The simulator does not repeat onto the interface a packet arrived on, so it neither shows this cost nor delivers between two nodes that are deaf to each other, even when R7 has found the route.
-5. **Nothing on the wire says who should forward a packet.** Every routing table here has a next hop, and the header has no field for it: `SRC` and `DST` are the endpoints. A node that knows C is behind B cannot tell B to relay, or tell the other eighteen not to. Today a table can tell a node *whether* a destination is reachable, at what cost and on which interface, and forwarding is still flooding. Closing this needs either a next-hop address in the header (4 bytes, 13 ms on every packet) or a rule by which receivers elect a relay, and it should be settled together with question 4. **Until it is, this redesign saves airtime on routing but not on delivery.**
+4. ~~**Does relay election need to exist?**~~ Settled in R8 for floods crossing between interfaces: whoever repeats first silences the rest. What is left is a flood *within* a segment where some nodes cannot hear each other. Nobody repeats onto the interface a flood came in on, so an emergency `BROADCAST` misses whoever is deaf to its sender. Unicast does not have this problem, because R7 finds the relay; a broadcast has no destination to ask about.
+5. ~~**Nothing on the wire says who should forward a packet.**~~ Settled in R8.
 
 ---
 
-Last updated: 2026 — REV 0.2
+Last updated: 2026 — REV 0.3

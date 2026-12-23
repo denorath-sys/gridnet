@@ -2,10 +2,14 @@
 
 Wire format:
 
-    [AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [SIG 64B?] [CRC16 2B]
-     preamble    sync   len     source    dest     seq      type      data    if SIGNED    checksum
+    [AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [NEXT 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [SIG 64B?] [CRC16 2B]
+     preamble    sync   len     source    dest    next hop    seq      type      data    if SIGNED   checksum
 
 TYPE byte:  [7] SIGNED   [6] RELAYED   [5:0] type code
+
+NEXT names the one station meant to act on this transmission: DST itself when
+it is in earshot, a relay when it is not, or FF.FF.FF.FF for a flood. Like the
+RELAYED flag it is rewritten at every hop, so neither may be signed.
 
 LEN is the payload length and does not count the signature. CRC16 is computed
 over everything from LEN through the signature inclusive (preamble/sync are
@@ -23,14 +27,14 @@ import struct
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
 
-from .address import Address
+from .address import BROADCAST, Address
 from .crc16 import crc16_ccitt_false
 
 PREAMBLE = b"\xaa\xaa\xaa"
 SYNC = b"\x55"
 MAX_PAYLOAD = 256
 SIGNATURE_SIZE = 64
-HEADER_SIZE = 15  # LEN + SRC + DST + SEQ + TYPE
+HEADER_SIZE = 19  # LEN + SRC + DST + NEXT + SEQ + TYPE
 TYPE_OFFSET = len(PREAMBLE) + len(SYNC) + HEADER_SIZE - 1  # of the TYPE byte within a frame
 
 FLAG_SIGNED = 0x80
@@ -62,6 +66,7 @@ class Packet:
     payload: bytes = field(default=b"")
     signature: bytes = field(default=b"")  # empty, or exactly SIGNATURE_SIZE bytes
     relayed: bool = False
+    next_hop: Address = BROADCAST  # BROADCAST means flood
 
     def __post_init__(self) -> None:
         if not 0 <= self.seq <= 0xFFFFFFFF:
@@ -73,9 +78,9 @@ class Packet:
                 f"payload is {len(self.payload)} bytes, max is {MAX_PAYLOAD}"
             )
 
-    def as_relayed(self) -> "Packet":
-        """The copy a relay transmits: identical but for the RELAYED flag."""
-        return replace(self, relayed=True)
+    def as_relayed(self, next_hop: Address = BROADCAST) -> "Packet":
+        """The copy a relay transmits: only the per-hop fields differ."""
+        return replace(self, relayed=True, next_hop=next_hop)
 
     def encode(self) -> bytes:
         type_byte = int(self.type)
@@ -87,6 +92,7 @@ class Packet:
             struct.pack(">H", len(self.payload))
             + self.src.to_bytes()
             + self.dst.to_bytes()
+            + self.next_hop.to_bytes()
             + struct.pack(">I", self.seq)
             + struct.pack("B", type_byte)
             + self.payload
@@ -111,6 +117,8 @@ class Packet:
         src = Address.from_bytes(data[offset : offset + 4])
         offset += 4
         dst = Address.from_bytes(data[offset : offset + 4])
+        offset += 4
+        next_hop = Address.from_bytes(data[offset : offset + 4])
         offset += 4
         (seq,) = struct.unpack_from(">I", data, offset)
         offset += 4
@@ -140,7 +148,7 @@ class Packet:
 
         return cls(
             src=src, dst=dst, seq=seq, type=msg_type, payload=payload,
-            signature=signature, relayed=bool(type_byte & FLAG_RELAYED),
+            signature=signature, relayed=bool(type_byte & FLAG_RELAYED), next_hop=next_hop,
         )
 
     def key(self) -> tuple:

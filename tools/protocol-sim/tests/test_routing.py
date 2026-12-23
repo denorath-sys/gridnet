@@ -52,12 +52,12 @@ def _record(medium):
     sent, seen = [], set()
     original = medium.transmit
 
-    def wrapped(sim, node_id, frame):
+    def wrapped(sim, node_id, frame, *args, **kwargs):
         pkt = Packet.decode(frame)
         if (node_id, pkt.key()) not in seen:
             seen.add((node_id, pkt.key()))
             sent.append((sim.now, node_id, pkt))
-        original(sim, node_id, frame)
+        original(sim, node_id, frame, *args, **kwargs)
 
     medium.transmit = wrapped
     return sent

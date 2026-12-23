@@ -85,15 +85,20 @@ class Medium:
     def airtime(self, frame: bytes) -> float:
         return (len(frame) * 8) / self.bitrate_bps
 
-    def transmit(self, sim, node_id: str, frame: bytes) -> None:
+    def transmit(
+        self, sim, node_id: str, frame: bytes, still_wanted: Optional[Callable[[], bool]] = None
+    ) -> None:
         """CSMA/CA: sense the channel; if busy, back off a random number of slots
         and retry. When clear, start transmitting (which may still collide with
-        something that started in the same instant)."""
-        if node_id not in self.members:
+        something that started in the same instant).
+
+        `still_wanted` is asked each time, so a frame that became pointless
+        while it waited for the channel is dropped instead of sent."""
+        if node_id not in self.members or (still_wanted is not None and not still_wanted()):
             return
         if self.is_busy(sim.now, node_id):
             backoff = self.rng.randint(1, MAX_BACKOFF_SLOTS) * BACKOFF_SLOT
-            sim.schedule(backoff, lambda: self.transmit(sim, node_id, frame))
+            sim.schedule(backoff, lambda: self.transmit(sim, node_id, frame, still_wanted))
             return
 
         duration = self.airtime(frame)

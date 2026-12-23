@@ -19,13 +19,20 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 ## Packet Format
 
 ```
-[AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [CRC16 2B]
- preamble   sync   len    source    dest      seq      type       data      checksum
+[AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [NEXT 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [CRC16 2B]
+ preamble   sync   len    source    dest    next hop    seq      type       data      checksum
 ```
 
-- Total header size: 17 bytes
+- Header and CRC: 21 bytes, 25 on air with preamble and sync
 - Maximum payload: 256 bytes
 - Broadcast address: `FF.FF.FF.FF`
+
+### `NEXT` — who acts on this hop
+
+`SRC` and `DST` never change. `NEXT` is rewritten each time the packet is
+transmitted: `DST` itself if it is in earshot, the neighbour that should
+forward it if not, `FF.FF.FF.FF` for a flood. A node ignores a packet whose
+`NEXT` is somebody else, unless it is the `DST`. See [`routing.md`](routing.md) R8.
 
 ### `SEQ` is 4 bytes
 
@@ -63,7 +70,7 @@ TYPE byte:  [7] SIGNED   [6] RELAYED   [5:0] type code (0x00-0x3F)
 Codes occupy `0x01`–`0x12`, so six bits are sufficient and the two flags
 cost no bytes. Bit 7 is defined in [`threat-model.md`](threat-model.md),
 bit 6 in [`routing.md`](routing.md). A relay sets bit 6 on the copy it
-transmits and changes nothing else, so signatures are computed with it clear.
+transmits and rewrites `NEXT`, so a signature covers neither.
 
 There is no authentication field. `SRC` is set by the sender and verified by
 nothing — see "Security — What Is Not Protected" below before relying on it.
@@ -102,12 +109,13 @@ manner of ARP announcement or DHCP `ARPCHECK`) is unspecified work.
 
 - One-hop neighbours are learned per interface by listening: any packet with `RELAYED` clear came from the station that sent it. A node silent for 300 s sends a `BEACON`
 - Remote destinations are learned from `ROUTE`, see below
-- Unknown destination: flooded to all neighbors, each device repeats once
+- Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
+- Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. A node on two interfaces carries a flood across after a random delay of up to 0.5 s, unless it hears another node do it first
 - Store-and-forward: if destination is unreachable, message is stored for up to 7 days
-- Every device acts as a repeater automatically
+- Every device forwards for others automatically. A message received twice is acknowledged twice and shown once
 - CSMA/CA collision avoidance: listen before transmit, back off if channel busy
 
-### ROUTE Packet (REV 0.7)
+### ROUTE Packet (since REV 0.7)
 
 A distance-vector advertisement, broadcast to one hop and never relayed. The
 reasoning behind every rule is in [`routing.md`](routing.md); this is what an
@@ -128,16 +136,12 @@ typedef struct {
 - **On receipt:** take a cheaper route from anyone, and any cost, better or worse, from the current next hop. Ignore entries for this device's own address and for anything directly audible at no greater cost.
 - **Losing a destination:** advertise it once at 64, and again in the next periodic update.
 - **Hearing 64:** drop the route if the sender was its next hop. A node that hears the destination directly, or reaches it through another interface, answers with its own cost after the usual delay, unless someone answers first at equal or lower cost. It then keeps that destination in its periodic updates for 1990 s.
-- **Asking:** a node with an undelivered message and no path sends the destination at 64, at most once per 600 s per destination.
+- **Asking:** a node with an undelivered message, or an `ACK` to send, and no path sends the destination at 64, at most once per 600 s per destination.
 - **Expiry:** a neighbour after 1000 s of silence, with every route through it; a route after 1990 s without refresh.
 
 On an ordinary segment, where every node hears every other, no `ROUTE` packet
-is ever sent. Twenty silent nodes spend 1.8% of a 2.4 kbps channel, against
+is ever sent. Twenty silent nodes spend 1.9% of a 2.4 kbps channel, against
 13.2% for the REV 0.5 scheme that re-broadcast full tables every 60 s.
-
-> ⚠️ **The table does not steer forwarding yet.** The header has no next-hop
-> field, so a packet for a remote destination is still flooded. See
-> [`routing.md`](routing.md), open question 5.
 
 ## Channel Selection
 
@@ -234,4 +238,4 @@ next step.
 
 ---
 
-Last updated: 2026 — REV 0.7
+Last updated: 2026 — REV 0.8
