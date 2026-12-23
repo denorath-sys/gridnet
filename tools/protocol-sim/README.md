@@ -7,8 +7,8 @@ stack as "✅ Complete," but until now that meant "specified in prose,"
 not "specified and exercised by running code."
 
 No dependencies beyond the Python 3 standard library. If the `cryptography`
-package is installed, Ed25519 uses it for speed; otherwise a built-in
-implementation takes over, checked against the same RFC 8032 vectors.
+package is installed, the cryptography uses it for speed; otherwise built-in
+implementations take over, checked against the same RFC vectors.
 
 ## What it implements
 
@@ -34,9 +34,11 @@ implementation takes over, checked against the same RFC 8032 vectors.
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 - **Authentication** (`gridnet_sim/auth.py`, `gridnet_sim/ed25519.py`) —
-  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.3: keys pinned on
+  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.4: keys pinned on
   first use, conflicts, tiered signing, replay protection across reboots.
 - **Limits on strangers** (`gridnet_sim/quota.py`) — the same document's D9.
+- **Encryption** (`gridnet_sim/sealing.py`) — D10: messages, app data and their
+  acknowledgements are sealed to their recipient.
 
 What it does **not** do, so its results are not read as more than they are:
 
@@ -54,8 +56,8 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 112 unit tests in `tests/` cover packet framing, flooding
-loop-prevention, store-and-forward, forwarding, attacks, quotas and routing, including random topologies
+`channel-choice`. 130 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
 
@@ -243,6 +245,14 @@ first version of them was itself wrong: it rationed a node's answers to
 `IDENT_REQ` as if one served every asker, and signed messages between distant
 nodes went undelivered. Random topologies found that; the unit tests had not.
 
+### 15. FIXED (design) — a relay could decide who may be heard
+
+A relay that had pinned a different key for the sender dropped that sender's
+signed packets, including those between two others. Encryption brought it to
+light: when a distant node's module was replaced, the bridge in between
+withheld the new key from exactly those who needed to be told. Relays now carry
+such packets as a stranger's and leave the judgement to the recipient.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **CRC16 variant**: CCITT-FALSE (poly `0x1021`, init `0xFFFF`) —
@@ -274,6 +284,7 @@ tools/protocol-sim/
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
 │   ├── node.py                 forwarding, flooding, store-and-forward
+│   ├── sealing.py          X25519 and ChaCha20-Poly1305
 │   ├── routing.py              neighbours, beacons, ROUTE
 │   ├── scenarios.py             seven runnable demonstrations
 │   └── simulator.py              discrete-event core
@@ -281,6 +292,7 @@ tools/protocol-sim/
     ├── test_auth.py
     ├── test_ed25519.py
     ├── test_quota.py
+    ├── test_sealing.py
     ├── test_packet.py
     ├── test_flooding.py
     ├── test_forwarding.py

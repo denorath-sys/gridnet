@@ -14,7 +14,7 @@ from . import quota
 from .address import BROADCAST, Address
 from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
 from .medium import Medium
-from .packet import KEY_SIZE, MessageType, Packet, PacketError
+from .packet import KEY_SIZE, MAX_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
 from .quota import Quotas
 from .routing import Path, Router
 
@@ -42,6 +42,7 @@ IDENT_REQ_DELAY = 2.0  # random, so that one of many who need the same key asks
 IDENT_REQ_RETRY = 15.0
 IDENT_REQ_ATTEMPTS = 3
 IDENT_MIN_INTERVAL = 5.0  # an IDENT_REQ is 25 bytes and its answer 121: do not be an amplifier
+COMPARE_INTERVAL = 600.0  # a sender retries for a week, and its user may take days to look
 HOLD_TIME = 60.0  # packets waiting for their sender's key
 HOLD_PER_SOURCE = 4
 HOLD_SOURCES = 32
@@ -53,6 +54,8 @@ class OutboxEntry:
     added_at: float
     expire_at: float
     attempts: int = 0
+    signed: bool = False
+    timer: int = 0  # the only pending retry that still counts
     last_was_routed: bool = False
     tried: Optional[Tuple[Path, float]] = None  # the last route trusted with this, and when
 
@@ -107,6 +110,7 @@ class Node:
         self._held: Dict[Address, List[Tuple[float, Packet, Medium]]] = {}
         self._asked: Dict[Address, float] = {}  # last IDENT_REQ for this address, ours or not
         self._last_ident: Dict[tuple, float] = {}
+        self._compared: Dict[Address, float] = {}
         self.sim.schedule(SAVE_INTERVAL, self._save)
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
@@ -176,14 +180,16 @@ class Node:
     def send_message(
         self, dst: Address, payload: bytes, msg_type: MessageType = MessageType.MSG, signed: bool = False
     ) -> Packet:
-        """A signed message costs 213 ms more, twice: its ACK is signed too,
-        and nothing less will convince this node that it arrived."""
+        """A MSG or APP_DATA is encrypted, which also proves to its recipient
+        who sent it. A signature proves that to everybody else: it costs 213 ms
+        more, twice, and gets a message past nodes that are short of airtime
+        for packets they cannot attribute."""
         if dst == BROADCAST:
             raise ValueError("use broadcast(): there is nobody to acknowledge this")
+        if len(payload) > MAX_PAYLOAD - (TAG_SIZE if msg_type in SEALED_TYPES else 0):
+            raise ValueError("payload too long")
         pkt = Packet(src=self.address, dst=dst, seq=self._next_seq(), type=msg_type, payload=payload)
-        if signed or msg_type == MessageType.APP_DATA:
-            pkt = self.auth.sign(pkt)
-        entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY)
+        entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY, signed=signed)
         self.outbox.append(entry)
         self._attempt_delivery(entry)
         return pkt
@@ -195,10 +201,22 @@ class Node:
             self.outbox.remove(entry)
             self.sim.log(f"{self.address}: {entry.packet} expired undelivered after {entry.attempts} attempt(s)")
             return
-        entry.attempts += 1
-        self.sim.log(f"{self.address}: sending {entry.packet} (attempt {entry.attempts})")
+        entry.timer += 1
+        timer = entry.timer
+        self.sim.schedule(
+            OUTBOX_RETRY_INTERVAL, lambda: self._attempt_delivery(entry) if entry.timer == timer else None
+        )
         dst = entry.packet.dst
-        path = None if entry.last_was_routed else self._send_routed(entry.packet)
+        pkt = self._on_the_wire(entry)
+        if pkt is None:
+            # Never in the clear instead. Ask for the key, by the same means
+            # and as persistently as we would send the message itself.
+            if next(e for e in self.outbox if e.packet.dst == dst) is not entry:
+                return  # an earlier message is already asking
+            pkt = Packet(src=self.address, dst=dst, seq=self._next_seq(), type=MessageType.IDENT_REQ)
+        entry.attempts += 1
+        self.sim.log(f"{self.address}: sending {pkt} (attempt {entry.attempts})")
+        path = None if entry.last_was_routed else self._send_routed(pkt)
         if path is not None:
             entry.last_was_routed = True
             entry.tried = (path, self.sim.now)
@@ -206,19 +224,26 @@ class Node:
             # Either there is no route or the last attempt trusted one and got
             # no ACK. Flood: it does not depend on the table being right.
             entry.last_was_routed = False
-            self._flood(entry.packet)
+            self._flood(pkt)
             if entry.attempts > 1 and self.router.path_to(dst) is None:
                 # Not on the first attempt: a node that has just booted knows
                 # nobody, and asking then would be noise.
                 self.router.query(dst)
-        self.sim.schedule(OUTBOX_RETRY_INTERVAL, lambda: self._attempt_delivery(entry))
+
+    def _on_the_wire(self, entry: OutboxEntry) -> Optional[Packet]:
+        """Sealed at each attempt, not once: the key may have changed since."""
+        if entry.packet.type in SEALED_TYPES:
+            return self.auth.seal(entry.packet, signed=entry.signed)
+        return self.auth.sign(entry.packet) if entry.signed else entry.packet
 
     def _send_ack(self, original: Packet, medium: Medium) -> None:
         ack = Packet(
             src=self.address, dst=original.src, seq=self._next_seq(),
             type=MessageType.ACK, payload=struct.pack(">I", original.seq),
         )
-        if original.signature:
+        if original.is_sealed:
+            ack = self.auth.seal(ack, signed=bool(original.signature))
+        elif original.signature:
             ack = self.auth.sign(ack)
         name = original.fingerprint()
         failed = self._delivered.get(name)
@@ -241,14 +266,15 @@ class Node:
             # The sender will retry, and by then we may know the way back.
             self.router.query(original.src)
 
-    def _on_ack(self, pkt: Packet) -> None:
-        if len(pkt.payload) < 4:
+    def _on_ack(self, pkt: Packet, trust: Trust) -> None:
+        payload = self.auth.open(pkt) if pkt.is_sealed else pkt.payload
+        if payload is None or len(payload) != 4:
             return
-        (acked_seq,) = struct.unpack_from(">I", pkt.payload, 0)
+        (acked_seq,) = struct.unpack(">I", payload)
         for entry in self.outbox:
             if entry.packet.dst == pkt.src and entry.packet.seq == acked_seq:
-                if entry.packet.signature and not pkt.signature:
-                    self.sim.log(f"{self.address}: ignoring an unsigned ACK for signed {entry.packet}")
+                if trust is Trust.UNSIGNED and (entry.signed or entry.packet.type in SEALED_TYPES):
+                    self.sim.log(f"{self.address}: ignoring an ACK for {entry.packet} that anyone could have sent")
                     return
                 self.outbox.remove(entry)
                 self.sim.log(f"{self.address}: {entry.packet} acknowledged by {pkt.src}")
@@ -323,7 +349,9 @@ class Node:
             if pkt.src in self.auth.conflicts:
                 self.sim.log(f"{self.address}: {pkt.src} IS PRESENTING A DIFFERENT KEY, dropped {pkt}")
             else:
-                self.sim.log(f"{self.address}: dropped {pkt}: bad or missing signature")
+                self.sim.log(f"{self.address}: dropped {pkt}: not from whom it says")
+                if pkt.is_sealed and pkt.dst == self.address:
+                    self._compare_keys(pkt, medium)
             return
         if just_met:
             trust = Trust.FIRST_CONTACT  # judged by a key that arrived after it did
@@ -343,7 +371,7 @@ class Node:
                 fresh = self.auth.message_freshness(pkt, self.sim.now)
         if trust is Trust.FIRST_CONTACT and not just_met:
             self.sim.log(f"{self.address}: pinned the key of {pkt.src}")
-            self.sim.schedule(0, lambda: self._release(pkt.src))
+            self.sim.schedule(0, lambda: self._on_new_key(pkt.src))
 
         if pkt.dst == BROADCAST:
             if fresh is not Freshness.NEW:
@@ -376,17 +404,16 @@ class Node:
         if fresh is Freshness.OLD:
             self.sim.log(f"{self.address}: dropped old {pkt}")
         elif pkt.type == MessageType.ACK:
-            self._on_ack(pkt)
+            self._on_ack(pkt, trust)
         elif pkt.type == MessageType.IDENT_REQ:
             self._send_ident(medium, None if not pkt.relayed else pkt.src)
         elif pkt.type in (MessageType.MSG, MessageType.APP_DATA):
-            name = pkt.fingerprint()
-            shown = fresh is Freshness.DUPLICATE if pkt.signature else name in self._delivered
-            self._delivered.setdefault(name, None)
-            if not shown:
-                self.sim.log(f"{self.address}: delivered {pkt} ({trust.value})")
+            self._delivered.setdefault(pkt.fingerprint(), None)
+            if fresh is Freshness.NEW:
+                text = replace(pkt, payload=self.auth.open(pkt))
+                self.sim.log(f"{self.address}: delivered {text} ({trust.value})")
                 self.trust[pkt.key()] = trust
-                self.inbox.append(pkt)
+                self.inbox.append(text)
             self._send_ack(pkt, medium)
         elif pkt.type != MessageType.IDENT:
             self.sim.log(f"{self.address}: received {pkt}")
@@ -444,6 +471,7 @@ class Node:
             self._put_on(medium, pkt)
         elif self._send_routed(pkt) is None:
             self._flood(pkt)
+            self.router.query(to)  # they will ask again; know the way by then
 
     def _hold(self, pkt: Packet, medium: Medium) -> None:
         """Keep a packet until we can tell who signed it. Bounded: strangers
@@ -459,11 +487,29 @@ class Node:
         if len(waiting) < HOLD_PER_SOURCE:
             waiting.append((now, pkt, medium))
 
-    def _release(self, src: Address) -> None:
+    def _compare_keys(self, pkt: Packet, medium: Medium) -> None:
+        """Something sealed for us does not open. Either it is forged, or one
+        of us has a new key and the other has not noticed, which looks like a
+        neighbour who no longer answers. Exchanging keys tells: whoever is out
+        of date gets a conflict to show to its user."""
+        if self.sim.now - self._compared.get(pkt.src, float("-inf")) < COMPARE_INTERVAL:
+            return
+        self._compared[pkt.src] = self.sim.now
+        self._send_ident(medium, pkt.src if pkt.relayed else None)
+        self._ask_for_key(pkt, medium, even_if_pinned=True)
+
+    def _on_new_key(self, src: Address) -> None:
+        for entry in list(self.outbox):
+            if entry.packet.dst == src and entry.packet.type in SEALED_TYPES:
+                entry.last_was_routed = False  # asking for the key says nothing about the way
+                entry.tried = None
+                self._attempt_delivery(entry)
         for _, pkt, medium in self._held.pop(src, []):
             self._handle_packet(pkt, medium, just_met=True)
 
-    def _ask_for_key(self, pkt: Packet, medium: Medium, attempt: int = 1) -> None:
+    def _ask_for_key(
+        self, pkt: Packet, medium: Medium, attempt: int = 1, even_if_pinned: bool = False
+    ) -> None:
         if attempt == 1 and self.sim.now - self._asked.get(pkt.src, float("-inf")) < IDENT_REQ_RETRY * IDENT_REQ_ATTEMPTS:
             return  # that is being seen to
         if attempt == 1:
@@ -471,7 +517,7 @@ class Node:
         scheduled = self.sim.now
 
         def ask() -> None:
-            if pkt.src in self.store.pins:
+            if pkt.src in self.store.pins and not even_if_pinned:
                 return
             if self._asked.get(pkt.src, 0) <= scheduled and self.quotas.spend(  # nobody else asked meanwhile
                 "ident requests", quota.IDENT_REQUESTS, 1, self.sim.now
@@ -485,7 +531,7 @@ class Node:
                     self._put_on(medium, request)
                 elif self._send_routed(request) is None:
                     self._flood(request)
-            if attempt < IDENT_REQ_ATTEMPTS:
+            if attempt < IDENT_REQ_ATTEMPTS and not even_if_pinned:
                 self.sim.schedule(IDENT_REQ_RETRY, lambda: self._ask_for_key(pkt, medium, attempt + 1))
 
         self.sim.schedule(self.router.random_delay(IDENT_REQ_DELAY), ask)

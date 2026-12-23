@@ -36,6 +36,7 @@ SYNC = b"\x55"
 MAX_PAYLOAD = 256
 SIGNATURE_SIZE = 64
 KEY_SIZE = 32
+TAG_SIZE = 16  # what sealing adds to a payload
 HEADER_SIZE = 19  # LEN + SRC + DST + NEXT + SEQ + TYPE
 TYPE_OFFSET = len(PREAMBLE) + len(SYNC) + HEADER_SIZE - 1  # of the TYPE byte within a frame
 
@@ -59,6 +60,10 @@ class MessageType(IntEnum):
 
 class PacketError(ValueError):
     """Raised on malformed framing or a CRC mismatch."""
+
+
+# Encrypted between sender and recipient, always (docs/threat-model.md D10).
+SEALED_TYPES = frozenset({MessageType.MSG, MessageType.APP_DATA})
 
 
 @dataclass
@@ -95,6 +100,14 @@ class Packet:
             struct.pack(">H", len(self.payload)) + self.src.to_bytes() + self.dst.to_bytes()
             + struct.pack(">IB", self.seq, int(self.type) | FLAG_SIGNED) + self.payload
         )
+
+    @property
+    def is_sealed(self) -> bool:
+        """Is the payload encrypted? A MSG or APP_DATA always is, so there is
+        no flag to clear, and the ACK of one is told by its length."""
+        if self.type == MessageType.ACK:
+            return len(self.payload) == 4 + TAG_SIZE
+        return self.type in SEALED_TYPES
 
     def offered_key(self) -> Optional[bytes]:
         """The public key a packet brings along: IDENT is nothing else, and a

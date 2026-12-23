@@ -105,7 +105,9 @@ class TestMultihopFlood(unittest.TestCase):
         a = Node(sim, Address.parse("01.01.01.01"), plc_medium=seg)
         b = Node(sim, Address.parse("01.01.01.02"), plc_medium=seg)
 
-        pkt = Packet(src=a.address, dst=b.address, seq=1, type=MessageType.MSG, payload=b"x")
+        for one, other in ((a, b), (b, a)):
+            one.store.pins[other.address] = other.auth.public_key
+        pkt = a.auth.seal(Packet(src=a.address, dst=b.address, seq=1, type=MessageType.MSG, payload=b"x"))
         frame = pkt.encode()
         # inject the same frame twice, simulating a collision-domain echo/retransmit
         b._on_receive_raw(frame, seg)

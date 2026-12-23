@@ -116,9 +116,10 @@ A Python prototype of this VM — language core plus the `WRITE`/`KEY`/`KEY?`/`S
 
 Forth apps (`.fth` files) can be sent peer-to-peer over the network — exactly like BBS-era program sharing. A neighbor shares their market order system, you receive it, it runs locally.
 
-The sending peer is not authenticated. Unlike firmware updates (below), a
-received application carries no signature and nothing establishes where it
-actually came from.
+In the simulator, encryption proves which peer sent an application
+([`threat-model.md`](threat-model.md) D10). It does not prove who wrote it:
+unlike firmware updates (below), the application itself carries no signature,
+so one that is passed on says nothing about its origin.
 
 ## Firmware Update Mechanisms
 
@@ -246,7 +247,7 @@ that has been written yet.
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
-| Message authentication | 📋 Designed and simulated, not in firmware — see [`threat-model.md`](threat-model.md) |
+| Message authentication and encryption | 📋 Designed and simulated, not in firmware — see [`threat-model.md`](threat-model.md) |
 
 ---
 
