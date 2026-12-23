@@ -10,10 +10,12 @@ import struct
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Set, Tuple
 
+from . import quota
 from .address import BROADCAST, Address
-from .auth import SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
+from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
 from .medium import Medium
 from .packet import KEY_SIZE, MessageType, Packet, PacketError
+from .quota import Quotas
 from .routing import Path, Router
 
 # --- Mesh routing timing — not specified in docs/protocol.md, chosen to be
@@ -75,6 +77,7 @@ class Node:
         self.id = station or str(address)
         self.store = store or Store(secret=hashlib.sha256(f"gridnet-sim {self.id}".encode()).digest())
         self.auth = Authenticator(address, self.store)
+        self.quotas = Quotas()
         self.plc_medium = plc_medium
         self.wifi_medium = wifi_medium
         self.grid_on = True
@@ -84,7 +87,9 @@ class Node:
         # one, and sharing it would shift their draws. Seeded from the address
         # so a run is reproducible and no two nodes march in step.
         self.router = Router(
-            sim, address, random.Random(int.from_bytes(address.to_bytes(), "big")), self._send_routing
+            sim, address, random.Random(int.from_bytes(address.to_bytes(), "big")), self._send_routing,
+            is_acquaintance=self.auth.is_acquaintance,
+            may_refuse=lambda: self.quotas.spend("refusals", quota.REFUSALS, 1, sim.now),
         )
 
         self.outbox: List[OutboxEntry] = []
@@ -103,6 +108,7 @@ class Node:
         self._asked: Dict[Address, float] = {}  # last IDENT_REQ for this address, ours or not
         self._last_ident: Dict[tuple, float] = {}
         self.sim.schedule(SAVE_INTERVAL, self._save)
+        self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
         for medium in (self.plc_medium, self.wifi_medium):
             if medium is not None:
@@ -121,6 +127,25 @@ class Node:
     def _save(self) -> None:
         self.auth.save_counters()
         self.sim.schedule(SAVE_INTERVAL, self._save)
+
+    def _tick(self) -> None:
+        self.auth.tick()
+        self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
+
+    def _will_carry(self, pkt: Packet, frame: bytes, medium: Medium, trust: Trust) -> bool:
+        """May the sender of `pkt` still spend our airtime on `medium`?"""
+        broadcast = pkt.type == MessageType.BROADCAST
+        if trust is Trust.UNSIGNED:
+            who, allowance = "unsigned", quota.RELAY_UNSIGNED
+        elif trust is not Trust.UNKNOWN and self.auth.is_acquaintance(pkt.src):
+            who, allowance = pkt.src, quota.BROADCAST_KNOWN if broadcast else quota.RELAY_KNOWN
+        else:
+            who, allowance = "strangers", quota.BROADCAST_STRANGERS if broadcast else quota.RELAY_STRANGERS
+        account = (broadcast, medium.name, who)
+        if self.quotas.spend(account, allowance, medium.airtime(frame), self.sim.now):
+            return True
+        self.sim.log(f"{self.address}: not carrying {pkt} on {medium.name}: allowance used up")
+        return False
 
     def attach_wifi(self, medium: Medium) -> None:
         """Attach a WiFi mesh medium after construction — used by scenarios
@@ -342,9 +367,9 @@ class Node:
         if pkt.dst == self.address:
             self._accept(pkt, medium, trust, fresh)
         elif pkt.next_hop == self.address:
-            self._forward(pkt, arrived_via=medium)
+            self._forward(pkt, medium, trust)
         else:
-            self._relay_flood(pkt, arrived_via=medium)
+            self._relay_flood(pkt, medium, trust)
 
     def _accept(self, pkt: Packet, medium: Medium, trust: Trust, fresh: Freshness) -> None:
         """A unicast packet has arrived."""
@@ -385,16 +410,18 @@ class Node:
         self.sim.log(f"{self.address}: received {text} ({trust.value})")
         self.trust[pkt.key()] = trust
         self.inbox.append(text)
+        def repeat(out: Medium) -> None:
+            def still_wanted() -> bool:
+                return self._equal_copies.get((name, out.name), 0) < BROADCAST_COPIES
+
+            frame = pkt.as_relayed(self.router.audible_digest(out)).encode()
+            if still_wanted() and self._will_carry(pkt, frame, out, trust):
+                out.transmit(self.sim, self.id, frame, still_wanted=still_wanted)
+
         # On every interface, the one it came from included: someone who hears
         # us may be deaf to whoever we heard.
         for out in self._media():
-            self.sim.schedule(
-                self.router.random_delay(BROADCAST_WINDOW),
-                lambda out=out: out.transmit(
-                    self.sim, self.id, pkt.as_relayed(self.router.audible_digest(out)).encode(),
-                    still_wanted=lambda: self._equal_copies.get((name, out.name), 0) < BROADCAST_COPIES,
-                ),
-            )
+            self.sim.schedule(self.router.random_delay(BROADCAST_WINDOW), lambda out=out: repeat(out))
 
     # ------------------------------------------------------------------ #
     # Learning keys (docs/threat-model.md D4)
@@ -404,6 +431,9 @@ class Node:
         """Our key, to everyone in earshot, or to someone further away."""
         whom = (to, medium.name if to is None else None)
         if self.sim.now - self._last_ident.get(whom, float("-inf")) < IDENT_MIN_INTERVAL:
+            return
+        allowance = quota.IDENT_ANSWERS if to is None else quota.IDENT_ANSWERS_REMOTE
+        if not self.quotas.spend(("ident", whom[1]), allowance, 1, self.sim.now):
             return
         self._last_ident[whom] = self.sim.now
         pkt = self.auth.sign(Packet(
@@ -443,7 +473,9 @@ class Node:
         def ask() -> None:
             if pkt.src in self.store.pins:
                 return
-            if self._asked.get(pkt.src, 0) <= scheduled:  # nobody else asked meanwhile
+            if self._asked.get(pkt.src, 0) <= scheduled and self.quotas.spend(  # nobody else asked meanwhile
+                "ident requests", quota.IDENT_REQUESTS, 1, self.sim.now
+            ):
                 self._asked[pkt.src] = self.sim.now
                 request = Packet(
                     src=self.address, dst=pkt.src, seq=self._next_seq(),
@@ -458,30 +490,35 @@ class Node:
 
         self.sim.schedule(self.router.random_delay(IDENT_REQ_DELAY), ask)
 
-    def _forward(self, pkt: Packet, arrived_via: Medium) -> None:
+    def _forward(self, pkt: Packet, arrived_via: Medium, trust: Trust) -> None:
         """We were named as the next hop. The way on may well be the interface
         the packet came in on: that is how two stations deaf to each other
         talk through a third."""
         path = self.router.path_to(pkt.dst)
         if path is None:
             self.router.refuse(pkt.dst, arrived_via)
-            self._relay_flood(pkt, arrived_via)
+            self._relay_flood(pkt, arrived_via, trust)
+            return
+        frame = pkt.as_relayed(path.next_hop).encode()
+        if not self._will_carry(pkt, frame, path.medium, trust):
             return
         self.sim.log(f"{self.address}: forwarding {pkt} to {path.next_hop} on {path.medium.name}")
         self._on_air[pkt.fingerprint(), path.medium.name] = self.sim.now
-        path.medium.transmit(self.sim, self.id, pkt.as_relayed(path.next_hop).encode())
+        path.medium.transmit(self.sim, self.id, frame)
 
-    def _relay_flood(self, pkt: Packet, arrived_via: Medium) -> None:
+    def _relay_flood(self, pkt: Packet, arrived_via: Medium, trust: Trust) -> None:
         frame = pkt.as_relayed().encode()
-        for medium in self._media():
-            if medium is not arrived_via:
-                self.sim.schedule(
-                    self.router.random_delay(FLOOD_RELAY_WINDOW),
-                    lambda medium=medium: medium.transmit(
-                        self.sim, self.id, frame,
-                        still_wanted=lambda: not self._was_on_air(pkt, medium),
-                    ),
-                )
+
+        def relay(out: Medium) -> None:
+            def still_wanted() -> bool:
+                return not self._was_on_air(pkt, out)
+
+            if still_wanted() and self._will_carry(pkt, frame, out, trust):
+                out.transmit(self.sim, self.id, frame, still_wanted=still_wanted)
+
+        for out in self._media():
+            if out is not arrived_via:
+                self.sim.schedule(self.router.random_delay(FLOOD_RELAY_WINDOW), lambda out=out: relay(out))
 
     def _was_on_air(self, pkt: Packet, medium: Medium) -> bool:
         heard = self._on_air.get((pkt.fingerprint(), medium.name))

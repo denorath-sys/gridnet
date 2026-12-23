@@ -24,7 +24,15 @@ REPLAY_WINDOW = 256  # sequence numbers, one bit each: 32 bytes per known node
 MESSAGE_LIFETIME = 7 * 24 * 3600.0  # a sender gives up on a stored message after this
 MARK_INTERVAL = 24 * 3600.0
 SAVE_INTERVAL = 6 * 3600.0  # how often highest-seen counters go to flash
+MAX_REMEMBERED = 1024  # delivered message numbers per source
 SEQ_RESERVE = 1000  # docs/protocol.md: persist a counter ahead of the current one
+
+# Acquaintance (D9): an address counts as one once its key has been in use, as
+# far as we can hear, during this many separate hours. Hours of our own uptime,
+# because the Adapter has no clock.
+ACQUAINTED_AFTER = 24
+ACQUAINTANCE_TICK = 3600.0
+MAX_PINS = 256
 
 
 class Trust(Enum):
@@ -46,6 +54,7 @@ class Store:
 
     secret: bytes
     pins: Dict[Address, bytes] = field(default_factory=dict)
+    hours: Dict[Address, int] = field(default_factory=dict)  # see ACQUAINTED_AFTER
     highest: Dict[Address, int] = field(default_factory=dict)
     seq_reserved: int = 1
     introduced: bool = False
@@ -73,6 +82,7 @@ class Authenticator:
         self.conflicts: Dict[Address, bytes] = {}  # address -> the key that is not the pinned one
         self.duplicate_address = False  # someone else signs as us
         self.verifications = 0
+        self._heard_this_hour: Set[Address] = set()
         # After a reboot everything up to the saved counter counts as seen.
         self._sources = {
             addr: _Source(high, bitmap=(1 << REPLAY_WINDOW) - 1) for addr, high in store.highest.items()
@@ -98,6 +108,8 @@ class Authenticator:
         if not ed25519.verify(key, pkt.signed_content(), pkt.signature):
             return None
         if pinned is None:
+            if len(self.store.pins) >= MAX_PINS and not self._forget_a_stranger():
+                return None
             self.store.pins[pkt.src] = key
             return Trust.FIRST_CONTACT
         if key != pinned:
@@ -116,11 +128,31 @@ class Authenticator:
         self.duplicate_address = True
         return True
 
+    def is_acquaintance(self, addr: Address) -> bool:
+        return self.store.hours.get(addr, 0) >= ACQUAINTED_AFTER
+
+    def tick(self) -> None:
+        """Call every ACQUAINTANCE_TICK."""
+        for addr in self._heard_this_hour:
+            self.store.hours[addr] = min(self.store.hours.get(addr, 0) + 1, ACQUAINTED_AFTER)
+        self._heard_this_hour.clear()
+
+    def _forget_a_stranger(self) -> bool:
+        """Make room for a key. Never an acquaintance: a forgotten address can
+        be taken over by whoever is heard under it next."""
+        strangers = [a for a in self.store.pins if not self.is_acquaintance(a)]
+        if not strangers:
+            return False
+        victim = min(strangers, key=lambda a: self.store.hours.get(a, 0))
+        for table in (self.store.pins, self.store.hours, self.store.highest, self._sources):
+            table.pop(victim, None)
+        return True
+
     def accept_conflict(self, addr: Address) -> None:
         """The user says the new key is right. Its counter starts over."""
         self.store.pins[addr] = self.conflicts.pop(addr)
-        self._sources.pop(addr, None)
-        self.store.highest.pop(addr, None)
+        for table in (self._sources, self.store.highest, self.store.hours):
+            table.pop(addr, None)
 
     # ------------------------------------------------------------------ #
     # Replay. Only ever asked about packets whose signature was verified:
@@ -131,6 +163,12 @@ class Authenticator:
         """Record pkt's sequence number and say whether it was just sent. For
         everything that is about the present: who is in earshot, what is
         reachable, what is on fire."""
+        fresh = self._in_window(pkt)
+        if fresh is Freshness.NEW:
+            self._heard_this_hour.add(pkt.src)
+        return fresh
+
+    def _in_window(self, pkt: Packet) -> Freshness:
         source = self._sources.get(pkt.src)
         if source is None:
             self._sources[pkt.src] = _Source(pkt.seq)
@@ -166,7 +204,12 @@ class Authenticator:
         if seq in source.messages:
             return Freshness.DUPLICATE
         source.messages.add(seq)
+        if len(source.messages) > MAX_REMEMBERED:
+            # Somebody is sending more than we can remember. Forgetting would
+            # let the oldest be replayed; refusing anything older does not.
+            source.floor = min(source.messages)
+            source.messages.discard(source.floor)
         return Freshness.NEW
 
     def save_counters(self) -> None:
-        self.store.highest = {addr: s.highest for addr, s in self._sources.items()}
+        self.store.highest = {addr: s.highest for addr, s in self._sources.items() if addr in self.store.pins}

@@ -337,8 +337,8 @@ lost, R9 still reached 98.7–100% in every shape tried; the lowest is a node th
 only one other can hear.
 
 **What it does not do.** A node that is switched off misses the broadcast and
-nobody tells it later. And a signature does not stop a stranger with a fresh
-key from making a whole segment transmit.
+nobody tells it later. A broadcast is also not repeated once its
+sender's allowance is used up ([`threat-model.md`](threat-model.md) D9).
 
 ## What it costs
 
