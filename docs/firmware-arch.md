@@ -100,7 +100,7 @@ A minimal sandboxed Forth interpreter runs as part of the UI task.
 |---|---|
 | Address lock | App cannot change source address |
 | Rate limit | Max 5 packets/second per app |
-| Message size | Max 256 bytes per message |
+| Message size | Max 214 bytes per message, 134 for a broadcast |
 | Broadcast | Requires explicit BROADCAST permission |
 | Filesystem | Each app isolated to `/lfs/apps/<app_id>/` |
 | Screen | Limited to 80×25 character area |
@@ -242,7 +242,7 @@ that has been written yet.
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
-| PLC protocol stack | 📋 Planned |
+| PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); routing, signing and encryption planned |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
@@ -251,4 +251,4 @@ that has been written yet.
 
 ---
 
-Last updated: 2026 — REV 0.7
+Last updated: 2026 — REV 0.8

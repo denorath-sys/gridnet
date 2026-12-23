@@ -446,11 +446,13 @@ class TestSealing(AuthCase):
         self.assertGreaterEqual(len(used), 30)
 
     def test_longest_message(self):
-        self.a.send_message(self.b.address, bytes(240))
-        self.wait(5)
-        self.assertEqual(len(self.b.inbox), 1)
-        with self.assertRaises(ValueError):
-            self.a.send_message(self.b.address, bytes(241))
+        for signed, limit in ((False, 214), (True, 150)):
+            self.a.send_message(self.b.address, bytes(limit), signed=signed)
+            self.wait(5)
+            with self.assertRaises(ValueError):
+                self.a.send_message(self.b.address, bytes(limit + 1), signed=signed)
+        self.assertEqual(len(self.b.inbox), 2)
+        self.assertEqual(max(map(len, self.captured)), 4 + 251)  # what the modem can take
 
     def test_distant_friend_with_a_new_key_is_a_conflict_not_a_silence(self):
         """b, two hops away, has had its module replaced. Its IDENT at boot

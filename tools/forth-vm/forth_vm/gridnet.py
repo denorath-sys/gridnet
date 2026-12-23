@@ -32,7 +32,10 @@ SCREEN_WIDTH = 80
 SCREEN_HEIGHT = 25
 
 BROADCAST_ADDR = "FF.FF.FF.FF"  # matches docs/protocol.md's broadcast address
-MAX_MESSAGE_SIZE = 256
+# What fits one packet (docs/protocol.md): 230 bytes less a 16-byte tag, or for a
+# broadcast less a signature and the sender's key.
+MAX_MESSAGE_SIZE = 214
+MAX_BROADCAST_SIZE = 134
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 1.0
 
@@ -114,8 +117,9 @@ class GridnetVM(ForthVM):
             raise SandboxViolation(
                 f"SEND-MSG payload must be a string or int, got {type(payload).__name__}"
             )
-        if size > MAX_MESSAGE_SIZE:
-            raise SandboxViolation(f"message is {size} bytes, sandbox max is {MAX_MESSAGE_SIZE}")
+        limit = MAX_BROADCAST_SIZE if dst == BROADCAST_ADDR else MAX_MESSAGE_SIZE
+        if size > limit:
+            raise SandboxViolation(f"message is {size} bytes, sandbox max is {limit}")
         if dst == BROADCAST_ADDR and not self.allow_broadcast:
             raise SandboxViolation("BROADCAST requires explicit permission (allow_broadcast)")
 

@@ -1,10 +1,32 @@
 # GRIDNET — Firmware
 
-**Status: Not started.** Firmware development begins after the hardware
-prototype is complete and validated — see the top-level README's Project
-Status table.
+**Status: begun, with the parts that need no hardware.** Drivers and board
+support wait for the prototype — see the top-level README's Project Status
+table.
 
-Two Python prototypes already exist and inform this planned structure:
+| Part | State |
+|---|---|
+| [`src/protocol/packet.c`](src/protocol/packet.h) | Encoding, decoding, relaying, and the bytes a signature covers |
+| [`src/protocol/stream.c`](src/protocol/stream.h) | Finding packets on a UART, past lost and damaged bytes |
+| Everything else below | Not started |
+
+It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC it
+takes 1.4 KB of flash, at most about 100 bytes of stack, and 260 bytes of RAM
+for each UART receiver.
+Nothing has run on the target.
+
+## Tests
+
+```bash
+make -C firmware/tests
+```
+
+This needs a C compiler and Python 3. It builds the code for the PC and holds it
+to [`tools/protocol-sim`](../tools/protocol-sim/): both must produce the same
+bytes and reach the same verdict on damaged packets. A second program feeds it
+damaged and random input under the address and undefined-behaviour sanitizers.
+
+Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
 and `src/channel/` will implement, and [`tools/forth-vm/`](../tools/forth-vm/) validates the Forth
 VM that `src/forth/` will implement. Neither is a substitute for real
@@ -24,7 +46,8 @@ firmware/
 │       └── board.cmake
 ├── src/
 │   ├── main.c             ← Entry point, task init
-│   ├── plc/               ← ST7580 driver + protocol stack
+│   ├── protocol/          ← Packet format (exists)
+│   ├── plc/               ← ST7580 driver
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
 │   ├── router/            ← Mesh routing, store-and-forward
 │   ├── ui/                ← LCD driver, screen rendering
@@ -32,6 +55,7 @@ firmware/
 │   ├── forth/             ← Forth VM + sandbox
 │   ├── storage/           ← LittleFS + microSD
 │   └── channel/           ← Automatic channel switching
+├── tests/                 ← Host tests (exist)
 └── bootloader/
     ├── main.c             ← Bootloader (microSD + DFU update)
     └── crypto/            ← Ed25519 signature verification

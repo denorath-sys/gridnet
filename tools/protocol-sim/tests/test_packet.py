@@ -1,7 +1,8 @@
 import unittest
 
 from gridnet_sim.address import BROADCAST, Address
-from gridnet_sim.packet import MAX_PAYLOAD, MessageType, Packet, PacketError
+from gridnet_sim.crc16 import crc16_ccitt_false
+from gridnet_sim.packet import MAX_BODY, MAX_PAYLOAD, MAX_SIGNED_PAYLOAD, MessageType, Packet, PacketError, PREAMBLE, SYNC
 
 
 class TestAddress(unittest.TestCase):
@@ -47,7 +48,7 @@ class TestPacket(unittest.TestCase):
         self.assertEqual(decoded.payload, b"")
 
     def test_max_payload_round_trips(self):
-        payload = bytes(range(256)) if MAX_PAYLOAD == 256 else b"x" * MAX_PAYLOAD
+        payload = bytes(range(MAX_PAYLOAD))
         pkt = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.APP_DATA, payload=payload)
         decoded = Packet.decode(pkt.encode())
         self.assertEqual(decoded.payload, payload)
@@ -55,6 +56,25 @@ class TestPacket(unittest.TestCase):
     def test_payload_over_max_rejected(self):
         with self.assertRaises(ValueError):
             Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.MSG, payload=b"x" * (MAX_PAYLOAD + 1))
+
+    def test_longest_packets_fit_the_modem(self):
+        """ST7580, UM0932 table 39: 251 bytes, without preamble and sync."""
+        for payload, signature in ((MAX_PAYLOAD, b""), (MAX_SIGNED_PAYLOAD, bytes(64))):
+            pkt = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.BROADCAST, payload=bytes(payload))
+            self.assertEqual(len(pkt.with_signature(signature).encode()) - 4, MAX_BODY)
+        with self.assertRaises(ValueError):
+            Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.MSG,
+                   payload=bytes(MAX_SIGNED_PAYLOAD + 1), signature=bytes(64))
+
+    def test_length_that_does_not_match_the_frame_is_rejected(self):
+        """Including a LEN of thousands with a CRC to match, which used to get
+        past the decoder's own checks and raise the wrong exception."""
+        body = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.MSG, payload=b"hello").encode()[4:-2]
+        long = (3000).to_bytes(2, "big") + body[2:19] + bytes(3000)
+        for bad in (body + b"x", body[:-1], long):
+            frame = PREAMBLE + SYNC + bad + crc16_ccitt_false(bad).to_bytes(2, "big")
+            with self.assertRaises(PacketError):
+                Packet.decode(frame)
 
     def test_corrupted_frame_fails_crc(self):
         pkt = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.MSG, payload=b"hello")

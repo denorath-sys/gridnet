@@ -80,7 +80,7 @@ underneath, this validates the VM/sandbox side only.
 |---|---|
 | Address lock — app cannot change source address | no builtin writes to `vm.address`; it's fixed at `GridnetVM(address=...)` construction |
 | Rate limit — max 5 packets/second | `SandboxViolation` in `SEND-MSG`, tracked against the virtual clock |
-| Max message size — 256 bytes | `SandboxViolation` in `SEND-MSG` |
+| Max message size — 214 bytes, 134 for a broadcast | `SandboxViolation` in `SEND-MSG` |
 | Broadcast requires explicit permission | `SandboxViolation` unless `GridnetVM(allow_broadcast=True)` |
 | Screen limited to 80×25 | `Screen.write()` clips out-of-bounds writes rather than erroring |
 | Filesystem isolation per app | **not implemented** — this prototype has no file words at all yet, so there's nothing to isolate; adding fake file access just to sandbox it would test a feature that doesn't exist |

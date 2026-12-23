@@ -19,14 +19,49 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 ## Packet Format
 
 ```
-[AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [NEXT 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [CRC16 2B]
- preamble   sync   len    source    dest    next hop    seq      type       data      checksum
+[AA AA AA] [55] [LEN 2B] [SRC 4B] [DST 4B] [NEXT 4B] [SEQ 4B] [TYPE 1B] [PAYLOAD] [SIG 64B?] [CRC16 2B]
+ preamble   sync   len    source    dest    next hop    seq      type       data    if SIGNED  checksum
 ```
 
 - Header and CRC: 21 bytes, 25 on air with preamble and sync
-- Maximum payload: 256 bytes
+- `LEN` to `CRC16` is at most **251 bytes**, so the maximum payload is **230 bytes, or 166 if signed**
+- Multi-byte fields are big-endian
+- `CRC16` is CRC-16/CCITT-FALSE (polynomial `0x1021`, initial value `0xFFFF`, not reflected, no final XOR) over `LEN` up to but not including itself
+- A packet whose `LEN` does not match its size, or whose type is unknown, is dropped
 - If `TYPE` bit 7 is set, a 64-byte Ed25519 signature sits between payload and CRC. `LEN` does not count it, `CRC16` covers it
 - Broadcast address: `FF.FF.FF.FF`
+
+A `GAME_STATE` with payload `HI` from 01.03.07.12 to 01.03.07.15 by way of
+01.03.07.14, `SEQ` 258, from `LEN` to `CRC16`:
+
+```
+00 02 01 03 07 0C 01 03 07 0F 01 03 07 0E 00 00 01 02 11 48 49 B3 41
+```
+
+### Why 251 bytes
+
+The limit used to be 256 bytes of payload, up to 341 from `LEN` to `CRC16`. The
+powerline modem cannot carry that. An ST7580 accepts 254 bytes for a frame, or
+250 if frequency and gain are given with each one, and hands at most **251** to
+the receiving host (ST UM0932, tables 35 and 39). Splitting packets was the
+alternative. Every lost piece would cost the whole packet, on the channel where
+losses are likeliest, and nothing here needs more than 230 bytes. The mesh keeps
+the same limit, since any packet may have to cross a powerline.
+
+A sender that uses the per-frame settings has to leave out one of them for
+packets of 251 bytes, or keep them in the modem's configuration instead.
+
+### Preamble and sync belong to the link
+
+On the powerline the modem produces them. Its own frame starts with a
+programmable preamble of 2–5 bytes `AA` and a unique word, and adds one length
+byte, so the driver hands it `LEN` to `CRC16` and nothing else. Airtime figures
+in these documents count 4 bytes for this; the real number depends on the
+configuration by a few bytes.
+
+On a plain byte stream, such as the UART to the ESP32-C3, `AA AA AA 55` precedes
+each packet as shown. A receiver that finds no valid packet there searches again
+from the next byte, because the real one may have begun inside.
 
 ### `NEXT` — who acts on this hop
 
@@ -97,9 +132,9 @@ automatically; one of the two has to choose another address.
 
 | Type | Code | Description |
 |---|---|---|
-| MSG | `0x01` | Standard message, encrypted, up to 240 bytes of text |
+| MSG | `0x01` | Standard message, encrypted, up to 214 bytes of text, 150 if also signed |
 | ACK | `0x02` | Delivery acknowledgement: the 4-byte `SEQ` received. Encrypted (20 bytes) and signed if what it acknowledges was |
-| BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 224 bytes of text. Never acknowledged, never retried |
+| BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 134 bytes of text. Never acknowledged, never retried |
 | ROUTE | `0x04` | Routing table update, always signed |
 | IDENT | `0x05` | A node's 32-byte Ed25519 public key, signed with it |
 | IDENT_REQ | `0x06` | Asks `DST` for its `IDENT`; no payload, unsigned |
@@ -124,14 +159,14 @@ automatically; one of the two has to choose another address.
 A distance-vector advertisement, broadcast to one hop and never relayed. The
 reasoning behind every rule is in [`routing.md`](routing.md); this is what an
 implementation has to do. The reference is
-[`tools/protocol-sim`](../tools/protocol-sim/), and no firmware exists.
+[`tools/protocol-sim`](../tools/protocol-sim/), and no firmware does this yet.
 
 ```c
 // The payload of a ROUTE packet is a bare array of these — nothing else.
 typedef struct {
     uint8_t  address[4];    // Destination address
     uint8_t  cost;          // From the advertiser to it: 0-63, or 64 = unreachable
-} RouteEntry;               // 5 bytes per entry — 51 entries fit in one 256-byte payload
+} RouteEntry;               // 5 bytes per entry — 33 entries fit in one signed packet
 ```
 
 - **Cost** accumulates: a PLC hop adds 4, a mesh hop adds 1, and 64 is infinity ([`channels.md`](channels.md) C4). The receiver adds the cost of the interface it heard the packet on.
@@ -193,7 +228,7 @@ Forth applications communicate using TYPE `0x10` packets:
 typedef struct {
     uint8_t  app_id[8];     // Application identifier
     uint8_t  msg_type;      // Application-defined message type
-    uint8_t  payload[247];  // Application data
+    uint8_t  payload[205];  // Application data; 214 bytes with the fields above
 } AppPacket;
 ```
 
@@ -201,7 +236,7 @@ Security constraints enforced by the VM sandbox:
 
 - Source address locked — an app cannot spoof the sender **of its own device**
 - Rate limit: 5 packets/second per application
-- Max message size: 256 bytes
+- Max message size: 214 bytes, 134 for a broadcast
 - Broadcast requires an explicit permission flag
 - Filesystem isolation: each app can only access its own directory
 
@@ -227,4 +262,4 @@ in the simulator only:
 
 ---
 
-Last updated: 2026 — REV 0.12
+Last updated: 2026 — REV 0.13

@@ -56,7 +56,7 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 130 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`. 132 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -253,12 +253,15 @@ light: when a distant node's module was replaced, the bridge in between
 withheld the new key from exactly those who needed to be told. Relays now carry
 such packets as a stranger's and leave the judgement to the recipient.
 
+### 16. FIXED (design) — the longest packets did not fit the modem
+
+The specification allowed 256 bytes of payload, up to 341 bytes for the modem to
+carry with header, signature and CRC. The ST7580 delivers at most
+251. Nothing here noticed, because the simulated medium takes any length. It
+came up when the format was written in C. Payloads are now at most 230 bytes, 166 if signed.
+
 ## Assumptions made where the docs didn't specify a value
 
-- **CRC16 variant**: CCITT-FALSE (poly `0x1021`, init `0xFFFF`) —
-  `docs/protocol.md` says "CRC16" without naming a polynomial. Swap
-  `gridnet_sim/crc16.py` if firmware settles on something else; nothing else
-  depends on the specific algorithm.
 - **Dedup / relay window**: 15 seconds — how long a node remembers a
   `(src, seq)` it has already relayed, so it doesn't repeat itself. Not
   specified in `docs/protocol.md`; chosen shorter than the retry interval so
