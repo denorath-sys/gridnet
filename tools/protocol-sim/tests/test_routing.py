@@ -246,6 +246,27 @@ class TestAdvertising(unittest.TestCase):
         sim.run(sim.now + SWEEP_INTERVAL + TRIGGER_MIN_INTERVAL + TRIGGER_DELAY_MAX)
         self.assertIsNone(a.router.path_to(c.address))
 
+    def test_giving_up_on_a_neighbour_gives_up_the_routes_through_it(self):
+        sim, plc = _sim(), _plc()
+        a = Node(sim, _addr(1), plc_medium=plc)
+        _hear(a, plc, _addr(2), MessageType.ROUTE, pack_route_entries([(_addr(9), 1)]))
+        sent_at = sim.now
+        sim.run(5.0)
+        a.router.distrust(_addr(2), a.router.path_to(_addr(2)), sent_at)
+        self.assertIsNone(a.router.path_to(_addr(2)))
+        self.assertIsNone(a.router.path_to(_addr(9)))
+
+    def test_asked_for_by_many_answers_once(self):
+        sim, plc = _sim(), _plc()
+        a = Node(sim, _addr(1), plc_medium=plc)
+        sim.run(100.0)
+        sent = _record(plc)
+        for i in range(2, 12):
+            _hear(a, plc, _addr(i), MessageType.ROUTE, pack_route_entries([(a.address, COST_INFINITY)]))
+        sim.run(103.0)
+        self.assertEqual([p.type for _, _, p in sent if p.src == a.address and p.type != MessageType.ROUTE],
+                         [MessageType.BEACON])
+
     def test_flapping_destination_cannot_cause_a_storm(self):
         sim, left, right = _sim(), _plc("left", 1), _plc("right", 2)
         bridge = Node(sim, _addr(2), plc_medium=left, wifi_medium=right)

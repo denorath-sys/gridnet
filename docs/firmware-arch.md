@@ -242,7 +242,8 @@ that has been written yet.
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
-| PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); routing, signing and encryption planned |
+| PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption planned |
+| Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of the 32 KB RAM. Forwarding, retries and store-and-forward planned |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
@@ -251,4 +252,4 @@ that has been written yet.
 
 ---
 
-Last updated: 2026 — REV 0.8
+Last updated: 2026 — REV 0.9

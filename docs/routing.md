@@ -1,18 +1,20 @@
 # GRIDNET — Routing
 
-**REV 0.5**
+**REV 0.6**
 
 `ROUTE` as specified through [`protocol.md`](protocol.md) REV 0.6 did not
 scale. This document works out why, and redesigns it around a property of
 the medium that the original design did not use.
 
-Implemented in [`tools/protocol-sim`](../tools/protocol-sim/), not in
-firmware. Building it changed the design in three places, each marked below:
+Implemented in [`tools/protocol-sim`](../tools/protocol-sim/), and in C in
+[`firmware/src/router`](../firmware/src/router/), which has not run on hardware
+yet. Building it changed the design in three places, each marked below:
 R3 as first written could not form a route at all, R7 is new, and the timers
 needed jitter. It also corrected the numbers this document opened with.
 REV 0.3 adds R8: until then the tables knew the way and no packet could follow
 it. REV 0.4 adds R9, for emergency broadcasts.
 REV 0.5 stops believing unsigned packets (R1, R2).
+REV 0.6 puts a bound on everything a node remembers, see "Memory".
 
 ## The problem
 
@@ -219,6 +221,25 @@ Valid costs are 0–63: fifteen PLC hops or sixty-three mesh hops before the
 loop-prevention cap bites. The reasoning behind 4:1, and why it is
 deliberately more conservative than the throughput ratio would suggest, is
 in [`channels.md`](channels.md).
+
+### Memory (new in REV 0.6)
+
+The microcontroller has 32 KB of RAM, and 11 KB of that are task stacks. So the
+tables have a fixed size:
+
+| | At most |
+|---|---|
+| Addresses known in any way | 256 |
+| — of which routes | 192, and 96 through strangers |
+| — of which strange neighbours | 64 per interface |
+| Destinations we remember asking for, or refusing | 16 each |
+
+One record per address holds everything about it, on both interfaces, in 28
+bytes: 7.6 KB in all. Strangers can fill at most 224 of the 256.
+
+- **A lost destination stays in the table** while its poison is being repeated, up to 11 minutes. When the table is full, the one that would be forgotten soonest makes room, unless its loss has not been advertised yet. If there is none, the newcomer is not recorded, and packets for it are flooded.
+- **A neighbour there is no room for cannot advertise routes either.** Every route goes through a neighbour in the table, so dropping a neighbour, for whatever reason, drops the routes through it.
+- **A node asked for by several others answers once**, not once for each.
 
 ### R7 — Asking for a route (new in REV 0.2)
 
@@ -443,4 +464,4 @@ smaller than before.
 
 ---
 
-Last updated: 2026 — REV 0.5
+Last updated: 2026 — REV 0.6

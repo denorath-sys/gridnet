@@ -159,7 +159,8 @@ automatically; one of the two has to choose another address.
 A distance-vector advertisement, broadcast to one hop and never relayed. The
 reasoning behind every rule is in [`routing.md`](routing.md); this is what an
 implementation has to do. The reference is
-[`tools/protocol-sim`](../tools/protocol-sim/), and no firmware does this yet.
+[`tools/protocol-sim`](../tools/protocol-sim/), and
+[`firmware/src/router`](../firmware/src/router/) does the same in C.
 
 ```c
 // The payload of a ROUTE packet is a bare array of these — nothing else.

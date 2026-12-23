@@ -9,7 +9,13 @@ from gridnet_sim.medium import Medium
 from gridnet_sim.node import Node
 from gridnet_sim.packet import MessageType, Packet
 from gridnet_sim.quota import Allowance, Quotas
-from gridnet_sim.routing import MAX_STRANGE_NEIGHBOURS, MAX_STRANGE_ROUTES, pack_route_entries
+from gridnet_sim.routing import (
+    MAX_ASKED,
+    MAX_DESTINATIONS,
+    MAX_STRANGE_NEIGHBOURS,
+    MAX_STRANGE_ROUTES,
+    pack_route_entries,
+)
 from gridnet_sim.simulator import Simulator
 
 HOUR = 3600.0
@@ -188,6 +194,35 @@ class TestTables(QuotaCase):
         before = dict(self.a.store.pins)
         self.a._on_receive_raw(self.stranger(MessageType.IDENT, key_first=True).encode(), self.near)
         self.assertEqual(self.a.store.pins, before)
+
+    def test_a_stranger_changing_its_story_cannot_fill_memory(self):
+        """Every route it announces and takes back leaves a lost destination
+        behind, whose poison is repeated for 11 minutes."""
+        router, iface = self.a.router, self.a.router.interfaces[0]
+        self.a.attach_wifi(Medium("mesh", bitrate_bps=250_000, rng=random.Random(1), hop_cost=1))
+        beacon = self.stranger(MessageType.BEACON)
+        router.on_receive(beacon, self.near)
+        most = 0
+        for batch in range(40):
+            for i in range(33):
+                router._learn(Address(8, 8, batch, i), 5, beacon.src, iface)
+            self.sim.run(self.sim.now + 31)  # long enough to be advertised on the mesh
+            for i in range(33):
+                router._unlearn(Address(8, 8, batch, i), beacon.src, iface)
+            known = set(router.table).union(*(
+                {*i.neighbours, *i.advertised, *i.withdrawn, *i.wanted, *i.pending, *i.answers} for i in router.interfaces))
+            most = max(most, len(known))
+            self.sim.run(self.sim.now + 31)
+        self.assertEqual(most, MAX_DESTINATIONS)
+        router._learn(_addr(77), 5, beacon.src, iface)
+        self.assertIsNotNone(router.path_to(_addr(77)))
+
+    def test_only_so_many_questions_are_remembered(self):
+        for i in range(100):
+            self.a.router.query(Address(8, 8, 8, i))
+            self.a.router.refuse(Address(8, 8, 8, i), self.near)
+        self.assertLessEqual(len(self.a.router._last_query), MAX_ASKED)
+        self.assertLessEqual(len(self.a.router._last_refusal), MAX_ASKED)
 
     def test_a_stranger_cannot_fill_the_routing_table(self):
         self.acquaint(self.a)

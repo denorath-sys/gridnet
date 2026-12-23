@@ -19,7 +19,7 @@ from gridnet_sim.packet import (  # noqa: E402
 PREFIX = PREAMBLE + SYNC
 ERR_LENGTH, ERR_CRC, ERR_TYPE, ERR_SPACE = -1, -2, -3, -4
 
-lib = ctypes.CDLL(str(HERE / "build" / "libprotocol.so"))
+lib = ctypes.CDLL(str(HERE / "build" / "libgridnet.so"))
 
 
 class CAddr(ctypes.Structure):
