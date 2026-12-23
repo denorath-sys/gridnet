@@ -14,7 +14,7 @@ from . import quota
 from .address import BROADCAST, Address
 from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
 from .medium import Medium
-from .packet import KEY_SIZE, MAX_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
+from .packet import KEY_SIZE, MAX_PAYLOAD, MAX_SIGNED_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
 from .quota import Quotas
 from .routing import Path, Router
 
@@ -186,7 +186,8 @@ class Node:
         for packets they cannot attribute."""
         if dst == BROADCAST:
             raise ValueError("use broadcast(): there is nobody to acknowledge this")
-        if len(payload) > MAX_PAYLOAD - (TAG_SIZE if msg_type in SEALED_TYPES else 0):
+        limit = MAX_SIGNED_PAYLOAD if signed else MAX_PAYLOAD
+        if len(payload) > limit - (TAG_SIZE if msg_type in SEALED_TYPES else 0):
             raise ValueError("payload too long")
         pkt = Packet(src=self.address, dst=dst, seq=self._next_seq(), type=msg_type, payload=payload)
         entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY, signed=signed)

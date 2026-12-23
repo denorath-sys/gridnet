@@ -2,6 +2,7 @@ import unittest
 
 from forth_vm.gridnet import (
     BROADCAST_ADDR,
+    MAX_BROADCAST_SIZE,
     MAX_MESSAGE_SIZE,
     RATE_LIMIT_MAX,
     RATE_LIMIT_WINDOW,
@@ -89,6 +90,13 @@ class TestSendMsgSandbox(unittest.TestCase):
         with self.assertRaises(SandboxViolation):
             vm._do_send("x" * (MAX_MESSAGE_SIZE + 1), "01.03.07.12")
         self.assertEqual(vm.outbox, [])
+
+    def test_broadcast_has_less_room(self):
+        vm = GridnetVM(allow_broadcast=True)
+        vm._do_send("x" * MAX_BROADCAST_SIZE, "FF.FF.FF.FF")
+        with self.assertRaises(SandboxViolation):
+            vm._do_send("x" * (MAX_BROADCAST_SIZE + 1), "FF.FF.FF.FF")
+        self.assertEqual(len(vm.outbox), 1)
 
     def test_payload_at_exactly_the_limit_is_accepted(self):
         vm = GridnetVM()

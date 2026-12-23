@@ -96,7 +96,7 @@ class TestStrangers(QuotaCase):
 
     def test_forwarding_for_them(self):
         def packet():
-            return self.stranger(MessageType.MSG, bytes(200), dst=self.c.address, next_hop=self.bridge.address)
+            return self.stranger(MessageType.MSG, bytes(160), dst=self.c.address, next_hop=self.bridge.address)
 
         _, far = self.flood(packet, 200)
         ceiling = quota.RELAY_STRANGERS.burst + 400 * quota.RELAY_STRANGERS.rate
@@ -112,7 +112,7 @@ class TestStrangers(QuotaCase):
         def packet():
             self.count += 1
             return Packet(src=names[self.count % 20], dst=_addr(200), seq=self.count, type=MessageType.MSG,
-                          payload=bytes(230))
+                          payload=bytes(160))
 
         _, far = self.flood(packet, 200)
         self.assertLess(far, quota.RELAY_UNSIGNED.burst + 400 * quota.RELAY_UNSIGNED.rate + 5)
@@ -123,8 +123,8 @@ class TestStrangers(QuotaCase):
         def noise():
             self.count += 1
             if self.count % 2:
-                return self.stranger(MessageType.MSG, bytes(230), dst=_addr(200), next_hop=self.bridge.address)
-            return Packet(src=self.a.address, dst=_addr(200), seq=self.count, type=MessageType.MSG, payload=bytes(230),
+                return self.stranger(MessageType.MSG, bytes(160), dst=_addr(200), next_hop=self.bridge.address)
+            return Packet(src=self.a.address, dst=_addr(200), seq=self.count, type=MessageType.MSG, payload=bytes(160),
                           next_hop=BROADCAST)
 
         self.flood(noise, 300)
@@ -193,8 +193,8 @@ class TestTables(QuotaCase):
         self.acquaint(self.a)
         secret, src = b"\x01" * 32, _addr(9)
         self.a.store.pins[src] = ed25519.public_key(secret)
-        for seq in range(1, 11):
-            entries = [(Address(8, 8, seq, i), 1) for i in range(40)]
+        for seq in range(1, 13):
+            entries = [(Address(8, 8, seq, i), 1) for i in range(33)]
             pkt = Packet(src=src, dst=BROADCAST, seq=seq, type=MessageType.ROUTE, payload=pack_route_entries(entries))
             self.a._on_receive_raw(pkt.with_signature(ed25519.sign(secret, pkt.signed_content())).encode(), self.near)
         lies = [e for e in self.a.router.table.values() if e.next_hop == src]

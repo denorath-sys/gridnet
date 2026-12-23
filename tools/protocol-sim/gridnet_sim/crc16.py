@@ -1,11 +1,5 @@
-"""CRC16 for packet integrity checking.
-
-docs/protocol.md specifies a 2-byte "CRC16" trailer but does not name a
-polynomial/init value. This implements CRC-16/CCITT-FALSE (poly 0x1021,
-init 0xFFFF) since it's the common choice for low-bandwidth embedded links
-(and matches what ST7580-adjacent stacks typically use). Swap this out if
-the firmware team settles on a different variant — everything else in the
-simulator is independent of the exact algorithm.
+"""CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF, not reflected, no final XOR),
+as docs/protocol.md specifies. "123456789" gives 0x29B1.
 """
 
 _POLY = 0x1021

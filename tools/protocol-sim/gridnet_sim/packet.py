@@ -12,9 +12,13 @@ it is in earshot, a relay when it is not, or FF.FF.FF.FF for a flood. Like the
 RELAYED flag it is rewritten at every hop, so neither may be signed.
 
 LEN is the payload length and does not count the signature. CRC16 is computed
-over everything from LEN through the signature inclusive (preamble/sync are
-link-framing, not covered by the check — this is an assumption, see
-gridnet_sim/crc16.py).
+over everything from LEN through the signature inclusive. Multi-byte fields are
+big-endian. firmware/src/protocol/ is the same thing in C, and firmware/tests/
+holds the two to each other.
+
+Preamble and sync are the link's business: on the powerline the modem sends its
+own, and what it is handed is LEN through CRC16. It takes 251 bytes of that at
+most, which is where the payload limits come from.
 
 A signature covers LEN, SRC, DST, SEQ, TYPE with RELAYED clear, and PAYLOAD.
 This module only carries it; auth.py makes and judges them.
@@ -33,11 +37,13 @@ from .crc16 import crc16_ccitt_false
 
 PREAMBLE = b"\xaa\xaa\xaa"
 SYNC = b"\x55"
-MAX_PAYLOAD = 256
 SIGNATURE_SIZE = 64
 KEY_SIZE = 32
 TAG_SIZE = 16  # what sealing adds to a payload
 HEADER_SIZE = 19  # LEN + SRC + DST + NEXT + SEQ + TYPE
+MAX_BODY = 251  # LEN through CRC16: the ST7580's PHY_DataIndication (UM0932 table 39)
+MAX_PAYLOAD = MAX_BODY - HEADER_SIZE - 2
+MAX_SIGNED_PAYLOAD = MAX_PAYLOAD - SIGNATURE_SIZE
 TYPE_OFFSET = len(PREAMBLE) + len(SYNC) + HEADER_SIZE - 1  # of the TYPE byte within a frame
 
 FLAG_SIGNED = 0x80
@@ -82,10 +88,9 @@ class Packet:
             raise ValueError(f"seq={self.seq} out of range 0..2**32-1")
         if len(self.signature) not in (0, SIGNATURE_SIZE):
             raise ValueError(f"signature is {len(self.signature)} bytes, must be 0 or {SIGNATURE_SIZE}")
-        if len(self.payload) > MAX_PAYLOAD:
-            raise ValueError(
-                f"payload is {len(self.payload)} bytes, max is {MAX_PAYLOAD}"
-            )
+        limit = MAX_SIGNED_PAYLOAD if self.signature else MAX_PAYLOAD
+        if len(self.payload) > limit:
+            raise ValueError(f"payload is {len(self.payload)} bytes, max is {limit}")
 
     def as_relayed(self, next_hop: Address = BROADCAST) -> "Packet":
         """The copy a relay transmits: only the per-hop fields differ."""
@@ -163,8 +168,10 @@ class Packet:
         body_start = len(PREAMBLE) + len(SYNC)
         payload_end = offset + payload_len
         body_end = payload_end + (SIGNATURE_SIZE if type_byte & FLAG_SIGNED else 0)
-        if body_end + 2 > len(data):
-            raise PacketError("payload length exceeds frame size")
+        if body_end + 2 != len(data):
+            raise PacketError("length field does not match frame size")
+        if body_end + 2 - body_start > MAX_BODY:
+            raise PacketError("frame too long")
         payload = data[offset:payload_end]
         signature = data[payload_end:body_end]
 

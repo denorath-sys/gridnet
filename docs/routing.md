@@ -18,7 +18,9 @@ REV 0.5 stops believing unsigned packets (R1, R2).
 
 Every device broadcasts its own full table every 60 seconds. A full-size
 table is 255 bytes of payload — 276 bytes on air with preamble, header and
-CRC — which at 2.4 kbps occupies the channel for **920 ms**.
+CRC — which at 2.4 kbps occupies the channel for **920 ms**. (These are the old
+protocol's sizes. A packet that long does not fit the modem;
+[`protocol.md`](protocol.md) has the limit that does.)
 
 | Nodes on the segment | Isolated segment (measured) | Full tables (arithmetic) |
 |---|---|---|

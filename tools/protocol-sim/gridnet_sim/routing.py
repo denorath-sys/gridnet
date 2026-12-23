@@ -17,7 +17,7 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Tupl
 
 from .address import Address
 from .medium import Medium
-from .packet import MAX_PAYLOAD, MessageType, Packet
+from .packet import MAX_SIGNED_PAYLOAD, MessageType, Packet
 
 # Added to every beacon and sync interval, as a fraction of it. Without it, two
 # stations that cannot hear each other and once transmitted together would do
@@ -61,7 +61,7 @@ WANTED_LIFETIME = ROUTE_STALE
 SWEEP_INTERVAL = 60.0  # local housekeeping, costs no airtime
 
 ROUTE_ENTRY_SIZE = 5  # 4-byte address + 1-byte cost
-MAX_ROUTE_ENTRIES = MAX_PAYLOAD // ROUTE_ENTRY_SIZE
+MAX_ROUTE_ENTRIES = MAX_SIGNED_PAYLOAD // ROUTE_ENTRY_SIZE
 
 _NEVER = float("-inf")
 _EPSILON = 1e-6

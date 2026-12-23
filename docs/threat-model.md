@@ -173,7 +173,7 @@ The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
 | Packet | Now | With a 64-byte signature |
 |---|---|---|
 | Short message, 40B payload | 65B → 217ms | 129B → 430ms (**+98%**) |
-| Full-size `ROUTE`, 255B payload | 280B → 933ms | 344B → 1147ms (+23%) |
+| Full-size `ROUTE`, 165B payload | 190B → 633ms | 254B → 847ms (+34%) |
 
 Signing every packet costs a short message about double its airtime, in
 a band where airtime is the scarcest resource and is scarcest exactly when
@@ -231,7 +231,7 @@ A newcomer joining twenty nodes costs 10 s of channel time, spread over the
 five minutes in which it hears their beacons.
 
 **`BROADCAST` is the exception and carries its sender's key** (REV 0.2), 32
-bytes in front of the text, leaving 224. An emergency reaches many nodes that
+bytes in front of the text, leaving 134. An emergency reaches many nodes that
 have never heard of its sender. If each had to ask first, the busiest moment
 on the channel would start with a storm of requests, and nobody could check
 the packet before repeating it.
@@ -343,7 +343,7 @@ encrypted under it with ChaCha20-Poly1305.
 - **Key:** SHA-256 of `"gridnet sealing v1"`, the X25519 result, and both Ed25519 public keys, the smaller first. An all-zero X25519 result is refused.
 - **Nonce:** `SRC ‖ SEQ ‖ 0000`. A node must never use a `SEQ` twice under one key, which is what persisting the counter ahead of itself is for. Restoring an old flash image would break that; a replacement device needs a new key.
 - **Also covered:** `DST` and `TYPE`, with `RELAYED` clear and `SIGNED` as sent, so a packet cannot be redirected, relabelled or stripped of its signature.
-- **On the wire** the payload grows by a 16-byte tag, leaving 240 bytes. There is no flag for it. Those types are always sealed, so nobody can offer the clear version instead.
+- **On the wire** the payload grows by a 16-byte tag, leaving 214 bytes, or 150 with a signature. There is no flag for it. Those types are always sealed, so nobody can offer the clear version instead.
 
 | 40-byte message and its `ACK` | Airtime | Recipient knows who sent it | Others can read it |
 |---|---|---|---|
