@@ -30,7 +30,6 @@ NODE_IN_MS = {
     node: ("DEDUP_WINDOW", "OUTBOX_RETRY_INTERVAL", "OUTBOX_RETRY_MAX", "OUTBOX_WAKE_WINDOW", "OUTBOX_EXPIRY",
            "FLOOD_RELAY_WINDOW", "BROADCAST_WINDOW", "IDENT_REQ_DELAY", "IDENT_REQ_RETRY", "IDENT_MIN_INTERVAL",
            "COMPARE_INTERVAL", "HOLD_TIME", "SAVE_INTERVAL", "ACQUAINTANCE_TICK"),
-    auth: ("MESSAGE_LIFETIME", "MARK_INTERVAL"),
 }
 IN_AIRTIME = ("RELAY_KNOWN", "RELAY_STRANGERS", "RELAY_UNSIGNED", "BROADCAST_KNOWN", "BROADCAST_STRANGERS")
 IN_PACKETS = ("IDENT_ANSWERS", "IDENT_ANSWERS_REMOTE", "IDENT_REQUESTS", "REFUSALS")
@@ -110,7 +109,7 @@ class Pair:
         with mock.patch.object(node, "Router", self._router):
             self.py = self.clock.node = Node.__new__(Node)
             self.py.__init__(self.clock, ME, store=Store(secret=secret))
-        self.c = CNode(ME, Store(secret=secret), lambda: self.clock.now, lambda: self.clock.now, self._c_random,
+        self.c = CNode(ME, Store(secret=secret), lambda: self.clock.now, self._c_random,
                        lambda medium, frame, wanted: self.c_sent.append((medium.name, frame, wanted)),
                        lambda medium, size: 1000 * (size * medium.per_byte), lambda pkt, trust: self.shown.append((pkt, trust)))
         hourly = self.py.auth.tick
@@ -348,7 +347,7 @@ class TestReboot(NodeCase):
         store = copy.deepcopy(pair.c.store)
         self.assertEqual([round(m.age / 3600) for m in store.outbox.values()], [120] * 3)
         sent = []
-        again = CNode(ME, store, lambda: clock.now, lambda: clock.now, lambda limit: limit // 2,
+        again = CNode(ME, store, lambda: clock.now, lambda limit: limit // 2,
                       lambda medium, frame, wanted: sent.append(Packet.decode(frame)),
                       lambda *a: 1000, lambda *a: None)
         again.attach(self.channels[0])

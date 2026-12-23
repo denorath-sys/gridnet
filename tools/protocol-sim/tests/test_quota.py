@@ -264,23 +264,48 @@ class TestAcquaintance(QuotaCase):
 
     def test_new_key_starts_over(self):
         self.acquaint(self.a)
-        self.a.auth.conflicts[self.bridge.address] = bytes(32)
-        self.a.auth.accept_conflict(self.bridge.address)
+        self.a.auth.accept_conflict(self.bridge.address, bytes(32))
         self.assertFalse(self.a.auth.is_acquaintance(self.bridge.address))
 
     def test_delivered_message_memory_is_bounded_and_still_refuses_replays(self):
-        auth = Authenticator(_addr(1), Store(secret=bytes(32)))
+        auth = Authenticator(_addr(1), Store(secret=bytes(32), pins={_addr(2): bytes(32)}))
 
         def check(seq):
             pkt = Packet(src=_addr(2), dst=_addr(1), seq=seq, type=MessageType.MSG)
             auth.freshness(pkt)
-            return auth.message_freshness(pkt, now=0)
+            return auth.message_freshness(pkt)
 
-        for seq in range(3 * MAX_REMEMBERED):
+        for seq in range(1, 3 * MAX_REMEMBERED):
             self.assertIs(check(seq), Freshness.NEW)
         self.assertLessEqual(len(auth._sources[_addr(2)].messages), MAX_REMEMBERED)
-        for seq in (0, MAX_REMEMBERED, 3 * MAX_REMEMBERED - 1):
+        for seq in (1, MAX_REMEMBERED, 3 * MAX_REMEMBERED - 1):
             self.assertIsNot(check(seq), Freshness.NEW)
+
+    def test_strangers_do_not_crowd_out_what_we_remember_of_acquaintances(self):
+        friend = _addr(2)
+        auth = Authenticator(_addr(1), Store(secret=bytes(32), pins={_addr(i): bytes(32) for i in range(2, 200)},
+                                             hours={friend: ACQUAINTED_AFTER}))
+
+        def check(src, seq):
+            pkt = Packet(src=src, dst=_addr(1), seq=seq, type=MessageType.MSG)
+            auth.freshness(pkt)
+            return auth.message_freshness(pkt)
+
+        for seq in range(1, 1000, 2):
+            check(friend, seq)
+        for seq in range(1, 20):
+            for i in range(3, 200):
+                check(_addr(i), seq)
+        self.assertEqual(sum(len(s.messages) for s in auth._sources.values()), MAX_REMEMBERED)
+        self.assertIs(check(friend, 2), Freshness.NEW)
+        self.assertIs(check(friend, 1), Freshness.DUPLICATE)
+
+    def test_hours_go_with_the_key(self):
+        """They would count for whoever takes the address next."""
+        self.a.auth.freshness(Packet(src=self.bridge.address, dst=BROADCAST, seq=9000, type=MessageType.BEACON))
+        self.a.auth.accept_conflict(self.bridge.address, bytes(32))
+        self.a.auth.tick()
+        self.assertEqual(self.a.store.hours.get(self.bridge.address, 0), 0)
 
 
 if __name__ == "__main__":

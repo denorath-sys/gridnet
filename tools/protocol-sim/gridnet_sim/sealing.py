@@ -74,7 +74,7 @@ def pair_key(secret: bytes, peer_public: bytes) -> Optional[bytes]:
     if shared == bytes(32):
         return None
     first, second = sorted((ed25519.public_key(secret), peer_public))
-    return hashlib.sha256(b"gridnet sealing v1" + shared + first + second).digest()
+    return hashlib.sha512(b"gridnet sealing v1" + shared + first + second).digest()[:32]
 
 
 # ---------------------------------------------------------------------- #

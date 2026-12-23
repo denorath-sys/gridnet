@@ -34,7 +34,7 @@ implementations take over, checked against the same RFC vectors.
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 - **Authentication** (`gridnet_sim/auth.py`, `gridnet_sim/ed25519.py`) —
-  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.4: keys pinned on
+  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.5: keys pinned on
   first use, conflicts, tiered signing, replay protection across reboots.
 - **Limits on strangers** (`gridnet_sim/quota.py`) — the same document's D9.
 - **Encryption** (`gridnet_sim/sealing.py`) — D10: messages, app data and their
@@ -56,7 +56,7 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 143 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`. 147 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -285,6 +285,17 @@ four attempts, became much slower. So the first four are still 30 s apart.
 
 Two more things came up in writing the node in C. Waiting messages were lost in
 a reboot, and most of what a node remembers about packets had no limit.
+
+### 19. FIXED (design) — a recorded message was news again after a reboot
+
+The numbers of delivered messages were kept in RAM only. A message recorded a
+hundred days earlier was ignored by a node that had been running, and shown as
+new by the same node after a restart. They are in flash now, written before the
+message is shown (`docs/threat-model.md` D7). Found in writing this part in C,
+as were three smaller ones: those numbers were limited per sender, not in all;
+key conflicts were not limited; and the hours that make an acquaintance passed
+to whoever got the address next.
+`TestReplay`, `TestAcquaintance`.
 
 ## Assumptions made where the docs didn't specify a value
 

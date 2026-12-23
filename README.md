@@ -210,7 +210,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | 🏘 Neighborhood messaging | Hyperlocal communication without internet subscriptions |
 | 🛒 Local commerce | Shops write their own order systems in Forth — no cloud, no monthly fee |
 | 🎮 Games | Turn-based strategy and text adventures played over the power grid |
-| 🔒 No cloud | No accounts, no logs, no servers — nothing leaves the neighbourhood. Note that this is *not* the same as confidentiality: message contents are encrypted between sender and recipient in the simulator, but who writes to whom is visible to everyone on the segment, and no firmware implements any of it yet. See "Known Gaps" below |
+| 🔒 No cloud | No accounts, no logs, no servers — nothing leaves the neighbourhood. Note that this is *not* the same as confidentiality: message contents are encrypted between sender and recipient in the simulator, but who writes to whom is visible to everyone on the segment, and the firmware for it has not run on hardware yet. See "Known Gaps" below |
 | 👾 Retro / Hacker | Amber display, mechanical keyboard, Forth VM, RISC-V. It boots to READY. |
 
 ---
@@ -220,7 +220,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Component | Status |
 |---|---|
 | Hardware architecture (dual-board design) | ✅ Complete |
-| Communication protocol stack | 🔄 **Under revision — was marked complete, and wasn't.** Three separate design faults were documented. Routing did not scale, and that one is redesigned and running in the simulator ([`docs/routing.md`](docs/routing.md) — twenty silent nodes on a segment went from 13.2% of the channel to 1.9%, and packets now follow the routes instead of being flooded). So is the third: its channel model ranked the Wi-Fi mesh as a fallback for the powerline when the two reach different sets of nodes ([`docs/channels.md`](docs/channels.md)), and paths are now chosen by cost across both. The second was that it had no authentication of any kind; signing, key pinning and replay protection now run there too ([`docs/threat-model.md`](docs/threat-model.md)). Message contents are encrypted there as well. **Still open:** all of it in firmware |
+| Communication protocol stack | 🔄 **Under revision — was marked complete, and wasn't.** Three separate design faults were documented. Routing did not scale, and that one is redesigned and running in the simulator ([`docs/routing.md`](docs/routing.md) — twenty silent nodes on a segment went from 13.2% of the channel to 1.9%, and packets now follow the routes instead of being flooded). So is the third: its channel model ranked the Wi-Fi mesh as a fallback for the powerline when the two reach different sets of nodes ([`docs/channels.md`](docs/channels.md)), and paths are now chosen by cost across both. The second was that it had no authentication of any kind; signing, key pinning and replay protection now run there too ([`docs/threat-model.md`](docs/threat-model.md)). Message contents are encrypted there as well. All of this is also written in C, tested on a PC. **Still open:** running it on hardware |
 | PLC Adapter power architecture ([`docs/plc-adapter-power.md`](docs/plc-adapter-power.md)) | ✅ Complete — adapter runs off the Terminal's battery during an outage; the 24V inverter and its master-election protocol were removed (never able to run, and outside EN 50065-1) |
 | Protection circuit (TVS + MOV) | ✅ Complete — two layers, not three: the relay/optocoupler layer went with the inverter. Parts selected ([`hardware/bom.md`](hardware/bom.md)) and now drawn — `P6KE250CA` and `S20K275` are in Board 1's schematic and placed on its PCB |
 | Main Board schematic + PCB layout ([`hardware/pcb/main-board`](hardware/pcb/main-board)) | ✅ Complete — custom parts datasheet-verified, PCB placed, routed, ground-poured on both layers, DRC clean (0 violations, 0 unconnected). REV 0.7 was a pre-fab design review that caught a refdes-drift bug placing parts in each other's positions (crystal load caps 51mm from the crystal), a boost-converter switching loop spread across 63mm, and every trace at 0.2mm including a 2.4A path. REV 0.8 found the antenna path was fiction — a phantom U.FL duplicating the module's own jack, a trace nothing could drive, and an invented `ANT` symbol pin — and that the "grid of stitching vias" was nine vias in one column, because `BOX2I.Inflate()` mutates in place (now 167, worst-case return path 55mm → 16.8mm) — see that directory's README |
@@ -228,9 +228,9 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Case design (CAD) | 📋 Planned — only target external dimensions exist (see Hardware Overview); no CAD model |
 | Software architecture (Zephyr + Forth VM) | ⚠️ Complete on paper, with one known conflict — [`docs/threat-model.md`](docs/threat-model.md) found that Ed25519's 1–2KB working set does not fit the `ROUTER` task's 2048B stack, which is why the crypto moves to the ESP32-C3 and the node's identity ends up belonging to that module |
 | Electrical safety analysis | ✅ Complete |
-| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 205 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication and encryption |
+| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 209 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication and encryption |
 | **PCB fabrication / Hardware prototype** | 🔄 Next step — Main Board has been through two design-review passes and is DRC-clean. RF layout is no longer on its list: there is no RF net on the board (the antenna is a cable assembly from the module's own jack). The stackup is no longer an open decision — it is now `STACKUP` in `build_pcb.py` (1.6mm FR-4, two layers, 1oz copper) and written into the board's own design rules, which turned up that KiCad's manufacturing minimums had been left at zero all along: every "0 violations" this project reported before that had been measured against no process limit at all. The board passes the real rules unchanged. What is left before fab is a return-path review of the SPI/I2C buses and a human eye on the autorouted copper (see [`hardware/pcb/main-board`](hardware/pcb/main-board) "What's not done yet"). Board 1 is placed, four-layer and routed (REV 0.7, DRC-clean). Before it is fabricated it needs a human review of the autorouted analog copper, a part for the ST7580's VSS–GND ferrite (FB1, ≥1.5A), and the mains creepage figure confirmed against the standard; before any EN 50065-1 claim it needs a conducted-emission sweep |
-| Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing and forwarding in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
+| Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing, forwarding, signing and encryption in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
 | **Link-budget survey** (rides along with the prototype) | 📋 Blocking four documented decisions — cross-phase attenuation, how much of a real segment hears itself, mesh reach through actual walls, and ESP-NOW throughput for small frames. Every routing and channel figure in this project is arithmetic from datasheet-class assumptions, not evidence. This is now the cheapest thing that would tell us whether the design is right |
 | Field testing | 📋 Planned |
 
@@ -242,7 +242,7 @@ Things this design does not currently do. They are listed here rather than
 left for a reader to discover, because two of them affect whether the
 network can be trusted in the situation it exists for.
 
-**Authentication exists only in the simulator.** Every node has an Ed25519
+**Authentication has never run on hardware,** only in the simulator and, in C, on a PC. Every node has an Ed25519
 key, pinned to its address the first time it is heard; routing and
 emergency broadcasts are always signed, messages and code prove their sender by
 the way they are encrypted, and replays are refused.
@@ -309,6 +309,8 @@ gridnet/
 │   ├── src/protocol/          (packet format in portable C)
 │   ├── src/router/            (routing tables in portable C)
 │   ├── src/node/              (forwarding, retries, store-and-forward in portable C)
+│   ├── src/auth/              (signing, encryption, known keys, replay protection in portable C)
+│   ├── lib/monocypher/        (the cryptography, by others)
 │   └── tests/                 (host tests against the simulator)
 ├── tools/
 │   ├── protocol-sim/          (Python reference implementation of docs/protocol.md)
@@ -350,6 +352,6 @@ Open an Issue or email directly if you're interested in collaborating.
 
 Hardware designs and documentation: [CERN Open Hardware Licence v2 — Weakly Reciprocal (CERN-OHL-W-2.0)](https://ohwr.org/cern_ohl_w_v2.txt)
 
-Firmware (when released): GPL-3.0
+Firmware: GPL-3.0, except [`firmware/lib/monocypher`](firmware/lib/monocypher/) (2-clause BSD or CC0)
 
 © 2026 Yasar — Open Hardware Project

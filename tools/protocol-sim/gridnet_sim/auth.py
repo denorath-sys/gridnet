@@ -1,8 +1,9 @@
 """Who sent this, and is it new? (docs/threat-model.md)
 
 Trust-on-first-use pins from addresses to Ed25519 keys, conflicts between them,
-replay protection, and the encryption of what is meant for one node only. An Authenticator only judges packets; asking for keys
-and acting on the verdict is node.py's business.
+replay protection, and the encryption of what is meant for one node only. An
+Authenticator only judges packets; asking for keys and acting on the verdict is
+node.py's business.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Optional, Set, Tuple
 
 from . import ed25519, sealing
 from .address import BROADCAST, Address
@@ -22,15 +23,16 @@ ALWAYS_SIGNED = frozenset({
 })
 
 REPLAY_WINDOW = 256  # sequence numbers, one bit each: 32 bytes per known node
-MESSAGE_LIFETIME = 7 * 24 * 3600.0  # a sender gives up on a stored message after this
-MARK_INTERVAL = 24 * 3600.0
-SAVE_INTERVAL = 6 * 3600.0  # how often highest-seen counters go to flash
-MAX_REMEMBERED = 1024  # delivered message numbers per source
+MESSAGE_LIFETIME_HOURS = 7 * 24  # a sender gives up on a stored message after this
+SAVE_INTERVAL = 6 * 3600.0  # how often the ages of waiting messages go to flash
+MAX_REMEMBERED = 1024  # delivered message numbers, of all senders together
+MAX_CONFLICTS = 8
 SEQ_RESERVE = 1000  # docs/protocol.md: persist a counter ahead of the current one
 
 # Acquaintance (D9): an address counts as one once its key has been in use, as
 # far as we can hear, during this many separate hours. Hours of our own uptime,
 # because the Adapter has no clock.
+# The same tick writes down what must survive a reboot.
 ACQUAINTED_AFTER = 24
 ACQUAINTANCE_TICK = 3600.0
 MAX_PINS = 256
@@ -63,7 +65,10 @@ class Store:
     secret: bytes
     pins: Dict[Address, bytes] = field(default_factory=dict)
     hours: Dict[Address, int] = field(default_factory=dict)  # see ACQUAINTED_AFTER
-    highest: Dict[Address, int] = field(default_factory=dict)
+    highest: Dict[Address, int] = field(default_factory=dict)  # these two: as of the last hour
+    floors: Dict[Address, Tuple[int, int]] = field(default_factory=dict)  # _Source.floor and .mark
+    delivered: Dict[Address, Set[int]] = field(default_factory=dict)  # written as each message arrives
+    week_hours: int = 0
     seq_reserved: int = 1
     introduced: bool = False
     outbox: Dict[int, "StoredMessage"] = field(default_factory=dict)  # by SEQ
@@ -77,10 +82,12 @@ class _Source:
     highest: int
     bitmap: int = 1
     # Stored messages arrive up to a week late, far outside any window, so
-    # those are remembered one by one. `floor` is what keeps that finite.
+    # those are remembered one by one. `floor` is what keeps that finite:
+    # nothing numbered up to there is accepted any more. `mark` is the floor
+    # to be, what `highest` was when the current week began.
     messages: Set[int] = field(default_factory=set)
-    floor: int = -1
-    marks: List[Tuple[float, int]] = field(default_factory=list)
+    floor: int = 0
+    mark: int = 0
 
 
 class Authenticator:
@@ -94,7 +101,8 @@ class Authenticator:
         self._heard_this_hour: Set[Address] = set()
         # After a reboot everything up to the saved counter counts as seen.
         self._sources = {
-            addr: _Source(high, bitmap=(1 << REPLAY_WINDOW) - 1) for addr, high in store.highest.items()
+            addr: _Source(high, (1 << REPLAY_WINDOW) - 1, set(store.delivered.get(addr, ())), *store.floors[addr])
+            for addr, high in store.highest.items()
         }
 
     # ------------------------------------------------------------------ #
@@ -162,6 +170,8 @@ class Authenticator:
             self.store.pins[pkt.src] = key
             return Trust.FIRST_CONTACT
         if key != pinned:
+            if pkt.src not in self.conflicts and len(self.conflicts) >= MAX_CONFLICTS:
+                del self.conflicts[next(iter(self.conflicts))]  # whoever is still there will be heard again
             self.conflicts[pkt.src] = key
             return refused
         return Trust.PINNED
@@ -182,9 +192,20 @@ class Authenticator:
 
     def tick(self) -> None:
         """Call every ACQUAINTANCE_TICK."""
+        store = self.store
         for addr in self._heard_this_hour:
-            self.store.hours[addr] = min(self.store.hours.get(addr, 0) + 1, ACQUAINTED_AFTER)
+            store.hours[addr] = min(store.hours.get(addr, 0) + 1, ACQUAINTED_AFTER)
         self._heard_this_hour.clear()
+        store.week_hours += 1
+        if store.week_hours >= MESSAGE_LIFETIME_HOURS:
+            # Anything numbered up to what we had already seen a full message
+            # lifetime ago cannot still be in its sender's outbox.
+            store.week_hours = 0
+            for addr, source in self._sources.items():
+                self._raise_floor(addr, source.mark)
+                source.mark = source.highest
+        for addr in self._sources:
+            self._save(addr)
 
     def _forget_a_stranger(self) -> bool:
         """Make room for a key. Never an acquaintance: a forgotten address can
@@ -193,15 +214,21 @@ class Authenticator:
         if not strangers:
             return False
         victim = min(strangers, key=lambda a: self.store.hours.get(a, 0))
-        for table in (self.store.pins, self.store.hours, self.store.highest, self._sources):
-            table.pop(victim, None)
+        self._start_over(victim)
+        del self.store.pins[victim]
         return True
 
-    def accept_conflict(self, addr: Address) -> None:
-        """The user says the new key is right. Its counter starts over."""
-        self.store.pins[addr] = self.conflicts.pop(addr)
-        for table in (self._sources, self.store.highest, self.store.hours):
+    def accept_conflict(self, addr: Address, key: bytes) -> None:
+        """The user says `key` is right. That is the one they were shown, not
+        whichever has come in since. Its counter starts over."""
+        self._start_over(addr)
+        self.store.pins[addr] = key
+
+    def _start_over(self, addr: Address) -> None:
+        for table in (self._sources, self.conflicts, self.store.highest, self.store.hours, self.store.floors,
+                      self.store.delivered):
             table.pop(addr, None)
+        self._heard_this_hour.discard(addr)
 
     # ------------------------------------------------------------------ #
     # Replay. Only ever asked about packets whose signature was verified:
@@ -236,29 +263,36 @@ class Authenticator:
         source.bitmap |= 1 << -ahead
         return Freshness.NEW
 
-    def message_freshness(self, pkt: Packet, now: float) -> Freshness:
+    def message_freshness(self, pkt: Packet) -> Freshness:
         """Has this message been delivered here before? Unlike freshness(),
-        late is fine: a stored one may be a week old. Call freshness() first.
-
-        Anything numbered at or below what we had already seen a full
-        message lifetime ago cannot still be in its sender's outbox."""
+        late is fine: a stored one may be a week old. Call freshness() first."""
         source, seq = self._sources[pkt.src], pkt.seq
-        if not source.marks or now - source.marks[-1][0] >= MARK_INTERVAL:
-            source.marks.append((now, source.highest))
-        while source.marks and now - source.marks[0][0] > MESSAGE_LIFETIME:
-            source.floor = max(source.floor, source.marks.pop(0)[1])
-            source.messages = {s for s in source.messages if s > source.floor}
         if seq <= source.floor:
             return Freshness.OLD
         if seq in source.messages:
             return Freshness.DUPLICATE
         source.messages.add(seq)
-        if len(source.messages) > MAX_REMEMBERED:
-            # Somebody is sending more than we can remember. Forgetting would
-            # let the oldest be replayed; refusing anything older does not.
-            source.floor = min(source.messages)
-            source.messages.discard(source.floor)
+        if sum(len(s.messages) for s in self._sources.values()) > MAX_REMEMBERED:
+            # More than we can remember. Forgetting would let the oldest be
+            # replayed; refusing anything older from its sender does not.
+            addr = max((a for a in self.store.pins if a in self._sources),
+                       key=lambda a: (bool(self._sources[a].messages) and not self.is_acquaintance(a),
+                                      len(self._sources[a].messages)))
+            self._raise_floor(addr, min(self._sources[addr].messages))
+        # Right away: a recording must not become news by a power cut.
+        self.store.delivered.setdefault(pkt.src, set()).add(seq)
+        if pkt.src not in self.store.highest:
+            self._save(pkt.src)
         return Freshness.NEW
 
-    def save_counters(self) -> None:
-        self.store.highest = {addr: s.highest for addr, s in self._sources.items() if addr in self.store.pins}
+    def _raise_floor(self, addr: Address, floor: int) -> None:
+        source = self._sources[addr]
+        source.floor = max(source.floor, floor)
+        source.messages = {seq for seq in source.messages if seq > source.floor}
+
+    def _save(self, addr: Address) -> None:
+        source = self._sources[addr]
+        self.store.highest[addr] = source.highest
+        self.store.floors[addr] = source.floor, source.mark
+        if addr in self.store.delivered:
+            self.store.delivered[addr] = set(source.messages)

@@ -1,0 +1,120 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* What the cryptography costs on a 32-bit RISC-V: instructions, which QEMU
+ * counts exactly, and stack. Time on the chip is more than one cycle for each,
+ * and depends on the flash cache; only the hardware can tell. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "auth.h"
+#include "node.h"
+
+#define PAINT 0xA5
+#define PAINTED 0x8000
+
+static void store_peer(void *ctx, uint8_t slot, const struct gn_peer_record *rec)
+{
+	(void)ctx, (void)slot, (void)rec;
+}
+
+static void store_delivered(void *ctx, uint8_t slot, uint32_t seq)
+{
+	(void)ctx, (void)slot, (void)seq;
+}
+
+static void store_week(void *ctx, uint8_t hours)
+{
+	(void)ctx, (void)hours;
+}
+
+static void conflict(void *ctx, struct gn_addr addr, const uint8_t *known, const uint8_t *offered)
+{
+	(void)ctx, (void)addr, (void)known, (void)offered;
+}
+
+static const struct gn_auth_callbacks cb = {0, store_peer, store_delivered, store_week, conflict};
+static const uint8_t seed_a[32] = {1}, seed_b[32] = {2};
+static const struct gn_addr addr_a = {{1, 1, 1, 1}}, addr_b = {{1, 1, 1, 2}};
+static struct gn_auth *a, *b;
+static struct gn_packet pkt;
+static uint8_t payload[GN_PAYLOAD_MAX], signature[GN_SIGNATURE_SIZE];
+static int result;
+
+static void do_nothing(void) {}
+static void do_init(void) { gn_auth_init(a, addr_a, seed_a, &cb); }
+static void do_sign(void) { gn_auth_sign(a, &pkt, signature); }
+static void do_seal(void) { result = gn_auth_seal(a, &pkt, false, payload); }
+static void do_judge(void) { result = gn_auth_judge(b, &pkt); }
+
+static unsigned instructions(void)
+{
+	unsigned n;
+
+	__asm__ volatile("csrr %0, minstret" : "=r"(n));
+	return n;
+}
+
+static void __attribute__((noinline)) measure(const char *what, void (*f)(void), int expected)
+{
+	unsigned char *sp = __builtin_frame_address(0), *p = sp - PAINTED;
+	unsigned count;
+
+	for (unsigned char *q = p; q < sp - 256; q++) {
+		*(volatile unsigned char *)q = PAINT;
+	}
+	result = expected;
+	count = instructions();
+	f();
+	count = instructions() - count;
+	while (*(volatile unsigned char *)p == PAINT) {
+		p++;
+	}
+	printf("%s: %u instructions, %u bytes of stack%s\n", what, count, (unsigned)(sp - p),
+	       result == expected ? "" : " FAILED");
+}
+
+static void pin(struct gn_auth *at, const struct gn_auth *whose, struct gn_addr addr)
+{
+	struct gn_peer_record rec;
+
+	memset(&rec, 0, sizeof(rec));
+	rec.addr = addr;
+	memcpy(rec.key, gn_auth_public_key(whose), GN_KEY_SIZE);
+	gn_auth_load_peer(at, 0, &rec);
+}
+
+int main(void)
+{
+	a = malloc(sizeof(*a));
+	b = malloc(sizeof(*b));
+	printf("sizeof(struct gn_auth) = %u, struct gn_node = %u, struct gn_router = %u\n", (unsigned)sizeof(*a),
+	       (unsigned)sizeof(struct gn_node), (unsigned)sizeof(struct gn_router));
+	measure("nothing", do_nothing, 0);
+	measure("start, with the public key", do_init, 0);
+	gn_auth_init(b, addr_b, seed_b, &cb);
+	pin(a, b, addr_b);
+	pin(b, a, addr_a);
+
+	pkt.src = addr_a;
+	pkt.dst = (struct gn_addr){{0xFF, 0xFF, 0xFF, 0xFF}};
+	pkt.seq = 1;
+	pkt.type = GN_ROUTE;
+	pkt.payload = payload;
+	pkt.payload_len = 100;
+	measure("sign 100 bytes", do_sign, 0);
+	pkt.signature = signature;
+	measure("verify them", do_judge, GN_TRUST_PINNED);
+
+	pkt.signature = 0;
+	pkt.type = GN_MSG;
+	pkt.dst = addr_b;
+	measure("seal 100 bytes, first for this peer", do_seal, 1);
+	pkt.payload_len = 100;
+	measure("seal 100 bytes, key known", do_seal, 1);
+	memset(payload, 0, sizeof(payload));
+	do_seal();
+	pkt.payload_len = 100 + GN_TAG_SIZE;
+	measure("open them, first from this peer", do_judge, GN_TRUST_PINNED);
+	measure("open them, key known", do_judge, GN_TRUST_PINNED);
+	return 0;
+}

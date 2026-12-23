@@ -199,7 +199,6 @@ class Node:
         return seq
 
     def _save(self) -> None:
-        self.auth.save_counters()
         for entry in self.outbox:
             self.store.outbox[entry.packet.seq].age = self.sim.now - entry.added_at
         self.sim.schedule(SAVE_INTERVAL, self._save)
@@ -472,7 +471,7 @@ class Node:
                 self.router.on_receive(pkt, medium)
                 self._wake(pkt.src)
             if for_us and pkt.type in (MessageType.MSG, MessageType.APP_DATA):
-                fresh = self.auth.message_freshness(pkt, self.sim.now)
+                fresh = self.auth.message_freshness(pkt)
         if trust is Trust.FIRST_CONTACT and not just_met:
             self.sim.log(f"{self.address}: pinned the key of {pkt.src}")
             self.sim.schedule(0, lambda: self._on_new_key(pkt.src))

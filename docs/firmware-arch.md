@@ -61,7 +61,7 @@ The `ROUTER` task is the weak point of this table. Routing and forwarding take
 16.9 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is 30.2 of
 the GD32VF103's 32 KB, and no driver has a buffer yet. The alternatives:
 
-- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5), so packets would not cross the UART twice to be checked. This is the better one.
+- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 30 KB, so packets would not cross the UART twice to be checked. This is the better one.
 - Make the tables smaller. They are constants in [`node.h`](../firmware/src/node/node.h) and [`router.h`](../firmware/src/router/router.h).
 
 This is not decided. The code is the same either way.
@@ -251,14 +251,14 @@ that has been written yet.
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
-| PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption planned |
+| PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of RAM |
-| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage and cryptography are callbacks still to be written |
+| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage is a callback still to be written |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
-| Message authentication and encryption | 📋 Designed and simulated, not in firmware — see [`threat-model.md`](threat-model.md) |
+| Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 30 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |
 
 ---
 

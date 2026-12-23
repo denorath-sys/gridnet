@@ -1,5 +1,5 @@
 """The simulator's own tests, on whole networks with a lossy and shared medium,
-whose nodes all run firmware/src/node. Keys and cryptography stay in Python."""
+whose nodes all run firmware/src/node and firmware/src/auth."""
 
 import hashlib
 import random
@@ -7,6 +7,7 @@ import types
 import unittest
 from unittest import mock
 
+from c_auth import CAuth
 from c_node import CNode
 from c_router import HERE
 
@@ -64,10 +65,10 @@ class Drop:
         self.inbox, self.trust = [], {}
         draws = random.Random(int.from_bytes(address.to_bytes(), "big"))
         self._wakes = None
-        self.c = CNode(address, self.store, lambda: round(sim.now * 1000), lambda: sim.now,
+        self.c = CNode(address, self.store, lambda: round(sim.now * 1000),
                        lambda limit: draws.randint(0, limit),
                        lambda medium, frame, wanted: medium.transmit(sim, self.id, frame, still_wanted=wanted),
-                       lambda medium, size: medium.airtime(bytes(size)) * 1e6, self._show)
+                       lambda medium, size: medium.airtime(bytes(size)) * 1e6, self._show, CAuth)
         self.auth, self.router = self.c.auth, RouterView(self)
         self.plc_medium, self.wifi_medium = plc_medium, wifi_medium
         for medium in (plc_medium, wifi_medium):
@@ -75,7 +76,6 @@ class Drop:
                 self._attach(medium)
         self.c.resume()
         self._wake_later()
-        self._every(auth.SAVE_INTERVAL, self.auth.save_counters)
         self._every(node.ACQUAINTANCE_TICK, self.auth.tick)
 
     def _every(self, interval, action):
@@ -162,3 +162,4 @@ def load_tests(loader, tests, pattern):
 
 
 mock.patch.object(node, "Node", Drop).start()
+mock.patch.object(auth, "Authenticator", CAuth).start()

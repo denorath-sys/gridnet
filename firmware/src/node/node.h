@@ -26,12 +26,11 @@
 #define GRIDNET_NODE_H
 
 #include "../protocol/packet.h"
+#include "../protocol/trust.h"
 #include "../router/router.h"
 #include "quota.h"
 #include "siphash.h"
 
-#define GN_KEY_SIZE 32
-#define GN_TAG_SIZE 16
 #define GN_TEXT_MAX (GN_PAYLOAD_MAX - GN_TAG_SIZE)               /* 214, sealed */
 #define GN_SIGNED_TEXT_MAX (GN_SIGNED_PAYLOAD_MAX - GN_TAG_SIZE) /* 150 */
 #define GN_BROADCAST_TEXT_MAX (GN_SIGNED_PAYLOAD_MAX - GN_KEY_SIZE) /* 134 */
@@ -51,16 +50,6 @@ enum gn_node_error {
 	GN_ERR_STORAGE = -12,
 	GN_ERR_ADDRESSEE = -13, /* messages go to one node; see gn_node_broadcast() */
 };
-
-enum gn_trust {
-	GN_TRUST_DROP,          /* not from whom it says, or missing a signature it must have */
-	GN_TRUST_UNSIGNED,      /* SRC is whatever the sender typed */
-	GN_TRUST_UNKNOWN,       /* signed or sealed, by whom we cannot tell yet */
-	GN_TRUST_FIRST_CONTACT, /* the key we just pinned: consistent, nothing more */
-	GN_TRUST_PINNED,        /* the key this address has always had */
-};
-
-enum gn_freshness { GN_NEW, GN_DUPLICATE, GN_OLD };
 
 /* When a packet that waits for the channel has become pointless. */
 struct gn_claim {

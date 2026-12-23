@@ -11,7 +11,9 @@ table.
 | [`src/router/router.c`](src/router/router.h) | Neighbours, beacons, routes: who can be reached and by which way ([`docs/routing.md`](../docs/routing.md) R1–R7) |
 | [`src/node/node.c`](src/node/node.h) | What to do with a packet: forward, flood, acknowledge, retry for seven days, learn keys |
 | [`src/node/quota.c`](src/node/quota.h) | How much airtime others may cost us ([`docs/threat-model.md`](../docs/threat-model.md) D9) |
-| Everything else below | Not started. In particular, the node asks others to sign, encrypt, store and transmit, and nobody does yet |
+| [`src/auth/auth.c`](src/auth/auth.h) | Signing, encryption, whose key is whose, and what is a replay ([`docs/threat-model.md`](../docs/threat-model.md) D1–D10) |
+| [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
+| Everything else below | Not started. In particular, the code asks others to store and transmit, and nobody does yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -20,13 +22,23 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
 | Router | 6.7 KB | 7.6 KB |
 | Node | 12.5 KB | 9.3 KB, and the router |
+| Keys and replay protection | 4.3 KB, and 24 KB of Monocypher | 29.9 KB |
 
-Together they need roughly 800 bytes of stack, plus what the callbacks take.
+The first three together need roughly 800 bytes of stack, plus what the
+callbacks take. The last needs 2.5 KB, for verifying a signature.
 The text of waiting messages is not in RAM: the node hands it to a callback, to
-be kept in flash, and asks for it at each attempt. Whether 16.9 KB fit the
-GD32VF103 is an open question, see
-[`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
-target.
+be kept in flash, and asks for it at each attempt. The last row belongs on
+the ESP32-C3. Whether the 16.9 KB of node and router fit the GD32VF103 is an
+open question, see [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing
+has run on the target.
+
+**What the storage has to do for `src/auth`:** keep up to 256 peer records, and a
+log of delivered message numbers. A number is added for each message before it is
+shown, and a peer's record is replaced, its numbers included, at most once an
+hour, except for its first message and when the user accepts a key. At most 32 new
+peers an hour are written at once and the rest at the next full hour, because
+anybody can invent keys, and over the mesh thousands an hour. What has no limit yet
+is the messages themselves: each one from anybody costs a write.
 
 ## Tests
 
@@ -48,7 +60,21 @@ sanitizers.
 So is the node. In the lockstep test, the two nodes must send the same packets
 byte for byte, show the same messages and still be waiting for the same ones.
 The whole networks have to pass the simulator's tests of attacks and quotas as
-well. The cryptography in these tests is the simulator's.
+well.
+
+`src/auth` also has to agree with the simulator, whose cryptography is other
+code (OpenSSL, or plain Python): the same signatures and ciphertexts, the same
+verdict on every damaged byte, and the same memory after thousands of random
+packets, hours and reboots. In the whole networks, the nodes use it.
+
+```bash
+make -j4 -C firmware/tests rv32
+```
+
+This is optional and needs clang, lld and `qemu-system-riscv32`. It runs the
+stress programs on an emulated 32-bit RISC-V, where they must arrive at the same
+result as on the PC, and counts what the cryptography costs
+([`docs/threat-model.md`](../docs/threat-model.md) D5).
 
 Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
@@ -75,25 +101,24 @@ firmware/
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
 │   ├── router/            ← Routing tables (exist)
 │   ├── node/              ← Forwarding, retries, store-and-forward (exist)
+│   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox
 │   ├── storage/           ← LittleFS + microSD
 │   └── channel/           ← Automatic channel switching
+├── lib/
+│   └── monocypher/        ← Cryptography (exists)
 ├── tests/                 ← Host tests (exist)
 └── bootloader/
     ├── main.c             ← Bootloader (microSD + DFU update)
     └── crypto/            ← Ed25519 signature verification
 ```
 
-Note that `bootloader/crypto/` is the only cryptography in this tree. The
-protocol layer that `src/router/` and `src/plc/` will implement is
-authenticated in [`docs/threat-model.md`](../docs/threat-model.md) and in the
-simulator, not here: Ed25519 node identity bound by trust-on-first-use, with
-the signing done on the ESP32-C3 because Ed25519's working set does not fit
-the `ROUTER` task's 2KB stack. The wire format is in
-[`docs/protocol.md`](../docs/protocol.md).
-Read both before building on it.
+`src/auth/` runs on the ESP32-C3: the private key stays there, and verifying a
+signature does not fit the `ROUTER` task's 2KB stack. The reasoning is in
+[`docs/threat-model.md`](../docs/threat-model.md), the wire format in
+[`docs/protocol.md`](../docs/protocol.md). Read both before building on it.
 
 ## Build Requirements
 

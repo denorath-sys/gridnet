@@ -1,19 +1,18 @@
-"""firmware/src/node with the simulator's Authenticator behind its callbacks:
-the decisions are made in C, the cryptography in Python."""
+"""firmware/src/node behind the simulator's interface. Its callbacks lead to an
+Authenticator: the simulator's, or firmware/src/auth."""
 
 import collections
 import ctypes
 
+from c_auth import FRESHNESS, TRUST
 from c_router import CRouter, address
 from test_against_simulator import PREFIX, CAddr, CPacket, c_addr, from_c, lib
 
-from gridnet_sim.auth import Authenticator, Freshness, StoredMessage, Trust
+from gridnet_sim.auth import Authenticator, StoredMessage
 from gridnet_sim.packet import MessageType, Packet
 
 ctx, iface_t, ms, u8p = ctypes.c_void_p, ctypes.c_int, ctypes.c_int64, ctypes.POINTER(ctypes.c_uint8)
 packet, flag, u32 = ctypes.POINTER(CPacket), ctypes.c_bool, ctypes.c_uint32
-TRUST = [None, Trust.UNSIGNED, Trust.UNKNOWN, Trust.FIRST_CONTACT, Trust.PINNED]
-FRESHNESS = [Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD]
 
 
 class CClaim(ctypes.Structure):
@@ -85,12 +84,11 @@ for name, result, arguments in (
 
 
 class CNode:
-    """`clock` gives milliseconds; `now` the same in the unit the Authenticator
-    is used with. The owner calls run() when next_due()."""
+    """`clock` gives milliseconds. The owner calls run() when next_due()."""
 
-    def __init__(self, own, store, clock, now, random, transmit, airtime, deliver):
-        self.address, self.store, self.clock, self.now = own, store, clock, now
-        self.auth = Authenticator(own, store)
+    def __init__(self, own, store, clock, random, transmit, airtime, deliver, authenticator=Authenticator):
+        self.address, self.store, self.clock = own, store, clock
+        self.auth = authenticator(own, store)
         self.media = []
         self._random, self._transmit, self._airtime, self._deliver_to = random, transmit, airtime, deliver
         self.settled = []  # (seq, acknowledged)
@@ -149,7 +147,7 @@ class CNode:
         return FRESHNESS.index(self.auth.freshness(from_c(pkt[0])))
 
     def _on_message_freshness(self, pkt):
-        return FRESHNESS.index(self.auth.message_freshness(from_c(pkt[0]), self.now()))
+        return FRESHNESS.index(self.auth.message_freshness(from_c(pkt[0])))
 
     def _on_knows_key(self, addr):
         return address(addr) in self.store.pins
