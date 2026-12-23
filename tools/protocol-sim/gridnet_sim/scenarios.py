@@ -1,21 +1,15 @@
 """Runnable demonstrations of the behaviors described in docs/protocol.md and
-docs/protocol.md. Each function builds a small network, drives it, and
+docs/routing.md. Each function builds a small network, drives it, and
 returns the (sim, nodes) so a caller (run_demo.py or a test) can inspect the
 outcome.
 """
 
 from __future__ import annotations
 
-import random
-
 from .address import Address
-from .medium import Medium
-from .node import ROUTE_ADVERTISE_INTERVAL, Node
+from .medium import MESH_HOP_COST, Medium
+from .node import Node
 from .simulator import Simulator
-
-# Larger than LISTEN_JITTER's spread, so a manual stagger of this size always
-# dominates the random jitter and keeps demo output reproducible.
-STAGGER = 0.6
 
 
 def scenario_basic_exchange():
@@ -47,28 +41,44 @@ def scenario_multihop_flood():
     return sim, {"a": a, "relay": relay, "c": c}
 
 
+def _show_routes(sim, node):
+    for addr, entry in sorted(node.router.table.items()):
+        sim.log(f"--- {node.address} reaches {addr} via {entry.next_hop}, cost {entry.cost} ---")
+
+
 def scenario_routing():
-    """A -- seg1 -- B -- seg2 -- C -- seg3 -- D, a 4-node/3-hop chain. ROUTE
-    is a distance-vector protocol (docs/protocol.md REV 0.5): each
-    advertisement round only propagates one hop further, so full end-to-end
-    convergence (A learning D is 3 hops away, via B) takes several rounds —
-    watch the "learned route" / "updated route" log lines tighten each
-    ROUTE_ADVERTISE_INTERVAL."""
+    """Two phases joined by one mesh link: A -- L1 -- B ~~ mesh ~~ C -- L2 -- D.
+    Neighbours are found by listening; only the two bridges ever send ROUTE,
+    each telling its own phase what lies on the far side."""
     sim = Simulator()
-    seg1 = Medium("seg1", bitrate_bps=4800)
-    seg2 = Medium("seg2", bitrate_bps=4800)
-    seg3 = Medium("seg3", bitrate_bps=4800)
+    phase1 = Medium("L1", bitrate_bps=2400)
+    phase2 = Medium("L2", bitrate_bps=2400)
+    mesh = Medium("mesh", bitrate_bps=250_000, hop_cost=MESH_HOP_COST)
 
-    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=seg1)
-    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=seg1)
-    b.attach_wifi(seg2)
-    c = Node(sim, Address.parse("01.03.07.13"), plc_medium=seg2)
-    c.attach_wifi(seg3)
-    d = Node(sim, Address.parse("01.03.07.14"), plc_medium=seg3)
+    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=phase1)
+    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=phase1, wifi_medium=mesh)
+    c = Node(sim, Address.parse("01.03.07.13"), plc_medium=phase2, wifi_medium=mesh)
+    d = Node(sim, Address.parse("01.03.07.14"), plc_medium=phase2)
 
-    sim.run(ROUTE_ADVERTISE_INTERVAL * 4)
-    sim.log(f"--- A's routing table: {[(str(k), v.hop_count, str(v.next_hop)) for k, v in a.routing_table.items()]} ---")
+    sim.run(150)
+    _show_routes(sim, a)
     return sim, {"a": a, "b": b, "c": c, "d": d}
+
+
+def scenario_hidden_node():
+    """A and C share a segment but cannot hear each other. B hears both and
+    has no way to know that; A has to ask, and then C has to ask back."""
+    sim = Simulator()
+    plc = Medium("plc-segment", bitrate_bps=2400)
+    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc)
+    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=plc)
+    c = Node(sim, Address.parse("01.03.07.13"), plc_medium=plc)
+    plc.block(a.id, c.id)
+
+    sim.run(60)
+    a.send_message(c.address, b"are you on this wire?")
+    sim.run(sim.now + 240)
+    return sim, {"a": a, "b": b, "c": c}
 
 
 def scenario_store_and_forward():
@@ -88,25 +98,25 @@ def scenario_store_and_forward():
     return sim, {"a": a, "c": c}
 
 
-def scenario_channel_fallback():
-    """Two nodes have both PLC and WiFi attached. The PLC line gets physically
-    damaged mid-conversation — the next message should go out over WiFi mesh
-    instead, per the channel priority table in docs/protocol.md."""
+def scenario_channel_choice():
+    """Two nodes share both a wire and the mesh. Traffic takes the mesh because
+    it is cheaper, not because anything is broken; when the mesh link fades,
+    the first retry gets through on the wire. Nobody declares a channel dead."""
     sim = Simulator()
     plc = Medium("plc-segment", bitrate_bps=4800)
-    wifi = Medium("wifi-mesh", bitrate_bps=1_000_000, loss_probability=0.0)
+    mesh = Medium("mesh", bitrate_bps=250_000, hop_cost=MESH_HOP_COST)
 
-    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc)
-    a.attach_wifi(wifi)
-    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=plc)
-    b.attach_wifi(wifi)
+    a = Node(sim, Address.parse("01.03.07.11"), plc_medium=plc, wifi_medium=mesh)
+    b = Node(sim, Address.parse("01.03.07.12"), plc_medium=plc, wifi_medium=mesh)
 
-    a.send_message(b.address, b"over the wire")
-    sim.run(2)
-
-    a.line_damaged()
+    sim.run(60)
     a.send_message(b.address, b"over the air")
     sim.run(sim.now + 2)
+
+    mesh.block(a.id, b.id)
+    sim.log("--- mesh link fades ---")
+    a.send_message(b.address, b"over the wire")
+    sim.run(sim.now + 35)
     return sim, {"a": a, "b": b}
 
 
@@ -114,6 +124,7 @@ SCENARIOS = {
     "basic-exchange": scenario_basic_exchange,
     "multihop-flood": scenario_multihop_flood,
     "routing": scenario_routing,
+    "hidden-node": scenario_hidden_node,
     "store-and-forward": scenario_store_and_forward,
-    "channel-fallback": scenario_channel_fallback,
+    "channel-choice": scenario_channel_choice,
 }

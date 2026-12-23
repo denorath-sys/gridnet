@@ -11,7 +11,7 @@ No dependencies beyond the Python 3 standard library.
 ## What it implements
 
 - **Packet framing** (`gridnet_sim/packet.py`) — the exact wire format from
-  `docs/protocol.md`: preamble/sync/len/src/dst/seq/type/payload/CRC16, with
+  `docs/protocol.md`: preamble/sync/len/src/dst/next/seq/type/payload/CRC16, with
   encode/decode and CRC validation.
 - **Hierarchical addressing** (`gridnet_sim/address.py`) — the 4-byte
   `CITY.DISTRICT.BUILDING.UNIT` scheme, including the broadcast address.
@@ -23,29 +23,39 @@ No dependencies beyond the Python 3 standard library.
   and collisions between overlapping transmissions. Simplified (no PHY-level
   bit errors, no capture effect) — it's here to exercise the *link-layer
   contention* the protocol assumes, not to model CENELEC OFDM/FSK.
-- **Mesh flooding + store-and-forward** (`gridnet_sim/node.py`) — a `Node`
-  that floods unknown destinations, relays each `(src, seq)` exactly once,
-  and retries undelivered messages until ACKed or expired.
-- **ROUTE distance-vector routing** (`gridnet_sim/node.py`) — periodic
-  table advertisements (own routes, hop-incremented) per
-  `docs/protocol.md`'s REV 0.5 ROUTE Packet section, converging multi-hop
-  reachability + next-hop info one hop per round, RIP-style hop-count cap
-  and staleness pruning included.
+- **Forwarding + store-and-forward** (`gridnet_sim/node.py`) — a `Node` that
+  sends by the cheapest known path on either interface, floods when it has none
+  or the path failed, and retries undelivered messages until ACKed or expired.
+- **Routing** (`gridnet_sim/routing.py`) — [`docs/routing.md`](../../docs/routing.md)
+  REV 0.3: neighbours learned by listening, beacons only from silent nodes,
+  `ROUTE` only for what cannot be heard, triggered updates, split horizon,
+  poisoning, per-interface costs, and asking for a route nobody offered.
+
+What it does **not** do, so its results are not read as more than they are:
+
+- **Repeat a broadcast within a segment.** A relay never repeats a flood onto
+  the interface it came in on, so nodes deaf to the sender of a `BROADCAST`
+  miss it (`docs/routing.md`, open question 4).
+- **Sign or verify anything.** `ROUTE` and `BEACON` carry 64 zero bytes so
+  that airtime is right.
+- **Model contention realistically.** Carrier sensing is instantaneous, so
+  airtime figures are channel occupancy, not throughput under load.
 
 ## Running it
 
 ```bash
 cd tools/protocol-sim
 python3 run_demo.py --list
-python3 run_demo.py master-failover
+python3 run_demo.py routing
 python3 -m unittest discover -s tests -v
 ```
 
-Nine scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
-`multihop-flood`, `routing`, `store-and-forward`, `channel-fallback`. 29
-unit tests in `tests/` cover packet framing, flooding loop-prevention,
-store-and-forward and distance-vector route convergence — all deterministic
-(seeded RNGs), run in well under a second.
+Six scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
+`multihop-flood`, `routing`, `hidden-node`, `store-and-forward`,
+`channel-choice`. 62 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding and routing, including random topologies
+with a node dying and coming back. All are deterministic (seeded RNGs) and
+run in a few seconds.
 
 ## Findings — and the fixes applied for them (REV 0.5)
 
@@ -129,6 +139,9 @@ after the fix (0 failures, previously ~35% failure rate).
 
 ### 4. FIXED (protocol gap) — ROUTE (0x04) was named but never defined
 
+> Superseded: the scheme described here did not scale and was replaced, see
+> #6. `Node._advertise_routes` and `Node._on_route` no longer exist.
+
 `docs/protocol.md`'s message-type table listed `ROUTE 0x04 — Routing table
 update` alongside the (then-present) MASTER_ALIVE and MASTER_RESIGN types,
 but unlike those two — which had full C structs — ROUTE had zero payload
@@ -163,6 +176,41 @@ giving the ROUTE stagger its own independent `self._route_rng` — sharing a
 stateful RNG across unrelated concerns is exactly the kind of coupling that's
 invisible until something downstream reads the stream differently.
 
+### 6. FIXED (design) — the routing redesign could not form a route as written
+
+`docs/routing.md` REV 0.1 had a node advertise only "destinations it can reach
+that are not directly audible to it". Every route starts with somebody
+advertising a node it hears directly, so no route ever started: two phases
+joined by one mesh link reached 42 of 90 node pairs. Audibility has to be
+judged per interface (90 of 90). `test_bridge_advertises_what_it_hears_on_the_other_interface`.
+
+### 7. FIXED (design) — nodes on one segment that cannot hear each other never found out
+
+The node between them hears both and has no reason to say so. A `ROUTE` entry
+at infinite cost now doubles as a question (R7). `scenario_hidden_node`,
+`TestAskingForRoutes`.
+
+### 8. FIXED (design) — fixed beacon intervals made one collision permanent
+
+Two stations deaf to each other that once beaconed together did so every 300 s
+from then on, and whoever sat between them never heard either. Beacon and sync
+intervals now stretch by up to 10% at random. That in turn made "stale after 3
+intervals" mean two missed announcements rather than three, which showed up as
+routes dropping out on a 10%-loss medium, so the timeouts now allow for it.
+
+### 9. FIXED (design) — nothing on the wire said who should forward
+
+Tables knew the next hop and the header could not carry it. It now has `NEXT`
+(`docs/routing.md` R8). `tests/test_forwarding.py`.
+
+### 10. FIXED (design) — a dead link kept being used for a quarter of an hour
+
+`docs/channels.md` C3 has no "line damaged" state and relies on a dead path
+no longer being advertised, which takes ~1000 s. Meanwhile every message wasted
+its first attempt, and an `ACK` sent over the dead link never arrived at all. A
+path is now dropped once flooding has proved the destination is alive.
+`TestBrokenLink`.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **CRC16 variant**: CCITT-FALSE (poly `0x1021`, init `0xFFFF`) —
@@ -176,9 +224,9 @@ invisible until something downstream reads the stream differently.
   intermediate relays.
 - **Store-and-forward retry interval**: 30 seconds — not specified; the doc
   only gives the 7-day total retention.
-- **ROUTE advertisement interval**: 60 seconds, hop cap 15, staleness 3
-  intervals (180s) — none specified before REV 0.5; see `docs/protocol.md`'s
-  ROUTE Packet section for the airtime-cost rationale behind 60s.
+- **First beacon**: within 30 seconds of boot, standing in for the `IDENT` a
+  joining node will broadcast once `docs/threat-model.md` is implemented.
+- **ACK payload**: the 4-byte `SEQ` being acknowledged.
 
 ## Repository layout
 
@@ -191,12 +239,14 @@ tools/protocol-sim/
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
-│   ├── node.py                 flooding, store-and-forward, distance-vector routing
-│   ├── scenarios.py             five runnable demonstrations
+│   ├── node.py                 forwarding, flooding, store-and-forward
+│   ├── routing.py              neighbours, beacons, ROUTE
+│   ├── scenarios.py             six runnable demonstrations
 │   └── simulator.py              discrete-event core
 └── tests/
     ├── test_packet.py
     ├── test_flooding.py
+    ├── test_forwarding.py
     ├── test_routing.py
     └── test_store_and_forward.py
 ```

@@ -146,7 +146,8 @@ routing that depends on it.
 
 | Packet | Signed | Why |
 |---|---|---|
-| `ROUTE` 0x04 | Always | A2 — highest-value target, and a bounded, predictable 60s cadence |
+| `ROUTE` 0x04 | Always | A2 — highest-value target, and rare since [`routing.md`](routing.md) REV 0.2 |
+| `BEACON` 0x07 | Always | A forged one makes an absent address look present; one per silent node per 300s |
 | `BROADCAST` 0x03 | Always | A3 — highest consequence, and rare |
 | `APP_DATA` 0x10 | Always | A5 — executable code |
 | `IDENT` (new) | Always, self-signed | Identity records must carry their own proof |
@@ -157,10 +158,10 @@ The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
 
 | Packet | Now | With a 64-byte signature |
 |---|---|---|
-| Short message, 40B payload | 61B → 203ms | 125B → 417ms (**+105%**) |
-| Full-size `ROUTE`, 255B payload | 276B → 920ms | 340B → 1133ms (+23%) |
+| Short message, 40B payload | 65B → 217ms | 129B → 430ms (**+98%**) |
+| Full-size `ROUTE`, 255B payload | 280B → 933ms | 344B → 1147ms (+23%) |
 
-Signing every packet costs a short message more than double its airtime, in
+Signing every packet costs a short message about double its airtime, in
 a band where airtime is the scarcest resource and is scarcest exactly when
 everyone needs it at once. Signing the four types above costs far less and
 covers every attack in the list that authentication can address at all.
@@ -171,13 +172,18 @@ covers every attack in the list that authentication can address at all.
 0x80` means "a 64-byte Ed25519 signature follows the payload". No new
 header field, no bytes spent on negotiation.
 
-The signature covers `LEN ‖ SRC ‖ DST ‖ SEQ ‖ TYPE ‖ PAYLOAD`. `CRC16` is
+The signature covers `LEN ‖ SRC ‖ DST ‖ SEQ ‖ TYPE ‖ PAYLOAD`, **with `TYPE`
+bit 6 (`RELAYED`) taken as zero**: relays set that bit, and a signature over
+the byte as transmitted would fail at the second hop. The bit itself is
+therefore unauthenticated, and clearing it in a replayed packet makes a
+distant node look adjacent. `NEXT` is left out for the same reason; a relay
+that rewrites it badly achieves no more than one that drops the packet. `LEN` does not count the signature. `CRC16` is
 computed over everything including the signature — it is there for bit
 errors, not for security, and this ordering keeps it that way.
 
 ### D4 — Two new packet types for key distribution
 
-- **`IDENT` 0x05** — a self-signed record binding an address to a public key. 4B address + 32B key + 64B signature = 100B payload, ~403ms on air. Broadcast on join and in response to a request.
+- **`IDENT` 0x05** — a self-signed record binding an address to a public key. 4B address + 32B key + 64B signature = 100B payload, ~417ms on air. Broadcast on join and in response to a request.
 - **`IDENT_REQ` 0x06** — asks for the key belonging to an address. 4B payload.
 
 Keys are not carried in ordinary packets. A node that receives a signed
@@ -238,7 +244,11 @@ from spending their own airtime to make everyone else's worse.
 
 `ROUTE` does not scale, independently of anything security-related.
 
-A full-size advertisement occupies the channel for ~920ms. At the specified
+**Since fixed — see [`routing.md`](routing.md).** The table below assumes
+every node advertises a full 51-row table; twenty nodes on an isolated
+segment measured 13.2%, not 30.7%. The conclusion held either way.
+
+A full-size advertisement occupies the channel for ~920ms. At the then-specified
 60s interval:
 
 | Neighbours | Channel used by routing | With signatures |

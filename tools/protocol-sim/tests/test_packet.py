@@ -72,7 +72,35 @@ class TestPacket(unittest.TestCase):
 
     def test_seq_out_of_range_rejected(self):
         with self.assertRaises(ValueError):
-            Packet(src=self.src, dst=self.dst, seq=70000, type=MessageType.MSG)
+            Packet(src=self.src, dst=self.dst, seq=2**32, type=MessageType.MSG)
+
+    def test_seq_is_four_bytes(self):
+        pkt = Packet(src=self.src, dst=self.dst, seq=0xDEADBEEF, type=MessageType.MSG)
+        self.assertEqual(Packet.decode(pkt.encode()).seq, 0xDEADBEEF)
+
+    def test_frame_overhead_matches_the_spec(self):
+        """docs/routing.md: a beacon is 25 bytes on air, 89 signed."""
+        beacon = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.BEACON)
+        self.assertEqual(len(beacon.encode()), 25)
+        signed = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.BEACON, signature=bytes(64))
+        self.assertEqual(len(signed.encode()), 89)
+
+    def test_flags_round_trip_and_do_not_disturb_the_type(self):
+        sig = bytes(range(64))
+        for signature in (b"", sig):
+            pkt = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.GAME_ACTION,
+                         payload=b"hello", signature=signature)
+            for sent in (pkt, pkt.as_relayed(), pkt.as_relayed(self.dst)):
+                self.assertEqual(Packet.decode(sent.encode()), sent)
+
+    def test_truncated_signature_rejected(self):
+        frame = Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.BEACON, signature=bytes(64)).encode()
+        with self.assertRaises(PacketError):
+            Packet.decode(frame[:-10])
+
+    def test_wrong_size_signature_rejected(self):
+        with self.assertRaises(ValueError):
+            Packet(src=self.src, dst=self.dst, seq=1, type=MessageType.MSG, signature=b"short")
 
     def test_key_is_src_and_seq(self):
         pkt = Packet(src=self.src, dst=self.dst, seq=7, type=MessageType.MSG)
