@@ -35,8 +35,8 @@ def _stale_after(interval: float) -> float:
 # --- Liveness (R2) ---
 BEACON_INTERVAL = 300.0
 NEIGHBOUR_STALE = _stale_after(BEACON_INTERVAL)
-# Stands in for the IDENT a joining node will broadcast (docs/threat-model.md
-# D4): something unrelayed, soon after boot, so arrival does not wait 300s.
+# The first announcement, an IDENT if nobody has met this node yet, comes soon
+# after boot so that arrival does not wait 300s.
 BOOT_BEACON_WINDOW = 30.0
 
 # --- ROUTE timing (R4) ---
@@ -77,7 +77,8 @@ class Interface:
     """Everything the router knows about one medium it is attached to."""
 
     medium: Medium
-    neighbours: Dict[Address, float] = field(default_factory=dict)  # directly audible -> last heard
+    neighbours: Dict[Address, float] = field(default_factory=dict)  # directly audible -> last heard, proven
+    overheard: Dict[Address, float] = field(default_factory=dict)  # same, but only by the name on the packet
     advertised: Dict[Address, int] = field(default_factory=dict)  # what we last told this medium
     withdrawn: Dict[Address, float] = field(default_factory=dict)  # poisoned -> repeat in syncs until
     wanted: Dict[Address, float] = field(default_factory=dict)  # audible to us, but someone asked -> until
@@ -85,7 +86,7 @@ class Interface:
     answers: Set[Address] = field(default_factory=set)  # owed to someone who asked, changed or not
     flush_scheduled: bool = False
     last_triggered: float = _NEVER
-    last_transmit: float = _NEVER  # last *unrelayed* transmission, what beacons are suppressed by
+    last_transmit: float = _NEVER  # our last own, signed transmission: what a beacon would only repeat
 
 
 @dataclass(eq=False)
@@ -185,14 +186,22 @@ class Router:
     # ------------------------------------------------------------------ #
 
     def on_transmit(self, medium: Medium) -> None:
-        """This node put a packet of its own on `medium`."""
+        """This node put a signed packet of its own on `medium`."""
         self._interface(medium).last_transmit = self.sim.now
+
+    def on_overheard(self, pkt: Packet, medium: Medium) -> None:
+        """Somebody using the name pkt.src is in earshot. Enough to excuse a
+        lost packet (see distrust), not to believe in a neighbour."""
+        if not pkt.relayed:
+            self._interface(medium).overheard[pkt.src] = self.sim.now
 
     def on_receive(self, pkt: Packet, medium: Medium) -> None:
         """Passive discovery (R1): whoever transmitted this is one hop away.
         A relayed packet names its originator, not its transmitter, so it says
-        nothing about who is in earshot."""
-        if pkt.relayed or pkt.src == self.address:
+        nothing about who is in earshot. Only for packets with a verified
+        signature that are not replays: otherwise anyone could conjure up
+        neighbours, and signing beacons would achieve nothing."""
+        if pkt.relayed:
             return
         iface = self._interface(medium)
         new = not self._audible(pkt.src, iface)
@@ -270,7 +279,7 @@ class Router:
         Waiting for it to go stale would cost every message a failed attempt
         for up to NEIGHBOUR_STALE. Hearing the next hop again undoes this."""
         iface = self._interface(path.medium)
-        if iface.neighbours.get(path.next_hop, _NEVER) > since:
+        if iface.overheard.get(path.next_hop, _NEVER) > since:
             return  # still there; the packet was just lost
         self.sim.log(f"{self.address}: gives up on {path.next_hop} on {path.medium.name}")
         if path.next_hop == addr:

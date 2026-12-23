@@ -25,6 +25,7 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 
 - Header and CRC: 21 bytes, 25 on air with preamble and sync
 - Maximum payload: 256 bytes
+- If `TYPE` bit 7 is set, a 64-byte Ed25519 signature sits between payload and CRC. `LEN` does not count it, `CRC16` covers it
 - Broadcast address: `FF.FF.FF.FF`
 
 ### `NEXT` — who acts on this hop
@@ -74,8 +75,8 @@ cost no bytes. Bit 7 is defined in [`threat-model.md`](threat-model.md),
 bit 6 in [`routing.md`](routing.md). A relay sets bit 6 on the copy it
 transmits and rewrites `NEXT`, so a signature covers neither.
 
-There is no authentication field. `SRC` is set by the sender and verified by
-nothing — see "Security — What Is Not Protected" below before relying on it.
+In an unsigned packet `SRC` is whatever the sender typed. In a signed one it is
+checked against the key that address has always had — see "Security" below.
 
 ## Addressing
 
@@ -86,30 +87,30 @@ Hierarchical 4-byte address — no central registry required:
    01           03            07           12      →  01.03.07.12
 ```
 
-Addresses are self-assigned. **Duplicate addresses are not currently
-detected.** Earlier revisions of this document attributed collision detection
-to CSMA/CA; that is a media-access mechanism, which detects a busy channel and
-has no view of addressing at all. Two nodes that both claim `01.03.07.12` will
-each answer for it, and the distance-vector table below will oscillate between
-them. A duplicate-address probe (claim-on-join, defend-on-conflict, in the
-manner of ARP announcement or DHCP `ARPCHECK`) is unspecified work.
+Addresses are self-assigned, and two nodes can pick the same one. Both notice:
+a joining node broadcasts its key, the node already there finds its address
+signed for by somebody else and answers with its own, and everyone else keeps
+the key they saw first and reports the conflict. Nothing resolves it
+automatically; one of the two has to choose another address.
 
 ## Message Types
 
 | Type | Code | Description |
 |---|---|---|
 | MSG | `0x01` | Standard message |
-| ACK | `0x02` | Delivery acknowledgement |
-| BROADCAST | `0x03` | Emergency broadcast, all nodes. Never acknowledged, never retried |
+| ACK | `0x02` | Delivery acknowledgement: the 4-byte `SEQ` received. Signed if what it acknowledges was |
+| BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 224 bytes of text. Never acknowledged, never retried |
 | ROUTE | `0x04` | Routing table update, always signed |
+| IDENT | `0x05` | A node's 32-byte Ed25519 public key, signed with it |
+| IDENT_REQ | `0x06` | Asks `DST` for its `IDENT`; no payload, unsigned |
 | BEACON | `0x07` | "I am here" from a node with nothing else to say; no payload, always signed |
-| APP_DATA | `0x10` | Forth application data |
+| APP_DATA | `0x10` | Forth application data, always signed |
 | GAME_STATE | `0x11` | Game state packet |
 | GAME_ACTION | `0x12` | Game action packet |
 
 ## Mesh Routing
 
-- One-hop neighbours are learned per interface by listening: any packet with `RELAYED` clear came from the station that sent it. A node silent for 300 s sends a `BEACON`
+- One-hop neighbours are learned per interface by listening: a signed packet with `RELAYED` clear came from the station that signed it. A node that has sent nothing signed for 300 s sends a `BEACON`
 - Remote destinations are learned from `ROUTE`, see below
 - Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
 - Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. A node on two interfaces carries a flood across after a random delay of up to 0.5 s, unless it hears another node do it first
@@ -204,41 +205,27 @@ Security constraints enforced by the VM sandbox:
 - Broadcast requires an explicit permission flag
 - Filesystem isolation: each app can only access its own directory
 
-## Security — What Is Not Protected
+## Security
 
 The constraints above are sandbox rules. They bound what a Forth application
-can do on the device running it, and they are not a network security model.
-At the protocol level:
+can do on the device running it. What protects the network is in
+[`threat-model.md`](threat-model.md), which gives the reasoning; in short, and
+in the simulator only:
 
-- **No authentication.** Nothing binds a packet to its claimed `SRC`. A
-  modified node — not an app, the node itself — can transmit as any address.
+- Each node has an Ed25519 key. An address is pinned to the first key it is seen with, and a different one later is refused and reported.
+- `ROUTE`, `BEACON`, `BROADCAST`, `APP_DATA` and `IDENT` are signed or dropped. `MSG` is signed if the user asks, and shown as unsigned if not.
+- A signature covers `LEN`, `SRC`, `DST`, `SEQ`, `TYPE` with bit 6 clear, and the payload. Not `NEXT`.
+- Signed packets are accepted once: within a window of 256 numbers, or for messages, once in seven days.
+
+**What is not protected:**
+
 - **No encryption.** Payloads are plaintext on the wire, and plaintext in the
-  7-day store-and-forward queue of every device that relays them.
-- **No replay protection.** `SEQ` is now 4 bytes and wide enough to be the
-  basis of one (see "`SEQ` is 4 bytes" above), but nothing checks it yet:
-  the receiving side needs a highest-seen value and a sliding bitmap per
-  source, and neither is specified. Until then a captured packet can be
-  retransmitted.
-- **Unauthenticated routing.** Any node can advertise `cost` 0 for an
-  address it does not own and attract that traffic, or advertise 64 and make
-  its neighbours drop a good route (see "ROUTE Packet"). `ROUTE` and `BEACON`
-  reserve room for a signature; nothing computes or checks one yet.
-- **Unverified application distribution.** `APP_DATA` moves executable Forth
-  code between peers whose identity is not established.
-
-By contrast, firmware updates *are* authenticated: Ed25519, verified by the
-bootloader before flashing (see [`firmware-arch.md`](firmware-arch.md)). The
-asymmetry is not deliberate — the network layer simply has no equivalent yet.
-
-A threat model now exists — see [`threat-model.md`](threat-model.md), which
-scopes the adversary (a hostile neighbour on the same wire), records the
-decisions that follow (Ed25519 identity bound to an address by
-trust-on-first-use, tiered signing, `TYPE` bit 7 as the signed flag, new
-`IDENT`/`IDENT_REQ` packet types), and is explicit about what stays broken
-afterwards. None of it is implemented, and this document still specifies the
-unauthenticated wire format above. Writing the authenticated format is the
-next step.
+  7-day store-and-forward queue.
+- **Unsigned messages prove nothing**, and their acknowledgements neither.
+- **A signed route can still be a lie.** It says who claims to know the way, not that there is one.
+- **First contact.** Whoever is heard first under an address owns it on that device, until people compare fingerprints.
+- **Flooding by strangers.** Keys are free, and there are no quotas yet.
 
 ---
 
-Last updated: 2026 — REV 0.9
+Last updated: 2026 — REV 0.10

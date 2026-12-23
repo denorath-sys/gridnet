@@ -107,8 +107,8 @@ A minimal sandboxed Forth interpreter runs as part of the UI task.
 
 These rules bound what an application can do on the device running it. They
 are not a network security model — nothing here authenticates a *remote*
-sender, because the protocol has no authentication at all. See
-[`protocol.md`](protocol.md) "Security — What Is Not Protected".
+sender. That is the network's job; the design and its simulator are in
+[`threat-model.md`](threat-model.md), and no firmware implements it yet.
 
 A Python prototype of this VM — language core plus the `WRITE`/`KEY`/`KEY?`/`SEND-MSG` words and every sandbox rule above except filesystem isolation (nothing to isolate yet, no file words exist in the prototype) — lives at [`tools/forth-vm/`](../tools/forth-vm/), validated against the corner-shop example in the top-level README (it actually runs there now, including the `BEGIN...AGAIN` main loop).
 
@@ -246,7 +246,7 @@ that has been written yet.
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
-| Message authentication | ❌ Not designed — see [`protocol.md`](protocol.md) "Security — What Is Not Protected" |
+| Message authentication | 📋 Designed and simulated, not in firmware — see [`threat-model.md`](threat-model.md) |
 
 ---
 

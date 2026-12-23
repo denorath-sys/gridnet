@@ -16,16 +16,17 @@ over everything from LEN through the signature inclusive (preamble/sync are
 link-framing, not covered by the check — this is an assumption, see
 gridnet_sim/crc16.py).
 
-Signatures are carried, not computed: this module reserves the 64 bytes so
-that airtime is right, and nothing here signs or verifies anything. That is
-docs/threat-model.md's work.
+A signature covers LEN, SRC, DST, SEQ, TYPE with RELAYED clear, and PAYLOAD.
+This module only carries it; auth.py makes and judges them.
 """
 
 from __future__ import annotations
 
+import hashlib
 import struct
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
+from typing import Optional
 
 from .address import BROADCAST, Address
 from .crc16 import crc16_ccitt_false
@@ -34,6 +35,7 @@ PREAMBLE = b"\xaa\xaa\xaa"
 SYNC = b"\x55"
 MAX_PAYLOAD = 256
 SIGNATURE_SIZE = 64
+KEY_SIZE = 32
 HEADER_SIZE = 19  # LEN + SRC + DST + NEXT + SEQ + TYPE
 TYPE_OFFSET = len(PREAMBLE) + len(SYNC) + HEADER_SIZE - 1  # of the TYPE byte within a frame
 
@@ -47,7 +49,9 @@ class MessageType(IntEnum):
     ACK = 0x02
     BROADCAST = 0x03
     ROUTE = 0x04
-    BEACON = 0x07  # 0x05/0x06 are IDENT/IDENT_REQ, see docs/threat-model.md
+    IDENT = 0x05
+    IDENT_REQ = 0x06
+    BEACON = 0x07
     APP_DATA = 0x10
     GAME_STATE = 0x11
     GAME_ACTION = 0x12
@@ -81,6 +85,24 @@ class Packet:
     def as_relayed(self, next_hop: Address = BROADCAST) -> "Packet":
         """The copy a relay transmits: only the per-hop fields differ."""
         return replace(self, relayed=True, next_hop=next_hop)
+
+    def with_signature(self, signature: bytes) -> "Packet":
+        return replace(self, signature=signature)
+
+    def signed_content(self) -> bytes:
+        """What a signature covers: everything a relay does not rewrite."""
+        return (
+            struct.pack(">H", len(self.payload)) + self.src.to_bytes() + self.dst.to_bytes()
+            + struct.pack(">IB", self.seq, int(self.type) | FLAG_SIGNED) + self.payload
+        )
+
+    def offered_key(self) -> Optional[bytes]:
+        """The public key a packet brings along: IDENT is nothing else, and a
+        BROADCAST carries one in front of its text because an emergency is a
+        bad moment to have to ask for it."""
+        if self.type not in (MessageType.IDENT, MessageType.BROADCAST) or len(self.payload) < KEY_SIZE:
+            return None
+        return self.payload[:KEY_SIZE]
 
     def encode(self) -> bytes:
         type_byte = int(self.type)
@@ -152,8 +174,15 @@ class Packet:
         )
 
     def key(self) -> tuple:
-        """Identity used for flood dedup — a given (src, seq) is only ever repeated once."""
+        """What the sender calls this packet."""
         return (self.src, self.seq)
+
+    def fingerprint(self) -> tuple:
+        """Identity used for duplicate suppression. Includes the contents:
+        going by (src, seq) alone, anyone could send junk under a number the
+        real sender is about to use and have the real packet dropped."""
+        digest = hashlib.sha256(self.signed_content() + self.signature).digest()[:8]
+        return (self.src, self.seq, digest)
 
     def __str__(self) -> str:
         return (

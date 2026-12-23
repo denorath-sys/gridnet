@@ -220,7 +220,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Component | Status |
 |---|---|
 | Hardware architecture (dual-board design) | ✅ Complete |
-| Communication protocol stack | 🔄 **Under revision — was marked complete, and wasn't.** Three separate design faults were documented. Routing did not scale, and that one is redesigned and running in the simulator ([`docs/routing.md`](docs/routing.md) — twenty silent nodes on a segment went from 13.2% of the channel to 1.9%, and packets now follow the routes instead of being flooded). So is the third: its channel model ranked the Wi-Fi mesh as a fallback for the powerline when the two reach different sets of nodes ([`docs/channels.md`](docs/channels.md)), and paths are now chosen by cost across both. **Still open:** it has no authentication of any kind ([`docs/threat-model.md`](docs/threat-model.md)). That one has a decided design and no implementation |
+| Communication protocol stack | 🔄 **Under revision — was marked complete, and wasn't.** Three separate design faults were documented. Routing did not scale, and that one is redesigned and running in the simulator ([`docs/routing.md`](docs/routing.md) — twenty silent nodes on a segment went from 13.2% of the channel to 1.9%, and packets now follow the routes instead of being flooded). So is the third: its channel model ranked the Wi-Fi mesh as a fallback for the powerline when the two reach different sets of nodes ([`docs/channels.md`](docs/channels.md)), and paths are now chosen by cost across both. The second was that it had no authentication of any kind; signing, key pinning and replay protection now run there too ([`docs/threat-model.md`](docs/threat-model.md)). **Still open:** quotas against strangers, encryption, and all of it in firmware |
 | PLC Adapter power architecture ([`docs/plc-adapter-power.md`](docs/plc-adapter-power.md)) | ✅ Complete — adapter runs off the Terminal's battery during an outage; the 24V inverter and its master-election protocol were removed (never able to run, and outside EN 50065-1) |
 | Protection circuit (TVS + MOV) | ✅ Complete — two layers, not three: the relay/optocoupler layer went with the inverter. Parts selected ([`hardware/bom.md`](hardware/bom.md)) and now drawn — `P6KE250CA` and `S20K275` are in Board 1's schematic and placed on its PCB |
 | Main Board schematic + PCB layout ([`hardware/pcb/main-board`](hardware/pcb/main-board)) | ✅ Complete — custom parts datasheet-verified, PCB placed, routed, ground-poured on both layers, DRC clean (0 violations, 0 unconnected). REV 0.7 was a pre-fab design review that caught a refdes-drift bug placing parts in each other's positions (crystal load caps 51mm from the crystal), a boost-converter switching loop spread across 63mm, and every trace at 0.2mm including a 2.4A path. REV 0.8 found the antenna path was fiction — a phantom U.FL duplicating the module's own jack, a trace nothing could drive, and an invented `ANT` symbol pin — and that the "grid of stitching vias" was nine vias in one column, because `BOX2I.Inflate()` mutates in place (now 167, worst-case return path 55mm → 16.8mm) — see that directory's README |
@@ -228,7 +228,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Case design (CAD) | 📋 Planned — only target external dimensions exist (see Hardware Overview); no CAD model |
 | Software architecture (Zephyr + Forth VM) | ⚠️ Complete on paper, with one known conflict — [`docs/threat-model.md`](docs/threat-model.md) found that Ed25519's 1–2KB working set does not fit the `ROUTER` task's 2048B stack, which is why the crypto moves to the ESP32-C3 and the node's identity ends up belonging to that module |
 | Electrical safety analysis | ✅ Complete |
-| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 128 tests pass. `protocol-sim` implements the redesigned routing and channel selection; authentication has not landed there yet |
+| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 156 tests pass. `protocol-sim` implements the redesigned routing, channel selection and authentication |
 | **PCB fabrication / Hardware prototype** | 🔄 Next step — Main Board has been through two design-review passes and is DRC-clean. RF layout is no longer on its list: there is no RF net on the board (the antenna is a cable assembly from the module's own jack). The stackup is no longer an open decision — it is now `STACKUP` in `build_pcb.py` (1.6mm FR-4, two layers, 1oz copper) and written into the board's own design rules, which turned up that KiCad's manufacturing minimums had been left at zero all along: every "0 violations" this project reported before that had been measured against no process limit at all. The board passes the real rules unchanged. What is left before fab is a return-path review of the SPI/I2C buses and a human eye on the autorouted copper (see [`hardware/pcb/main-board`](hardware/pcb/main-board) "What's not done yet"). Board 1 is placed, four-layer and routed (REV 0.7, DRC-clean). Before it is fabricated it needs a human review of the autorouted analog copper, a part for the ST7580's VSS–GND ferrite (FB1, ≥1.5A), and the mains creepage figure confirmed against the standard; before any EN 50065-1 claim it needs a conducted-emission sweep |
 | Embedded firmware (Zephyr, on real hardware) | 📋 Planned — starts after PCB prototype |
 | **Link-budget survey** (rides along with the prototype) | 📋 Blocking four documented decisions — cross-phase attenuation, how much of a real segment hears itself, mesh reach through actual walls, and ESP-NOW throughput for small frames. Every routing and channel figure in this project is arithmetic from datasheet-class assumptions, not evidence. This is now the cheapest thing that would tell us whether the design is right |
@@ -242,38 +242,22 @@ Things this design does not currently do. They are listed here rather than
 left for a reader to discover, because two of them affect whether the
 network can be trusted in the situation it exists for.
 
-**There is no message authentication.** `SRC` is a plaintext field in the
-packet header, and on a shared broadcast medium any node can set it to any
-value. The sandbox rule in [`docs/protocol.md`](docs/protocol.md) —
-"source address locked, app cannot spoof sender" — constrains a Forth app
-running on its own device; it says nothing about a modified node. The
-consequences follow directly:
+**Authentication exists only in the simulator.** Every node has an Ed25519
+key, pinned to its address the first time it is heard; routing, emergency
+broadcasts and code are always signed, and replays are refused.
+[`docs/threat-model.md`](docs/threat-model.md) has the reasoning and
+[`tools/protocol-sim`](tools/protocol-sim/) runs it against an attacker on the
+wire. What it does not cover:
 
-- **ROUTE poisoning.** The routing layer is distance-vector with no
-  authentication, so any node can advertise cost 0 for an address it
-  does not own and pull that traffic to itself.
-- **Forged emergency broadcasts.** `BROADCAST 0x03` is flooded to the whole
-  mesh and signed by nothing.
-- **Storage exhaustion.** Store-and-forward holds messages for 7 days on
-  behalf of unauthenticated senders.
-- **Unverified code distribution.** `APP_DATA 0x10` moves Forth applications
-  peer-to-peer, from peers whose identity is not established.
-
-Firmware updates *are* signed — Ed25519, verified by the bootloader
-([`docs/firmware-arch.md`](docs/firmware-arch.md)). The network layer has
-no equivalent.
-
-A threat model now exists for closing this: [`docs/threat-model.md`](docs/threat-model.md)
-scopes the adversary as a hostile neighbour on the same wire, and records
-the decisions — Ed25519 identity bound to an address by trust-on-first-use,
-signing tiered so that routing, broadcasts and code are always signed while
-ordinary messages are opt-in, and the crypto moved to the ESP32-C3 because
-Ed25519's working set does not fit the `ROUTER` task's 2KB stack. **Nothing
-is implemented**; the wire format above is still the unauthenticated one.
-
-It is also explicit about what authentication does *not* fix — a signed
-route advertisement proves who said it, not that the route exists — and
-about what stays out of scope: device theft, traffic analysis and jamming.
+- **Ordinary messages are unsigned unless the user asks**, because signing
+  more than doubles their airtime. They are shown as unsigned.
+- **A signature proves who said it, not that it is true.** A node can sign a
+  route that does not exist, absorb the traffic, and only be identified for it.
+- **First contact is trusted.** Whoever is heard first under an address owns
+  it on that device, until two people compare fingerprints.
+- **Nothing limits a stranger with many keys** from using up airtime and
+  queue space.
+- **Device theft, traffic analysis and jamming** are out of scope.
 
 **Routing rests on an unmeasured assumption.** Routing advertisements used to
 take 13.2% of a 2.4 kbps channel with twenty nodes on one segment, and up to
@@ -285,11 +269,9 @@ has never been measured. Where it does not, messages find a relay
 and broadcasts are repeated, at a cost in airtime the simulator can only
 estimate.
 
-**Duplicate addresses are not detected.** Addresses are self-assigned with
-no registry, and `docs/protocol.md` currently attributes collision
-detection to CSMA/CA. That is a media-access mechanism — it detects a busy
-channel, not two nodes claiming `01.03.07.12`. Nothing in the protocol
-notices the duplicate, and the routing table oscillates when it happens.
+**Duplicate addresses are detected but not resolved.** Addresses are
+self-assigned with no registry. Two nodes that pick the same one both find out,
+and so do their neighbours, but one of the owners has to choose another.
 
 **No encryption.** Message contents are plaintext on the wire and plaintext
 in every relaying device's store-and-forward queue.

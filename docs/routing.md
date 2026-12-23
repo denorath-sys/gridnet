@@ -1,6 +1,6 @@
 # GRIDNET — Routing
 
-**REV 0.4**
+**REV 0.5**
 
 `ROUTE` as specified through [`protocol.md`](protocol.md) REV 0.6 did not
 scale. This document works out why, and redesigns it around a property of
@@ -12,6 +12,7 @@ R3 as first written could not form a route at all, R7 is new, and the timers
 needed jitter. It also corrected the numbers this document opened with.
 REV 0.3 adds R8: until then the tables knew the way and no packet could follow
 it. REV 0.4 adds R9, for emergency broadcasts.
+REV 0.5 stops believing unsigned packets (R1, R2).
 
 ## The problem
 
@@ -99,6 +100,10 @@ away. **That information costs zero airtime, and the current design pays
 So: any received packet marks its sender as a one-hop neighbour, with a
 last-heard time. No routing traffic is involved.
 
+**Any *signed* packet, since REV 0.5**, and not a replay
+([`threat-model.md`](threat-model.md) D6). An unsigned one says whatever its
+sender typed, and believing it would undo the point of signing beacons.
+
 This requires distinguishing "the node that transmitted this frame" from
 "the node the packet is from", because a relayed packet carries the
 originator in `SRC`. Inferring one-hop reachability from a relayed packet's
@@ -132,7 +137,7 @@ never acknowledged, and retried. The signature is 64 bytes on a 25-byte
 packet — a terrible ratio, and affordable only because the interval is long.
 
 **Interval: 300 s plus up to 10% random, suppressed if the node has
-transmitted any unrelayed packet in that window** — on that interface: being
+transmitted a signed packet of its own in that window** — on that interface: being
 heard on the powerline says nothing to the mesh. In an active network beacons
 approach zero; only genuinely silent nodes pay for them.
 
@@ -297,7 +302,7 @@ acknowledge it. Through REV 0.3 it crossed between interfaces but was never
 repeated on the one it came in on, so whoever could not hear the sender got
 nothing: half the segment, if two groups are joined by a single node.
 
-Having everyone repeat it once is certain, and costs 8.6 s of channel for
+Having everyone repeat it once is certain, and costs 10.7 s of channel for
 twenty nodes. The usual economy is to stay quiet after hearing a few copies.
 **That silences the wrong node.** The one joining two groups hears copies like
 everybody else, goes quiet like everybody else, and the far group never hears
@@ -321,18 +326,19 @@ the digests differ, and then both repeat.
 
 | 20 nodes, 40-byte message, signed | Reached, REV 0.3 | Everyone repeats | "Heard three copies" | R9 |
 |---|---|---|---|---|
-| All audible to each other | 100% | 100%, 8.6 s | 100%, 1.5 s | 100%, **1.4 s** |
-| Two groups joined by one node | **49%** | 100%, 8.6 s | **57%**, 1.5 s | **100%**, 3.0 s |
-| Four groups of five in a chain | 58% | 100%, 8.6 s | 100%, 2.9 s | 100%, 5.3 s |
-| Each node deaf to five others | 74% | 100%, 8.6 s | 100%, 4.8 s | 100%, 8.6 s |
+| All audible to each other | 100% | 100%, 10.7 s | 100%, 1.8 s | 100%, **1.8 s** |
+| Two groups joined by one node | **49%** | 100%, 10.7 s | **54%**, 1.7 s | **100%**, 3.8 s |
+| Four groups of five in a chain | 58% | 100%, 10.7 s | 100%, 3.6 s | 100%, 6.5 s |
+| Each node deaf to five others | 74% | 100%, 10.7 s | 100%, 3.9 s | 100%, 10.7 s |
 
 Seconds are total channel time on the powerline. The last row is the limit:
 when no two nodes hear the same set, everyone repeats. With 10% of receptions
-lost, R9 still reached 99.6–100% in every shape tried.
+lost, R9 still reached 98.7–100% in every shape tried; the lowest is a node that
+only one other can hear.
 
 **What it does not do.** A node that is switched off misses the broadcast and
-nobody tells it later. And until broadcasts are authenticated, one forged
-packet makes up to a whole segment transmit.
+nobody tells it later. And a signature does not stop a stranger with a fresh
+key from making a whole segment transmit.
 
 ## What it costs
 
@@ -435,4 +441,4 @@ smaller than before.
 
 ---
 
-Last updated: 2026 — REV 0.4
+Last updated: 2026 — REV 0.5
