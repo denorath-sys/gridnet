@@ -148,23 +148,26 @@ class TestForgery(AuthCase):
         self.assertEqual([p.payload for p in self.a.inbox], [b"all clear"])
         self.assertEqual(self.heard(MessageType.BROADCAST), [])
 
-    def test_code_without_a_signature(self):
-        self.inject(self.forged(self.b.address, MessageType.APP_DATA, b": x ;", dst=self.a.address))
+    def test_message_or_code_that_is_not_sealed(self):
+        """There is no such thing as a MSG in the clear any more, so nobody
+        can pass one off as b's."""
+        for msg_type in (MessageType.MSG, MessageType.APP_DATA):
+            for payload in (b"", b"hi, it's b", bytes(40)):
+                self.inject(self.forged(self.b.address, msg_type, payload, dst=self.a.address))
+                self.inject(self.forged(self.b.address, msg_type, payload, dst=self.a.address), EVIL)
         self.assertEqual(self.a.inbox, [])
-
-    def test_unsigned_message_is_shown_as_what_it_is(self):
-        self.inject(self.forged(self.b.address, MessageType.MSG, b"hi, it's b", dst=self.a.address))
-        self.assertIs(self.a.trust[self.a.inbox[0].key()], Trust.UNSIGNED)
 
     def test_faked_acknowledgement(self):
         """'Help' must not look delivered because someone said so."""
         self.plc.detach(self.b.id)
-        msg = self.a.send_message(self.b.address, b"help", signed=True)
-        self.wait(2)
-        ack = self.forged(self.b.address, MessageType.ACK, struct.pack(">I", msg.seq), dst=self.a.address)
-        self.inject(ack)
-        self.inject(ack, EVIL)
-        self.assertEqual(len(self.a.outbox), 1)
+        for signed in (False, True):
+            msg = self.a.send_message(self.b.address, b"help", signed=signed)
+            self.wait(2)
+            for payload in (struct.pack(">I", msg.seq), struct.pack(">I", msg.seq) + bytes(16)):
+                ack = self.forged(self.b.address, MessageType.ACK, payload, dst=self.a.address)
+                self.inject(ack)
+                self.inject(ack, EVIL)
+        self.assertEqual(len(self.a.outbox), 2)
 
     def test_junk_under_the_next_number_does_not_shadow_the_real_packet(self):
         for signature in (b"", bytes(64)):
@@ -200,6 +203,20 @@ class TestForgery(AuthCase):
         self.a.auth.accept_conflict(self.b.address)
         self.wait(2 * OUTBOX_RETRY_INTERVAL)
         self.assertEqual([p.payload for p in self.a.inbox], [b"new module"])
+
+
+class TestRelaying(AuthCase):
+    def test_relay_does_not_decide_for_others_whose_key_is_right(self):
+        """The bridge pinned a different key for a than c did. It carries what
+        a signs anyway, but as a stranger's."""
+        right = Medium("right", bitrate_bps=2400, rng=random.Random(2))
+        a, bridge, c = self.node(1), self.node(2, wifi_medium=right), Node(self.sim, _addr(3), plc_medium=right)
+        self.wait(2 * SETTLED)
+        bridge.store.pins[a.address] = ed25519.public_key(EVIL)
+        a.send_message(c.address, b"hi", signed=True)
+        self.wait(6 * OUTBOX_RETRY_INTERVAL)
+        self.assertEqual([p.payload for p in c.inbox], [b"hi"])
+        self.assertIn(a.address, bridge.auth.conflicts)
 
 
 class TestReplay(AuthCase):
@@ -300,6 +317,162 @@ class TestFreshness(unittest.TestCase):
         for i in range(3000):
             self.check(i, now=i * 3600.0)
         self.assertLess(len(self.auth._sources[_addr(2)].messages), 24 * 10)
+
+
+class TestSealing(AuthCase):
+    def setUp(self):
+        super().setUp()
+        self.a, self.b = self.node(1), self.node(2)
+        self.wait(SETTLED)
+        self.captured.clear()
+
+    def test_nothing_on_the_wire_can_be_read(self):
+        for msg_type in (MessageType.MSG, MessageType.APP_DATA):
+            self.a.send_message(self.b.address, b"the key is under the mat", msg_type)
+            self.wait(5)
+        self.assertEqual([p.payload for p in self.b.inbox], [b"the key is under the mat"] * 2)
+        self.assertEqual(self.a.outbox, [])
+        self.assertGreaterEqual(len(self.captured), 4)
+        self.assertFalse(any(b"mat" in f for f in self.captured))
+
+    def test_sender_is_proven_without_a_signature(self):
+        pkt = self.a.send_message(self.b.address, b"hi")
+        self.wait(5)
+        self.assertEqual(self.heard(MessageType.MSG)[0].signature, b"")
+        self.assertIs(self.b.trust[pkt.key()], Trust.PINNED)
+
+    def test_same_text_twice_looks_different(self):
+        for _ in range(2):
+            self.a.send_message(self.b.address, b"yes")
+            self.wait(5)
+        one, two = (p.payload for p in self.heard(MessageType.MSG))
+        self.assertNotEqual(one, two)
+
+    def test_never_in_the_clear_to_a_stranger(self):
+        """Nothing goes out but the question, however long that takes."""
+        self.a.send_message(_addr(77), b"for your eyes only")
+        self.wait(10 * OUTBOX_RETRY_INTERVAL)
+        self.assertEqual(self.heard(MessageType.MSG), [])
+        self.assertGreater(len(self.heard(MessageType.IDENT_REQ)), 5)
+        late = self.node(77)
+        self.wait(2 * SETTLED)
+        self.assertEqual([p.payload for p in late.inbox], [b"for your eyes only"])
+
+    def test_first_message_waits_for_the_keys_and_no_longer(self):
+        self.a.store.pins.clear()
+        self.b.store.pins.clear()
+        self.a.send_message(self.b.address, b"pleased to meet you")
+        self.wait(5)  # not the 30 s to the next retry
+        self.assertEqual(len(self.b.inbox), 1)
+        self.assertEqual(self.a.outbox, [])
+
+    def test_only_one_of_several_messages_asks_for_the_key(self):
+        for i in range(5):
+            self.a.send_message(_addr(77), b"%d" % i)
+        self.wait(OUTBOX_RETRY_INTERVAL - 1)
+        self.assertEqual(len(self.heard(MessageType.IDENT_REQ)), 1)
+
+    def test_our_own_questions_are_not_silenced_by_somebody_elses(self):
+        """Mallory asks for the same key, addressed to nobody."""
+        for _ in range(20):
+            self.inject(Packet(src=_addr(66), dst=_addr(77), seq=1, type=MessageType.IDENT_REQ, next_hop=_addr(67)))
+        self.captured.clear()
+        self.a.send_message(_addr(77), b"hi")
+        self.wait(2)
+        self.assertEqual(len(self.heard(MessageType.IDENT_REQ)), 1)
+
+    def test_altered_or_redirected(self):
+        self.plc.detach(self.b.id)
+        self.a.send_message(self.b.address, b"pay 10", signed=False)
+        self.wait(5)
+        real = self.heard(MessageType.MSG)[0]
+        self.plc.attach(self.b.id, lambda frame: self.b._on_receive_raw(frame, self.plc))
+        flipped = bytes([real.payload[4] ^ 9])
+        for change in (
+            {"payload": real.payload[:4] + flipped + real.payload[5:]}, {"seq": real.seq + 50},
+            {"type": MessageType.APP_DATA}, {"src": _addr(3)}, {"payload": real.payload[:15]},
+        ):
+            self.inject(Packet(**{**real.__dict__, **change}))
+        self.assertEqual(self.b.inbox, [])
+        self.inject(real)
+        self.assertEqual([p.payload for p in self.b.inbox], [b"pay 10"])
+
+    def test_signature_cannot_be_peeled_off(self):
+        self.plc.detach(self.b.id)
+        self.a.send_message(self.b.address, b"hi", signed=True)
+        self.wait(5)
+        real = self.heard(MessageType.MSG)[0]
+        self.b._on_receive_raw(real.with_signature(b"").encode(), self.plc)
+        self.assertEqual(self.b.inbox, [])
+
+    def test_replayed_message_is_shown_once_even_much_later(self):
+        self.a.send_message(self.b.address, b"open the door")
+        self.wait(5)
+        frame = next(f for f in self.captured if Packet.decode(f).type == MessageType.MSG)
+        for _ in range(3):
+            self.wait(3600)
+            self.plc.transmit(self.sim, "mallory", frame)
+        self.wait(5)
+        self.assertEqual(len(self.b.inbox), 1)
+
+    def test_nonces_are_never_used_twice(self):
+        """Across retries, both directions and a reboot: twice the same nonce
+        with different text would give both texts away."""
+        used = {}
+
+        def check(node):
+            seal = node.auth.seal
+
+            def checked(pkt, signed=False):
+                nonce, _ = node.auth._sealing_context(pkt, signed)
+                self.assertEqual(used.setdefault(nonce, pkt.payload), pkt.payload)
+                return seal(pkt, signed)
+
+            node.auth.seal = checked
+
+        check(self.a)
+        check(self.b)
+        for i in range(5):
+            self.a.send_message(self.b.address, b"a%d" % i)
+            self.b.send_message(self.a.address, b"b%d" % i)
+            self.wait(35)
+        self.plc.detach(self.a.id)
+        rebooted = self.node(1, store=self.a.store)
+        check(rebooted)
+        for i in range(5):
+            rebooted.send_message(self.b.address, b"after %d" % i)
+            self.wait(35)
+        self.assertEqual(len(self.b.inbox), 10)
+        self.assertGreaterEqual(len(used), 30)
+
+    def test_longest_message(self):
+        self.a.send_message(self.b.address, bytes(240))
+        self.wait(5)
+        self.assertEqual(len(self.b.inbox), 1)
+        with self.assertRaises(ValueError):
+            self.a.send_message(self.b.address, bytes(241))
+
+    def test_distant_friend_with_a_new_key_is_a_conflict_not_a_silence(self):
+        """b, two hops away, has had its module replaced. Its IDENT at boot
+        does not reach a, whose messages to it nobody can open any more."""
+        right = Medium("right", bitrate_bps=2400, rng=random.Random(2))
+        self.node(3, wifi_medium=right)
+        old = Node(self.sim, _addr(4), plc_medium=right)
+        self.wait(2 * SETTLED)
+        self.a.send_message(old.address, b"one")
+        self.wait(200)
+        self.assertEqual(len(old.inbox), 1)
+        right.detach(old.id)
+        new = Node(self.sim, _addr(4), plc_medium=right, station="new", store=Store(secret=b"\x04" * 32))
+        self.wait(SETTLED)
+        self.a.send_message(new.address, b"two")
+        self.wait(300)
+        self.assertEqual(new.inbox, [])
+        self.assertEqual(self.a.auth.conflicts[new.address], new.auth.public_key)
+        self.a.auth.accept_conflict(new.address)
+        self.wait(200)
+        self.assertEqual([p.payload for p in new.inbox], [b"two"])
+        self.assertEqual(self.a.outbox, [])
 
 
 if __name__ == "__main__":

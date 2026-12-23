@@ -97,14 +97,14 @@ automatically; one of the two has to choose another address.
 
 | Type | Code | Description |
 |---|---|---|
-| MSG | `0x01` | Standard message |
-| ACK | `0x02` | Delivery acknowledgement: the 4-byte `SEQ` received. Signed if what it acknowledges was |
+| MSG | `0x01` | Standard message, encrypted, up to 240 bytes of text |
+| ACK | `0x02` | Delivery acknowledgement: the 4-byte `SEQ` received. Encrypted (20 bytes) and signed if what it acknowledges was |
 | BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 224 bytes of text. Never acknowledged, never retried |
 | ROUTE | `0x04` | Routing table update, always signed |
 | IDENT | `0x05` | A node's 32-byte Ed25519 public key, signed with it |
 | IDENT_REQ | `0x06` | Asks `DST` for its `IDENT`; no payload, unsigned |
 | BEACON | `0x07` | "I am here" from a node with nothing else to say; no payload, always signed |
-| APP_DATA | `0x10` | Forth application data, always signed |
+| APP_DATA | `0x10` | Forth application data, encrypted |
 | GAME_STATE | `0x11` | Game state packet |
 | GAME_ACTION | `0x12` | Game action packet |
 
@@ -213,19 +213,18 @@ can do on the device running it. What protects the network is in
 in the simulator only:
 
 - Each node has an Ed25519 key. An address is pinned to the first key it is seen with, and a different one later is refused and reported.
-- `ROUTE`, `BEACON`, `BROADCAST`, `APP_DATA` and `IDENT` are signed or dropped. `MSG` is signed if the user asks, and shown as unsigned if not.
+- `ROUTE`, `BEACON`, `BROADCAST` and `IDENT` are signed or dropped. `MSG` and `APP_DATA` are encrypted to their recipient, which also proves who sent them. They can be signed as well.
 - A signature covers `LEN`, `SRC`, `DST`, `SEQ`, `TYPE` with bit 6 clear, and the payload. Not `NEXT`.
 - Signed packets are accepted once: within a window of 256 numbers, or for messages, once in seven days.
 
 **What is not protected:**
 
-- **No encryption.** Payloads are plaintext on the wire, and plaintext in the
-  7-day store-and-forward queue.
-- **Unsigned messages prove nothing**, and their acknowledgements neither.
+- **Who writes to whom, when and how much.** Only the contents are encrypted. `BROADCAST` and `GAME_*` are in the clear.
+- **Old messages, if a key leaks.** Whoever recorded them can then read them.
 - **A signed route can still be a lie.** It says who claims to know the way, not that there is one.
 - **First contact.** Whoever is heard first under an address owns it on that device, until people compare fingerprints.
 - **Flooding by the patient.** Strangers share one small allowance of other nodes' airtime, but a key that has been around for a day gets its own.
 
 ---
 
-Last updated: 2026 — REV 0.11
+Last updated: 2026 — REV 0.12

@@ -40,6 +40,11 @@ class ForwardingCase(unittest.TestCase):
         return Node(self.sim, _addr(unit), plc_medium=plc, wifi_medium=mesh)
 
 
+def _introduce(a, b):
+    """As if they had written to each other before."""
+    a.store.pins[b.address], b.store.pins[a.address] = b.auth.public_key, a.auth.public_key
+
+
 class TestRoutedUnicast(ForwardingCase):
     def test_neighbour_is_addressed_directly_and_nobody_repeats_it(self):
         plc, mesh = _plc(), _mesh()
@@ -60,6 +65,7 @@ class TestRoutedUnicast(ForwardingCase):
         d = self.node(6, right)
         self.sim.run(SETTLED)
         self.tap(left, right, mesh)
+        _introduce(a, d)
         a.send_message(d.address, b"hi")
         self.sim.run(self.sim.now + 10)
         hops = self.on_air()
@@ -71,7 +77,8 @@ class TestRoutedUnicast(ForwardingCase):
 
     def test_stations_deaf_to_each_other_talk_through_a_third(self):
         """The relay repeats onto the interface it heard the packet on. The
-        ACK needs a route of its own, which c also has to ask for."""
+        ACK needs a route of its own, which c also has to ask for, and so do
+        the keys the two have to exchange first."""
         plc = _plc()
         a, _, c = (self.node(i, plc) for i in (1, 2, 3))
         plc.block(a.id, c.id)
@@ -116,8 +123,9 @@ class TestFlooding(ForwardingCase):
         self.tap(right)
         a.send_message(_addr(99), b"anyone know this one?")
         self.sim.run(self.sim.now + 10)
-        self.assertGreaterEqual(len(self.on_air()), 1)
-        self.assertLessEqual(len(self.on_air()), 2)  # ten could have
+        asked = self.on_air(MessageType.IDENT_REQ)
+        self.assertGreaterEqual(len(asked), 1)
+        self.assertLessEqual(len(asked), 2)  # ten could have
 
 
 class TestBroadcast(ForwardingCase):

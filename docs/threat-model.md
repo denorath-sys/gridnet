@@ -1,16 +1,17 @@
 # GRIDNET — Threat Model
 
-**REV 0.3**
+**REV 0.4**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
 statement of what that cost.
 
-D1–D4 and D6–D9 are implemented in
+D1–D4 and D6–D10 are implemented in
 [`tools/protocol-sim`](../tools/protocol-sim/), with real Ed25519 and an
 attacker on the wire in `tests/test_auth.py`. D5 is about hardware, and no
 firmware exists. Building it added D6–D8 and changed D2–D4; what changed is
-marked REV 0.2. REV 0.3 adds D9, limits on strangers.
+marked REV 0.2. REV 0.3 adds D9, limits on strangers. REV
+0.4 adds D10, encryption, which also changes D2.
 
 ## Scope
 
@@ -26,7 +27,7 @@ concrete.
 |---|---|
 | Device theft / physical access | The private key sits in flash. Whoever holds the device can impersonate it. There is no PIN, no at-rest encryption, no revocation. |
 | A resourceful targeted adversary | A utility, law enforcement or an organised actor doing traffic analysis, long-term capture or supply-chain work. An open-hardware hobby project cannot honestly claim defence here. |
-| Confidentiality | Messages stay plaintext on the wire and in every relay's 7-day queue. Encryption is separate work, not in this pass. |
+| Who talks to whom | Message contents are encrypted (D10). Sender, recipient, time and length are not. |
 | Traffic analysis | Who talks to whom, when, and how much is visible to anyone on the wire, signed or not. |
 | Jamming | Anyone can inject noise onto the conductor. There is no defence at this layer and no plan for one. |
 
@@ -161,10 +162,10 @@ routing that depends on it.
 | `ROUTE` 0x04 | Always | A2 — highest-value target, and rare since [`routing.md`](routing.md) REV 0.2 |
 | `BEACON` 0x07 | Always | A forged one makes an absent address look present; one per silent node per 300s |
 | `BROADCAST` 0x03 | Always, and carries its key | A3 — highest consequence, and rare. See D4 |
-| `APP_DATA` 0x10 | Always | A5 — executable code |
+| `APP_DATA` 0x10 | Optional, always sealed (REV 0.4) | A5 — executable code. Sealing proves the sender to the only node that will run it |
 | `IDENT` (new) | Always, self-signed | Identity records must carry their own proof |
-| `MSG` 0x01 | Optional, per message | Airtime; user-visible as verified or not |
-| `ACK` 0x02 | If what it acknowledges was (REV 0.2) | A forged one makes "help" look delivered |
+| `MSG` 0x01 | Optional, always sealed (REV 0.4) | Airtime. Sealing proves the sender to the recipient, a signature to everyone |
+| `ACK` 0x02 | Sealed and signed if what it acknowledges was (REV 0.4) | A forged one makes "help" look delivered |
 | `IDENT_REQ` 0x06, `GAME_*` | Unsigned | Low value; and whoever needs a key may be unknown too |
 
 The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
@@ -181,13 +182,14 @@ covers every attack in the list that authentication can address at all.
 
 REV 0.1 left every `ACK` unsigned as "low value". It is worth exactly as much
 as the message it confirms: with a neighbour's radio off and one forged `ACK`,
-a signed call for help was marked delivered. So a sender that signed a message
-accepts nothing but a signed `ACK` for it. A signed 40-byte message with its
-`ACK` costs 740 ms against 313 ms unsigned.
+a signed call for help was marked delivered. So an `ACK` for a sealed message
+counts only if it is sealed too.
 
-A packet of an always-signed type without a signature is dropped. An unsigned
-`MSG` is delivered and shown as what it is: its `SRC` is whatever the sender
-typed.
+A packet of an always-signed type without a signature is dropped, and so is a
+`MSG` or `APP_DATA` its recipient cannot open. **There are no unverified
+messages any more**, which closes A1 for everything except `GAME_*`. What a
+signature still adds is that relays can tell who sent the packet, which matters
+once unsigned traffic has used up its allowance (D9).
 
 ### D3 — The signed flag is free
 
@@ -331,6 +333,47 @@ own. All strangers share one, so a thousand identities are worth one.
 The numbers are judgement, not measurement. They are in
 `gridnet_sim/quota.py`.
 
+### D10 — Messages are sealed to their recipient (REV 0.4)
+
+Once each side has pinned the other's key, two nodes can derive a common secret
+without exchanging anything. Each converts the Ed25519 keys to X25519 and
+combines its own with the other's. `MSG`, `APP_DATA` and their `ACK`s are
+encrypted under it with ChaCha20-Poly1305.
+
+- **Key:** SHA-256 of `"gridnet sealing v1"`, the X25519 result, and both Ed25519 public keys, the smaller first. An all-zero X25519 result is refused.
+- **Nonce:** `SRC ‖ SEQ ‖ 0000`. A node must never use a `SEQ` twice under one key, which is what persisting the counter ahead of itself is for. Restoring an old flash image would break that; a replacement device needs a new key.
+- **Also covered:** `DST` and `TYPE`, with `RELAYED` clear and `SIGNED` as sent, so a packet cannot be redirected, relabelled or stripped of its signature.
+- **On the wire** the payload grows by a 16-byte tag, leaving 240 bytes. There is no flag for it. Those types are always sealed, so nobody can offer the clear version instead.
+
+| 40-byte message and its `ACK` | Airtime | Recipient knows who sent it | Others can read it |
+|---|---|---|---|
+| Before, unsigned | 313 ms | no | yes |
+| Before, signed | 740 ms | yes | yes |
+| **Sealed** | **419 ms** | **yes** | **no** |
+| Sealed and signed | 846 ms | yes, and so do relays | no |
+
+Sealing is the default because the tag does for the recipient what a signature
+did, in a quarter of the bytes.
+
+**A message to somebody whose key is unknown is never sent in the clear.** The
+sender asks for the key first, as persistently as it would send the message. The
+recipient then has to ask for the sender's. Between neighbours that takes a few
+seconds and about one second of airtime, once per pair. Between nodes that need
+a third to reach each other and have no route yet, it took two to three minutes.
+
+**Relays do not judge other people's keys.** A relay that had pinned another key
+for the sender used to drop the packet, which let any relay decide who may be
+heard. It now carries it on the strangers' allowance, and the recipient decides.
+
+**When something does not open,** either it is forged or one side has a new key
+that the other missed, as happens when a distant neighbour's module is
+replaced. The recipient sends its own key and asks for the sender's, at most
+every ten minutes. Whoever is out of date then has a conflict to show its user.
+
+Considered and left out: a fresh key per message, sent along with it, would
+protect past messages if the *sender's* key leaks later. It costs 32 bytes on
+each and does nothing for a leaked recipient key.
+
 ## What this does not fix
 
 Three things stay broken after all of the above, and stating them is the
@@ -381,6 +424,20 @@ nothing here stops an attacker from filling the channel with their own
 transmissions. Nor is the time spent verifying signatures limited; on the mesh
 that could matter on an ESP32-C3.
 
+**A leaked key opens the past.** Both keys of a pair are permanent, so whoever
+recorded the wire and later gets either private key can read everything the two
+ever wrote. They can also write to its owner in anybody's name. Ratcheting
+protocols solve this with a dialogue, which store-and-forward does not have.
+
+**A relay can sit in the middle of a first contact.** Neighbours hear each
+other's keys directly, but distant nodes learn them through relays. One that is
+there from the start can hand each side its own key and read along. Comparing
+fingerprints in person is the only defence.
+
+**Encryption hides the text and nothing else.** Everyone on the segment sees who
+writes to whom, when, and how much, and `BROADCAST`, `GAME_*` and all routing
+are in the clear.
+
 ## A finding that came out of this analysis
 
 `ROUTE` does not scale, independently of anything security-related.
@@ -408,8 +465,8 @@ than full-table advertisements, or a smaller table.
 1. **First-contact hardening.** Is there a practical out-of-band step — a fingerprint shown on screen, compared at the door — that fits the disaster use case rather than assuming calm conditions?
 2. **Blackhole detection.** Is end-to-end ACK evidence worth its complexity at this scale, or is attributability enough?
 3. ~~**`SEQ` width.**~~ Settled: 4 bytes, see [`protocol.md`](protocol.md) "`SEQ` is 4 bytes". Two bytes wrapped in 3.6 hours at the Forth app rate limit against a 7-day store-and-forward window, which broke ordering before it broke anti-replay. The receiving side is D7.
-4. **Encryption.** Once every node has an Ed25519 key, X25519 key agreement is a small addition and would close the confidentiality gap. Deliberately not in this pass, but the key infrastructure here is most of the prerequisite.
+4. ~~**Encryption.**~~ Settled: D10.
 
 ---
 
-Last updated: 2026 — REV 0.2
+Last updated: 2026 — REV 0.4
