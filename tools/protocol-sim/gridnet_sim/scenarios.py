@@ -81,6 +81,24 @@ def scenario_hidden_node():
     return sim, {"a": a, "b": b, "c": c}
 
 
+def scenario_broadcast():
+    """Two halves of a segment that hear each other only through B. An
+    emergency broadcast from A reaches everyone, because B's surroundings
+    differ from A's and B can tell."""
+    sim = Simulator()
+    plc = Medium("plc-segment", bitrate_bps=2400)
+    names = {"a": 11, "a2": 12, "b": 13, "c": 14, "c2": 15}
+    nodes = {n: Node(sim, Address(1, 3, 7, unit), plc_medium=plc) for n, unit in names.items()}
+    for left in ("a", "a2"):
+        for right in ("c", "c2"):
+            plc.block(nodes[left].id, nodes[right].id)
+
+    sim.run(60)
+    nodes["a"].broadcast(b"gas leak, building 7, get out")
+    sim.run(sim.now + 30)
+    return sim, nodes
+
+
 def scenario_store_and_forward():
     """A sends to C while C is offline; C joins the segment later and the
     message is delivered on the next periodic retry — not re-sent from
@@ -125,6 +143,7 @@ SCENARIOS = {
     "multihop-flood": scenario_multihop_flood,
     "routing": scenario_routing,
     "hidden-node": scenario_hidden_node,
+    "broadcast": scenario_broadcast,
     "store-and-forward": scenario_store_and_forward,
     "channel-choice": scenario_channel_choice,
 }

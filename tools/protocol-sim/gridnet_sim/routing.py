@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import random
 import struct
+import zlib
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
@@ -134,6 +135,16 @@ class Router:
 
     def hears(self, addr: Address, medium: Medium) -> bool:
         return self._audible(addr, self._interface(medium))
+
+    def audible_digest(self, medium: Medium) -> Address:
+        """CRC-32 over the sorted addresses of everyone in earshot on
+        `medium`, this node included (R9). Two stations with the same digest
+        reach exactly the same stations. An Address only because it travels in
+        the header's NEXT field."""
+        iface = self._interface(medium)
+        group = {self.address} | {a for a in iface.neighbours if self._audible(a, iface)}
+        crc = zlib.crc32(b"".join(a.to_bytes() for a in sorted(group)))
+        return Address.from_bytes(struct.pack(">I", crc))
 
     def path_to(self, addr: Address) -> Optional[Path]:
         """Cheapest known way to `addr`, directly or through a neighbour."""

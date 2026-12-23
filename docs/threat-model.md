@@ -177,7 +177,9 @@ bit 6 (`RELAYED`) taken as zero**: relays set that bit, and a signature over
 the byte as transmitted would fail at the second hop. The bit itself is
 therefore unauthenticated, and clearing it in a replayed packet makes a
 distant node look adjacent. `NEXT` is left out for the same reason; a relay
-that rewrites it badly achieves no more than one that drops the packet. `LEN` does not count the signature. `CRC16` is
+that rewrites it badly achieves no more than one that drops the packet. On a
+`BROADCAST` it carries a digest that can silence repeaters ([`routing.md`](routing.md)
+R9), so forging three copies near one node can stop that node repeating. `LEN` does not count the signature. `CRC16` is
 computed over everything including the signature — it is there for bit
 errors, not for security, and this ordering keeps it that way.
 

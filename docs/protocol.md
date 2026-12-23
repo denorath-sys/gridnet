@@ -33,6 +33,8 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 transmitted: `DST` itself if it is in earshot, the neighbour that should
 forward it if not, `FF.FF.FF.FF` for a flood. A node ignores a packet whose
 `NEXT` is somebody else, unless it is the `DST`. See [`routing.md`](routing.md) R8.
+On a `BROADCAST` the field carries a digest of whom the transmitter can hear
+instead (R9).
 
 ### `SEQ` is 4 bytes
 
@@ -98,7 +100,7 @@ manner of ARP announcement or DHCP `ARPCHECK`) is unspecified work.
 |---|---|---|
 | MSG | `0x01` | Standard message |
 | ACK | `0x02` | Delivery acknowledgement |
-| BROADCAST | `0x03` | Emergency broadcast, all nodes |
+| BROADCAST | `0x03` | Emergency broadcast, all nodes. Never acknowledged, never retried |
 | ROUTE | `0x04` | Routing table update, always signed |
 | BEACON | `0x07` | "I am here" from a node with nothing else to say; no payload, always signed |
 | APP_DATA | `0x10` | Forth application data |
@@ -111,6 +113,7 @@ manner of ARP announcement or DHCP `ARPCHECK`) is unspecified work.
 - Remote destinations are learned from `ROUTE`, see below
 - Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
 - Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. A node on two interfaces carries a flood across after a random delay of up to 0.5 s, unless it hears another node do it first
+- Broadcast: every node repeats it once on each interface after a random delay of up to 5 s, unless it has by then heard three copies there from nodes that hear exactly whom it hears
 - Store-and-forward: if destination is unreachable, message is stored for up to 7 days
 - Every device forwards for others automatically. A message received twice is acknowledged twice and shown once
 - CSMA/CA collision avoidance: listen before transmit, back off if channel busy
@@ -238,4 +241,4 @@ next step.
 
 ---
 
-Last updated: 2026 — REV 0.8
+Last updated: 2026 — REV 0.9

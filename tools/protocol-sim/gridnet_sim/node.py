@@ -27,7 +27,13 @@ OUTBOX_EXPIRY = 7 * 24 * 3600.0  # 7 days, per docs/protocol.md
 # station on two interfaces is a potential relay; one is enough.
 FLOOD_RELAY_WINDOW = 0.5
 
-# ROUTE and BEACON are always signed (docs/threat-model.md D2). Nothing here
+# Broadcasts (docs/routing.md R9). Everyone repeats one, after a random part of
+# the window, unless this many copies have already come from stations that
+# reach exactly whom we reach. More than one because a copy can be lost.
+BROADCAST_COPIES = 3
+BROADCAST_WINDOW = 5.0  # wide, because carrier sensing cannot separate repeaters deaf to each other
+
+# ROUTE, BEACON and BROADCAST are always signed (docs/threat-model.md D2). Nothing here
 # computes a signature; the bytes are carried so the airtime is honest.
 SIGNATURE_PLACEHOLDER = bytes(SIGNATURE_SIZE)
 
@@ -71,6 +77,8 @@ class Node:
         self.inbox: List[Packet] = []  # application-delivered messages, for tests/inspection
         self.seen: Dict[tuple, float] = {}  # packets already acted on, so each is relayed once
         self._on_air: Dict[tuple, float] = {}  # (packet, medium name) -> last time it was there
+        self._broadcasts: Set[tuple] = set()  # never expires: SEQ does not repeat
+        self._equal_copies: Dict[tuple, int] = {}  # (packet, medium name) -> see BROADCAST_COPIES
         # Messages already shown to the user, and the route their ACK was
         # trusted to. A retry of one means that ACK never arrived.
         self._delivered: Dict[tuple, Optional[Tuple[Path, float]]] = {}
@@ -97,7 +105,22 @@ class Node:
     # Application-level messaging
     # ------------------------------------------------------------------ #
 
+    def broadcast(self, payload: bytes) -> Packet:
+        """Emergency broadcast. Nobody acknowledges one, so it is not kept and
+        not retried: getting it across is up to those who hear it."""
+        pkt = Packet(
+            src=self.address, dst=BROADCAST, seq=next(self._seq), type=MessageType.BROADCAST,
+            payload=payload, signature=SIGNATURE_PLACEHOLDER,
+        )
+        self.sim.log(f"{self.address}: broadcasting {pkt}")
+        self._broadcasts.add(pkt.key())
+        for medium in self._media():
+            self._put_on(medium, replace(pkt, next_hop=self.router.audible_digest(medium)))
+        return pkt
+
     def send_message(self, dst: Address, payload: bytes, msg_type: MessageType = MessageType.MSG) -> Packet:
+        if dst == BROADCAST:
+            raise ValueError("use broadcast(): there is nobody to acknowledge this")
         seq = next(self._seq)
         pkt = Packet(src=self.address, dst=dst, seq=seq, type=msg_type, payload=payload)
         entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY)
@@ -124,7 +147,7 @@ class Node:
             # no ACK. Flood: it does not depend on the table being right.
             entry.last_was_routed = False
             self._flood(entry.packet)
-            if entry.attempts > 1 and dst != BROADCAST and self.router.path_to(dst) is None:
+            if entry.attempts > 1 and self.router.path_to(dst) is None:
                 # Not on the first attempt: a node that has just booted knows
                 # nobody, and asking then would be noise.
                 self.router.query(dst)
@@ -202,6 +225,9 @@ class Node:
         self._handle_packet(pkt, medium)
 
     def _handle_packet(self, pkt: Packet, medium: Medium) -> None:
+        if pkt.type == MessageType.BROADCAST:
+            self._on_broadcast(pkt, medium)
+            return
         key = pkt.key()
         self._on_air[key, medium.name] = self.sim.now
         if pkt.next_hop not in (self.address, BROADCAST) and pkt.dst != self.address:
@@ -221,26 +247,44 @@ class Node:
         if pkt.type == MessageType.BEACON:
             return  # on_receive already took everything a beacon says
 
-        deliver_to_app = pkt.dst == self.address or pkt.dst == BROADCAST
-        if deliver_to_app:
+        if pkt.dst == self.address:
             if pkt.type == MessageType.MSG:
                 if key not in self._delivered:
                     self._delivered[key] = None
                     self.sim.log(f"{self.address}: delivered {pkt}")
                     self.inbox.append(pkt)
-                if pkt.dst != BROADCAST:
-                    self._send_ack(pkt)
+                self._send_ack(pkt)
             elif pkt.type == MessageType.ACK:
                 self._on_ack(pkt)
             else:
                 self.sim.log(f"{self.address}: received {pkt}")
                 self.inbox.append(pkt)
 
-        if pkt.dst != self.address:
-            if pkt.next_hop == self.address:
-                self._forward(pkt, arrived_via=medium)
-            else:
-                self._relay_flood(pkt, arrived_via=medium)
+        elif pkt.next_hop == self.address:
+            self._forward(pkt, arrived_via=medium)
+        else:
+            self._relay_flood(pkt, arrived_via=medium)
+
+    def _on_broadcast(self, pkt: Packet, medium: Medium) -> None:
+        self.router.on_receive(pkt, medium)
+        key = pkt.key()
+        if pkt.next_hop == self.router.audible_digest(medium):
+            self._equal_copies[key, medium.name] = self._equal_copies.get((key, medium.name), 0) + 1
+        if key in self._broadcasts:
+            return
+        self._broadcasts.add(key)
+        self.sim.log(f"{self.address}: received {pkt}")
+        self.inbox.append(pkt)
+        # On every interface, the one it came from included: someone who hears
+        # us may be deaf to whoever we heard.
+        for out in self._media():
+            self.sim.schedule(
+                self.router.random_delay(BROADCAST_WINDOW),
+                lambda out=out: out.transmit(
+                    self.sim, self.id, pkt.as_relayed(self.router.audible_digest(out)).encode(),
+                    still_wanted=lambda: self._equal_copies.get((key, out.name), 0) < BROADCAST_COPIES,
+                ),
+            )
 
     def _forward(self, pkt: Packet, arrived_via: Medium) -> None:
         """We were named as the next hop. The way on may well be the interface

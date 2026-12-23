@@ -3,7 +3,7 @@ import unittest
 
 from gridnet_sim.address import BROADCAST, Address
 from gridnet_sim.medium import MESH_HOP_COST, Medium
-from gridnet_sim.node import OUTBOX_RETRY_INTERVAL, Node
+from gridnet_sim.node import BROADCAST_COPIES, OUTBOX_RETRY_INTERVAL, Node
 from gridnet_sim.packet import MessageType, Packet
 from gridnet_sim.routing import COST_INFINITY, unpack_route_entries
 from gridnet_sim.simulator import Simulator
@@ -112,13 +112,73 @@ class TestFlooding(ForwardingCase):
         a = self.node(1, left)
         for unit in range(2, 12):
             self.node(unit, left, right)
-        listener = self.node(20, right)
         self.sim.run(SETTLED)
         self.tap(right)
-        a.send_message(BROADCAST, b"fire in building 7")
+        a.send_message(_addr(99), b"anyone know this one?")
         self.sim.run(self.sim.now + 10)
-        self.assertEqual(len(listener.inbox), 1)
+        self.assertGreaterEqual(len(self.on_air()), 1)
         self.assertLessEqual(len(self.on_air()), 2)  # ten could have
+
+
+class TestBroadcast(ForwardingCase):
+    """docs/routing.md R9."""
+
+    def _reached(self, nodes, sender):
+        return sum(len(n.inbox) == 1 for n in nodes if n is not sender)
+
+    def test_everyone_audible_needs_only_a_few_copies(self):
+        plc = _plc()
+        nodes = [self.node(i + 1, plc) for i in range(20)]
+        self.sim.run(SETTLED)
+        self.tap(plc)
+        nodes[0].broadcast(b"fire")
+        self.sim.run(self.sim.now + 60)
+        self.assertEqual(self._reached(nodes, nodes[0]), 19)
+        copies = len(self.on_air(MessageType.BROADCAST))
+        self.assertGreaterEqual(copies, BROADCAST_COPIES)
+        self.assertLessEqual(copies, BROADCAST_COPIES + 2)
+
+    def test_reaches_past_the_one_node_joining_two_groups(self):
+        """The case that defeats 'stay quiet if you have heard it a few
+        times': that one node hears it a few times, like everyone else."""
+        for sender in (1, 10, 19):
+            with self.subTest(sender=sender):
+                self.setUp()
+                plc = _plc()
+                nodes = [self.node(i + 1, plc) for i in range(20)]
+                for left in range(1, 10):
+                    for right in range(10, 20):
+                        plc.block(nodes[left].id, nodes[right].id)
+                self.sim.run(SETTLED)
+                nodes[sender].broadcast(b"fire")
+                self.sim.run(self.sim.now + 60)
+                self.assertEqual(self._reached(nodes, nodes[sender]), 19)
+
+    def test_crosses_segments_and_the_mesh(self):
+        left, right, mesh = _plc("left", 1), _plc("right", 2), _mesh()
+        nodes = [self.node(1, left), self.node(2, left, mesh), self.node(3, right, mesh), self.node(4, right)]
+        self.sim.run(SETTLED)
+        nodes[0].broadcast(b"fire")
+        self.sim.run(self.sim.now + 60)
+        self.assertEqual(self._reached(nodes, nodes[0]), 3)
+
+    def test_sent_once_and_never_retried(self):
+        """It used to sit in the outbox waiting for an ACK that no broadcast
+        gets, and flood the network again every 30 seconds for seven days."""
+        plc = _plc()
+        nodes = [self.node(i + 1, plc) for i in range(5)]
+        self.sim.run(SETTLED)
+        nodes[0].broadcast(b"fire")
+        self.sim.run(self.sim.now + 60)
+        self.tap(plc)
+        self.sim.run(self.sim.now + 10 * OUTBOX_RETRY_INTERVAL)
+        self.assertEqual(nodes[0].outbox, [])
+        self.assertEqual(self.on_air(MessageType.BROADCAST), [])
+        self.assertEqual(self._reached(nodes, nodes[0]), 4)
+
+    def test_broadcast_address_is_refused_for_ordinary_messages(self):
+        with self.assertRaises(ValueError):
+            self.node(1, _plc()).send_message(BROADCAST, b"hi all")
 
 
 class TestBrokenLink(ForwardingCase):

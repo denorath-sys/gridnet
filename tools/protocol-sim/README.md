@@ -27,16 +27,13 @@ No dependencies beyond the Python 3 standard library.
   sends by the cheapest known path on either interface, floods when it has none
   or the path failed, and retries undelivered messages until ACKed or expired.
 - **Routing** (`gridnet_sim/routing.py`) — [`docs/routing.md`](../../docs/routing.md)
-  REV 0.3: neighbours learned by listening, beacons only from silent nodes,
+  REV 0.4: neighbours learned by listening, beacons only from silent nodes,
   `ROUTE` only for what cannot be heard, triggered updates, split horizon,
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 What it does **not** do, so its results are not read as more than they are:
 
-- **Repeat a broadcast within a segment.** A relay never repeats a flood onto
-  the interface it came in on, so nodes deaf to the sender of a `BROADCAST`
-  miss it (`docs/routing.md`, open question 4).
-- **Sign or verify anything.** `ROUTE` and `BEACON` carry 64 zero bytes so
+- **Sign or verify anything.** `ROUTE`, `BEACON` and `BROADCAST` carry 64 zero bytes so
   that airtime is right.
 - **Model contention realistically.** Carrier sensing is instantaneous, so
   airtime figures are channel occupancy, not throughput under load.
@@ -50,9 +47,9 @@ python3 run_demo.py routing
 python3 -m unittest discover -s tests -v
 ```
 
-Six scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
-`multihop-flood`, `routing`, `hidden-node`, `store-and-forward`,
-`channel-choice`. 62 unit tests in `tests/` cover packet framing, flooding
+Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
+`multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
+`channel-choice`. 67 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -211,6 +208,17 @@ its first attempt, and an `ACK` sent over the dead link never arrived at all. A
 path is now dropped once flooding has proved the destination is alive.
 `TestBrokenLink`.
 
+### 11. FIXED (design) — a broadcast missed whoever was deaf to its sender
+
+Up to half a segment. The usual cure, staying quiet after a few copies, failed
+almost as badly (57%) where one node joins two groups. Repeaters now compare
+whom they can hear (`docs/routing.md` R9). `TestBroadcast`.
+
+### 12. FIXED (simulator bug) — broadcasts were retried for seven days
+
+A broadcast went into the store-and-forward outbox to wait for an `ACK` that no
+broadcast gets, and was flooded again every 30 seconds until it expired.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **CRC16 variant**: CCITT-FALSE (poly `0x1021`, init `0xFFFF`) —
@@ -241,7 +249,7 @@ tools/protocol-sim/
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
 │   ├── node.py                 forwarding, flooding, store-and-forward
 │   ├── routing.py              neighbours, beacons, ROUTE
-│   ├── scenarios.py             six runnable demonstrations
+│   ├── scenarios.py             seven runnable demonstrations
 │   └── simulator.py              discrete-event core
 └── tests/
     ├── test_packet.py

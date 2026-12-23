@@ -1,6 +1,6 @@
 # GRIDNET — Routing
 
-**REV 0.3**
+**REV 0.4**
 
 `ROUTE` as specified through [`protocol.md`](protocol.md) REV 0.6 did not
 scale. This document works out why, and redesigns it around a property of
@@ -11,7 +11,7 @@ firmware. Building it changed the design in three places, each marked below:
 R3 as first written could not form a route at all, R7 is new, and the timers
 needed jitter. It also corrected the numbers this document opened with.
 REV 0.3 adds R8: until then the tables knew the way and no packet could follow
-it.
+it. REV 0.4 adds R9, for emergency broadcasts.
 
 ## The problem
 
@@ -260,6 +260,7 @@ a 4-byte `NEXT`, rewritten at every hop:
 | = `DST` | The destination is in earshot. Nobody relays. |
 | a neighbour | That node forwards it, by its own table, and nobody else does. |
 | `FF.FF.FF.FF` | Flood. |
+| anything, on a `BROADCAST` | A digest, see R9. |
 
 - **Sending.** By the cheapest known path, on whichever interface that path
   uses ([`channels.md`](channels.md) C3). With no path, flood on every
@@ -288,6 +289,50 @@ already drop a packet; rewriting `NEXT` gives it nothing more.
 are deaf to each other takes one to four minutes to be acknowledged, because
 each end discovers it needs a route by a retry failing, and retries are 30 s
 apart. Later ones take under two seconds.
+
+### R9 — Broadcasts reach everyone (new in REV 0.4)
+
+An emergency broadcast has no destination to look up and nobody to
+acknowledge it. Through REV 0.3 it crossed between interfaces but was never
+repeated on the one it came in on, so whoever could not hear the sender got
+nothing: half the segment, if two groups are joined by a single node.
+
+Having everyone repeat it once is certain, and costs 8.6 s of channel for
+twenty nodes. The usual economy is to stay quiet after hearing a few copies.
+**That silences the wrong node.** The one joining two groups hears copies like
+everybody else, goes quiet like everybody else, and the far group never hears
+of the fire.
+
+What a node needs to know is not how many copies there were, but whether they
+reached its own neighbours. `NEXT` is unused on a broadcast, so the
+transmitter puts there a **digest of who it can hear on that interface**: the
+CRC-32 of the sorted addresses, its own included. If the digest equals the
+receiver's own, that copy went exactly where the receiver's would have.
+
+- On receiving a broadcast for the first time, schedule a repeat on *every*
+  interface, the arrival one included, after a random 0–5 s.
+- Drop it if three copies with one's own digest have been heard on that
+  interface by then. Three and not one, because a copy can be lost.
+- Never repeat the same `(SRC, SEQ)` again, and never retry: nothing will
+  acknowledge it.
+
+Every error is on the safe side. A neighbour one node has not noticed yet makes
+the digests differ, and then both repeat.
+
+| 20 nodes, 40-byte message, signed | Reached, REV 0.3 | Everyone repeats | "Heard three copies" | R9 |
+|---|---|---|---|---|
+| All audible to each other | 100% | 100%, 8.6 s | 100%, 1.5 s | 100%, **1.4 s** |
+| Two groups joined by one node | **49%** | 100%, 8.6 s | **57%**, 1.5 s | **100%**, 3.0 s |
+| Four groups of five in a chain | 58% | 100%, 8.6 s | 100%, 2.9 s | 100%, 5.3 s |
+| Each node deaf to five others | 74% | 100%, 8.6 s | 100%, 4.8 s | 100%, 8.6 s |
+
+Seconds are total channel time on the powerline. The last row is the limit:
+when no two nodes hear the same set, everyone repeats. With 10% of receptions
+lost, R9 still reached 99.6–100% in every shape tried.
+
+**What it does not do.** A node that is switched off misses the broadcast and
+nobody tells it later. And until broadcasts are authenticated, one forged
+packet makes up to a whole segment transmit.
 
 ## What it costs
 
@@ -385,9 +430,9 @@ smaller than before.
 1. **Does a segment really behave as one broadcast domain?** The whole design rests on it. Needs a link-budget survey on real hardware.
 2. **Is 300 s the right beacon interval?** It sets worst-case liveness detection at about 1000 s (three missed beacons). Shorter costs airtime linearly; longer delays noticing a node that has gone away silently.
 3. ~~**How do segments actually join?**~~ Settled in [`channels.md`](channels.md): two interfaces on one router, chosen per destination by cost, with no ranking and no "line damaged" state to detect. What remains open there is the measurement — cross-phase attenuation and real mesh reach.
-4. ~~**Does relay election need to exist?**~~ Settled in R8 for floods crossing between interfaces: whoever repeats first silences the rest. What is left is a flood *within* a segment where some nodes cannot hear each other. Nobody repeats onto the interface a flood came in on, so an emergency `BROADCAST` misses whoever is deaf to its sender. Unicast does not have this problem, because R7 finds the relay; a broadcast has no destination to ask about.
+4. ~~**Does relay election need to exist?**~~ Settled: R8 for floods crossing between interfaces, R9 for broadcasts. Neither elects anyone; each node decides from what it hears.
 5. ~~**Nothing on the wire says who should forward a packet.**~~ Settled in R8.
 
 ---
 
-Last updated: 2026 — REV 0.3
+Last updated: 2026 — REV 0.4
