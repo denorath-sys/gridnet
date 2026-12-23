@@ -1,15 +1,16 @@
 # GRIDNET — Threat Model
 
-**REV 0.1**
+**REV 0.2**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
-statement of what that cost — see the top-level README's "Known Gaps" and
-[`protocol.md`](protocol.md)'s "Security — What Is Not Protected".
+statement of what that cost.
 
-Nothing here is implemented yet. This is the analysis the implementation
-should follow, and the decisions are recorded so they don't have to be
-re-derived.
+D1–D4 and D6–D8 are implemented in
+[`tools/protocol-sim`](../tools/protocol-sim/), with real Ed25519 and an
+attacker on the wire in `tests/test_auth.py`. D5 is about hardware, and no
+firmware exists. Building it added D6–D8 and changed D2–D4; what changed is
+marked REV 0.2.
 
 ## Scope
 
@@ -61,8 +62,10 @@ fallback path should be treated as the more exposed one.
 
 ## Attacks
 
-Each of these is reachable today with a modified node and no special
-equipment.
+Each of these was reachable with a modified node and no special equipment
+when this was written. A1 for signed packets, A3, A5 and A6 are now closed in
+the simulator, within the limits below; A2 is attributable; A7 is detected; A4
+is open.
 
 ### A1 — Source spoofing
 
@@ -71,10 +74,9 @@ address. Everything below builds on this.
 
 ### A2 — ROUTE poisoning
 
-The routing layer is distance-vector with no authentication. A node
-advertises `hop_count 0` for an address it does not own and pulls that
-traffic to itself. There is no split-horizon or poison-reverse either, so
-the false entry propagates outward one hop per 60s cycle.
+The routing layer is distance-vector and believed anyone. A node
+advertises cost 0 for an address it does not own and pulls that traffic to
+itself, or advertises 64 and makes its neighbours drop a good route.
 
 ### A3 — Forged emergency broadcast
 
@@ -98,8 +100,8 @@ says nothing about where the code came from.
 `SEQ` is a sequence number for ordering and duplicate suppression, not a
 nonce. A captured packet can be retransmitted. Widening it to 4 bytes
 removes the obstacle — at 2 bytes it wrapped in 3.6 hours at the Forth app
-rate limit, faster than the 7-day store-and-forward window — but nothing
-yet checks it on receipt.
+rate limit, faster than the 7-day store-and-forward window — and D7 checks it
+on receipt.
 
 ### A7 — Duplicate address
 
@@ -137,6 +139,11 @@ TOFU. What mitigates it in practice is that neighbours can compare
 fingerprints face to face, and that A7 above means duplicate-address
 conflicts must surface to the user anyway.
 
+Both ends notice a duplicate address. The newcomer's `IDENT` reaches the node
+that already has it, which answers with its own, and each finds its address
+signed for by somebody else. Accepting a new key starts that address's replay
+counter over.
+
 Cryptographic addresses (address derived from the key) would close first
 contact completely and were rejected: they would delete the readable
 hierarchy, the CITY/DISTRICT/BUILDING/UNIT structure and the geographic
@@ -148,11 +155,12 @@ routing that depends on it.
 |---|---|---|
 | `ROUTE` 0x04 | Always | A2 — highest-value target, and rare since [`routing.md`](routing.md) REV 0.2 |
 | `BEACON` 0x07 | Always | A forged one makes an absent address look present; one per silent node per 300s |
-| `BROADCAST` 0x03 | Always | A3 — highest consequence, and rare |
+| `BROADCAST` 0x03 | Always, and carries its key | A3 — highest consequence, and rare. See D4 |
 | `APP_DATA` 0x10 | Always | A5 — executable code |
 | `IDENT` (new) | Always, self-signed | Identity records must carry their own proof |
 | `MSG` 0x01 | Optional, per message | Airtime; user-visible as verified or not |
-| `ACK` 0x02, `GAME_*` | Unsigned | Low value, high frequency |
+| `ACK` 0x02 | If what it acknowledges was (REV 0.2) | A forged one makes "help" look delivered |
+| `IDENT_REQ` 0x06, `GAME_*` | Unsigned | Low value; and whoever needs a key may be unknown too |
 
 The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
 
@@ -163,8 +171,18 @@ The airtime argument, at 2.4 kbps (3.33 ms/byte, worst case):
 
 Signing every packet costs a short message about double its airtime, in
 a band where airtime is the scarcest resource and is scarcest exactly when
-everyone needs it at once. Signing the four types above costs far less and
+everyone needs it at once. Signing the types above costs far less and
 covers every attack in the list that authentication can address at all.
+
+REV 0.1 left every `ACK` unsigned as "low value". It is worth exactly as much
+as the message it confirms: with a neighbour's radio off and one forged `ACK`,
+a signed call for help was marked delivered. So a sender that signed a message
+accepts nothing but a signed `ACK` for it. A signed 40-byte message with its
+`ACK` costs 740 ms against 313 ms unsigned.
+
+A packet of an always-signed type without a signature is dropped. An unsigned
+`MSG` is delivered and shown as what it is: its `SRC` is whatever the sender
+typed.
 
 ### D3 — The signed flag is free
 
@@ -185,11 +203,31 @@ errors, not for security, and this ordering keeps it that way.
 
 ### D4 — Two new packet types for key distribution
 
-- **`IDENT` 0x05** — a self-signed record binding an address to a public key. 4B address + 32B key + 64B signature = 100B payload, ~417ms on air. Broadcast on join and in response to a request.
-- **`IDENT_REQ` 0x06** — asks for the key belonging to an address. 4B payload.
+- **`IDENT` 0x05** — a node's public key, signed by that key. The payload is the 32-byte key and nothing else: the address is already in the header, and the header is signed. 121 bytes, 403 ms on air.
+- **`IDENT_REQ` 0x06** — asks the node in `DST` for its key. No payload, unsigned, 25 bytes.
 
-Keys are not carried in ordinary packets. A node that receives a signed
-packet from an unpinned address requests the identity once and caches it.
+A node that nobody has met broadcasts `IDENT` instead of its first beacon, so
+twenty nodes switched on together learn each other's keys in 8.1 s of channel
+time without a single request. After a reboot the pins are still in flash, and
+it sends an ordinary beacon.
+
+Keys are not carried in ordinary packets. Whoever receives a signed packet
+from an unpinned address holds on to it, asks for the key once and processes
+it when the key arrives. The bounds matter, because strangers decide how often
+this happens:
+
+- Up to four packets from each of 32 unknown sources are held for 60 s.
+- Requests wait a random 0–2 s and are dropped if somebody else has asked, since the answer is broadcast. Three attempts.
+- A node answers at most every 5 s. The answer is five times the size of the question.
+
+A newcomer joining twenty nodes costs 10 s of channel time, spread over the
+five minutes in which it hears their beacons.
+
+**`BROADCAST` is the exception and carries its sender's key** (REV 0.2), 32
+bytes in front of the text, leaving 224. An emergency reaches many nodes that
+have never heard of its sender. If each had to ask first, the busiest moment
+on the channel would start with a storm of requests, and nobody could check
+the packet before repeating it.
 
 ### D5 — Crypto runs on the ESP32-C3, and that moves the private key
 
@@ -212,6 +250,42 @@ This means the identity belongs to the ESP32-C3 module, so replacing that
 module changes the node's identity. That is a real consequence and should
 be documented for users, not discovered by one.
 
+### D6 — An unsigned packet is not evidence of a neighbour (REV 0.2)
+
+[`routing.md`](routing.md) learned neighbours from *any* packet heard
+directly, and signed beacons so that nobody could forge one. Together those
+make no sense: an unsigned `MSG` with a made-up `SRC` conjures the same
+phantom neighbour a forged beacon would. Only a packet with a verified
+signature that is not a replay counts now.
+
+Consequently only a node's *signed* transmissions excuse it from beaconing. One
+that sends nothing but unsigned messages still beacons, which costs no more
+than the silent case the airtime figures already assume.
+
+### D7 — Replay: two rules, because there are two kinds of late (REV 0.2)
+
+One sliding window for everything is what REV 0.1 proposed, and it contradicts
+store-and-forward. A message kept for six days arrives with a number thousands
+behind its sender's latest, and any window small enough to keep in RAM calls
+that a replay.
+
+- **What is about the present** — `ROUTE`, `BEACON`, `BROADCAST`, and whether anyone is in earshot — must be new within a window of 256 numbers, a 32-byte bitmap per known node.
+- **Messages** (`MSG`, `APP_DATA`) may be any age up to seven days, but are delivered once. The receiver remembers the numbers it has delivered. What keeps that finite is the sender: it gives up after seven days, so anything numbered at or below what had already been seen a week ago is refused, and those memories are dropped.
+
+Numbers are only recorded once the signature has been checked. Otherwise one
+forged packet with `SEQ` 2³²−1 would silence a node for good.
+
+**Across a reboot,** pins survive in flash. Highest-seen numbers are saved every
+six hours rather than on every packet, for the sake of the flash. A packet
+captured since the last save can therefore be replayed once to a node that has
+just restarted, until the real sender is heard again.
+
+### D8 — Duplicates are recognised by content, not by number (REV 0.2)
+
+Duplicate suppression used `(SRC, SEQ)`. Sequence numbers are predictable, so
+anyone could send junk under a neighbour's next number and have the real packet
+discarded as a copy. The contents are now part of the comparison.
+
 ## What this does not fix
 
 Three things stay broken after all of the above, and stating them is the
@@ -227,16 +301,25 @@ Actually detecting the blackhole needs end-to-end evidence, such as whether
 traffic routed via a neighbour ever produces an ACK. That is unspecified
 work.
 
-**Replay is bounded, not solved.** `SEQ` is now 4 bytes and no longer wraps
-in the life of the hardware, which removes the objection that made this
-unfixable. What remains is that the mechanism is unspecified: a per-source
-highest-seen value with a sliding bitmap, persisted alongside the pin store,
-and a decision about what happens across a receiver reboot. If that state is
-lost on reboot, the receiver re-learns the sender's counter from the next
-legitimate packet and rejects anything below it — so the exposure is limited
-to whatever the attacker can inject between reboot and that packet, which is
-small but not zero. Clocks cannot help here: the Terminal has a DS3231, the
-Adapter has no RTC at all, and a disaster network cannot assume time sync.
+**A replay can still be news to someone.** The window only protects a node
+that has heard something newer. A `BROADCAST` captured yesterday is accepted as
+fresh by a node that was off, or that has heard nothing from its sender since.
+Clocks cannot help: the Terminal has a DS3231, the Adapter has no RTC at all,
+and a disaster network cannot assume time sync.
+
+**Someone on two segments can make them look like one.** A beacon captured on
+one and retransmitted on the other at once, with `RELAYED` clear, is new,
+validly signed, and a lie about who is in earshot. The cost to the victim is a
+wasted first attempt per message, after which it floods.
+
+**A genuine node with a new key goes unheard until a person decides.** If a
+neighbour's ESP32-C3 has been replaced, even its emergency broadcasts are
+refused by everyone who pinned the old key, and the conflict is shown instead.
+The alternative is that anyone can raise a false alarm in a trusted name.
+
+**Sybil identities are free.** Every one of them passes every check here, and
+the per-neighbour quotas that should bound them are not specified. They also
+cannot be, yet: a relayed packet does not say who relayed it.
 
 **Availability is not addressed.** Signing does nothing about jamming, and
 per-neighbour quotas limit queue exhaustion without preventing an attacker
@@ -268,9 +351,9 @@ than full-table advertisements, or a smaller table.
 
 1. **First-contact hardening.** Is there a practical out-of-band step — a fingerprint shown on screen, compared at the door — that fits the disaster use case rather than assuming calm conditions?
 2. **Blackhole detection.** Is end-to-end ACK evidence worth its complexity at this scale, or is attributability enough?
-3. ~~**`SEQ` width.**~~ Settled: 4 bytes, see [`protocol.md`](protocol.md) "`SEQ` is 4 bytes". Two bytes wrapped in 3.6 hours at the Forth app rate limit against a 7-day store-and-forward window, which broke ordering before it broke anti-replay. What is still unspecified is the *receiving* side — a highest-seen value and a sliding bitmap per source, and how much of it survives a reboot.
+3. ~~**`SEQ` width.**~~ Settled: 4 bytes, see [`protocol.md`](protocol.md) "`SEQ` is 4 bytes". Two bytes wrapped in 3.6 hours at the Forth app rate limit against a 7-day store-and-forward window, which broke ordering before it broke anti-replay. The receiving side is D7.
 4. **Encryption.** Once every node has an Ed25519 key, X25519 key agreement is a small addition and would close the confidentiality gap. Deliberately not in this pass, but the key infrastructure here is most of the prerequisite.
 
 ---
 
-Last updated: 2026 — REV 0.1
+Last updated: 2026 — REV 0.2

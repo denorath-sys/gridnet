@@ -6,7 +6,9 @@ routing and store-and-forward logic *before* the hardware prototype exists — t
 stack as "✅ Complete," but until now that meant "specified in prose,"
 not "specified and exercised by running code."
 
-No dependencies beyond the Python 3 standard library.
+No dependencies beyond the Python 3 standard library. If the `cryptography`
+package is installed, Ed25519 uses it for speed; otherwise a built-in
+implementation takes over, checked against the same RFC 8032 vectors.
 
 ## What it implements
 
@@ -27,14 +29,18 @@ No dependencies beyond the Python 3 standard library.
   sends by the cheapest known path on either interface, floods when it has none
   or the path failed, and retries undelivered messages until ACKed or expired.
 - **Routing** (`gridnet_sim/routing.py`) — [`docs/routing.md`](../../docs/routing.md)
-  REV 0.4: neighbours learned by listening, beacons only from silent nodes,
+  REV 0.5: neighbours learned by listening, beacons only from silent nodes,
   `ROUTE` only for what cannot be heard, triggered updates, split horizon,
   poisoning, per-interface costs, and asking for a route nobody offered.
 
+- **Authentication** (`gridnet_sim/auth.py`, `gridnet_sim/ed25519.py`) —
+  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.2: keys pinned on
+  first use, conflicts, tiered signing, replay protection across reboots.
+
 What it does **not** do, so its results are not read as more than they are:
 
-- **Sign or verify anything.** `ROUTE`, `BEACON` and `BROADCAST` carry 64 zero bytes so
-  that airtime is right.
+- **Limit strangers.** `docs/threat-model.md` wants per-neighbour quotas;
+  nothing here counts what a node with a hundred keys asks others to repeat.
 - **Model contention realistically.** Carrier sensing is instantaneous, so
   airtime figures are channel occupancy, not throughput under load.
 
@@ -49,8 +55,8 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 67 unit tests in `tests/` cover packet framing, flooding
-loop-prevention, store-and-forward, forwarding and routing, including random topologies
+`channel-choice`. 95 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding, attacks and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
 
@@ -211,13 +217,23 @@ path is now dropped once flooding has proved the destination is alive.
 ### 11. FIXED (design) — a broadcast missed whoever was deaf to its sender
 
 Up to half a segment. The usual cure, staying quiet after a few copies, failed
-almost as badly (57%) where one node joins two groups. Repeaters now compare
+almost as badly (54%) where one node joins two groups. Repeaters now compare
 whom they can hear (`docs/routing.md` R9). `TestBroadcast`.
 
 ### 12. FIXED (simulator bug) — broadcasts were retried for seven days
 
 A broadcast went into the store-and-forward outbox to wait for an `ACK` that no
 broadcast gets, and was flooded again every 30 seconds until it expired.
+
+### 13. FIXED (design) — authentication contradicted itself in four places
+
+Found by reading the design as an attacker and then running one
+(`tests/test_auth.py`). Details are in `docs/threat-model.md`:
+
+- Beacons were signed, but any unsigned packet also created a neighbour (D6).
+- `ACK`s were never signed, so one forged packet marked a signed call for help as delivered (D2).
+- One replay window for everything refused messages that store-and-forward had held for days (D7).
+- Duplicates were recognised by number alone, so junk sent under a node's next number got the real packet dropped (D8).
 
 ## Assumptions made where the docs didn't specify a value
 
@@ -232,8 +248,7 @@ broadcast gets, and was flooded again every 30 seconds until it expired.
   intermediate relays.
 - **Store-and-forward retry interval**: 30 seconds — not specified; the doc
   only gives the 7-day total retention.
-- **First beacon**: within 30 seconds of boot, standing in for the `IDENT` a
-  joining node will broadcast once `docs/threat-model.md` is implemented.
+- **First announcement**: within 30 seconds of boot.
 - **ACK payload**: the 4-byte `SEQ` being acknowledged.
 
 ## Repository layout
@@ -244,6 +259,8 @@ tools/protocol-sim/
 ├── run_demo.py             CLI entry point
 ├── gridnet_sim/
 │   ├── address.py          4-byte hierarchical addressing
+│   ├── auth.py             key pinning, verdicts, replay protection
+│   ├── ed25519.py          RFC 8032 signatures
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
@@ -252,6 +269,8 @@ tools/protocol-sim/
 │   ├── scenarios.py             seven runnable demonstrations
 │   └── simulator.py              discrete-event core
 └── tests/
+    ├── test_auth.py
+    ├── test_ed25519.py
     ├── test_packet.py
     ├── test_flooding.py
     ├── test_forwarding.py

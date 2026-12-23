@@ -2,9 +2,10 @@ import itertools
 import random
 import unittest
 
+from gridnet_sim import ed25519
 from gridnet_sim.address import BROADCAST, Address
 from gridnet_sim.medium import MESH_HOP_COST, PLC_HOP_COST, Medium
-from gridnet_sim.node import SIGNATURE_PLACEHOLDER, Node
+from gridnet_sim.node import Node
 from gridnet_sim.packet import MAX_PAYLOAD, MessageType, Packet
 from gridnet_sim.routing import (
     BEACON_INTERVAL,
@@ -63,10 +64,17 @@ def _record(medium):
     return sent
 
 
+def _hear(node, medium, src, msg_type, payload=b"", seq=1, dst=BROADCAST, relayed=False):
+    """Hand `node` a signed packet from a station that exists only here, whose
+    key it already knows."""
+    secret = bytes(28) + src.to_bytes()
+    node.store.pins[src] = ed25519.public_key(secret)
+    pkt = Packet(src=src, dst=dst, seq=seq, type=msg_type, payload=payload, relayed=relayed)
+    node._on_receive_raw(pkt.with_signature(ed25519.sign(secret, pkt.signed_content())).encode(), medium)
+
+
 def _hear_route(node, medium, src, entries, seq=1):
-    pkt = Packet(src=src, dst=BROADCAST, seq=seq, type=MessageType.ROUTE,
-                 payload=pack_route_entries(entries), signature=SIGNATURE_PLACEHOLDER)
-    node._on_receive_raw(pkt.encode(), medium)
+    _hear(node, medium, src, MessageType.ROUTE, pack_route_entries(entries), seq=seq)
 
 
 class TestRouteEntryCodec(unittest.TestCase):
@@ -82,18 +90,25 @@ class TestRouteEntryCodec(unittest.TestCase):
 class TestPassiveDiscovery(unittest.TestCase):
     """R1 and R2."""
 
-    def test_any_packet_makes_its_transmitter_a_neighbour(self):
+    def test_any_signed_packet_makes_its_transmitter_a_neighbour(self):
+        sim, plc = _sim(), _plc()
+        a = Node(sim, _addr(1), plc_medium=plc)
+        _hear(a, plc, _addr(2), MessageType.MSG, b"not for a", dst=_addr(3))
+        self.assertTrue(a.router.hears(_addr(2), plc))
+
+    def test_unsigned_packet_does_not(self):
+        """Its SRC is whatever the sender typed. Believing it would make
+        signing beacons pointless."""
         sim, plc = _sim(), _plc()
         a = Node(sim, _addr(1), plc_medium=plc)
         pkt = Packet(src=_addr(2), dst=_addr(3), seq=1, type=MessageType.MSG, payload=b"not for a")
         a._on_receive_raw(pkt.encode(), plc)
-        self.assertTrue(a.router.hears(_addr(2), plc))
+        self.assertFalse(a.router.hears(_addr(2), plc))
 
     def test_relayed_packet_does_not(self):
         sim, plc = _sim(), _plc()
         a = Node(sim, _addr(1), plc_medium=plc)
-        pkt = Packet(src=_addr(2), dst=_addr(3), seq=1, type=MessageType.MSG).as_relayed()
-        a._on_receive_raw(pkt.encode(), plc)
+        _hear(a, plc, _addr(2), MessageType.MSG, dst=_addr(3), relayed=True)
         self.assertFalse(a.router.hears(_addr(2), plc))
 
     def test_silent_segment_discovers_itself_from_beacons(self):
@@ -103,13 +118,13 @@ class TestPassiveDiscovery(unittest.TestCase):
         for x, y in itertools.permutations(nodes, 2):
             self.assertEqual(x.router.path_to(y.address).cost, PLC_HOP_COST)
 
-    def test_own_traffic_suppresses_beacons(self):
+    def test_own_signed_traffic_suppresses_beacons(self):
         sim, plc = _sim(), _plc()
         a, b = _segment(sim, plc, 2)
         sim.run(SETTLED)
         sent = _record(plc)
         for t in range(0, 3000, 200):
-            sim.schedule(t, lambda: a.send_message(b.address, b"hi"))
+            sim.schedule(t, lambda: a.send_message(b.address, b"hi", signed=True))
         sim.run(sim.now + 3000)
         self.assertFalse([p for _, _, p in sent if p.type == MessageType.BEACON])
 

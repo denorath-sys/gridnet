@@ -1,17 +1,19 @@
 """A single GRIDNET device: forwarding and store-and-forward
-(docs/protocol.md). What the forwarding decisions are based on is in routing.py.
+(docs/protocol.md). What the forwarding decisions are based on is in routing.py;
+whom to believe is in auth.py.
 """
 from __future__ import annotations
 
-import itertools
+import hashlib
 import random
 import struct
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Set, Tuple
 
 from .address import BROADCAST, Address
+from .auth import SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
 from .medium import Medium
-from .packet import SIGNATURE_SIZE, MessageType, Packet, PacketError
+from .packet import KEY_SIZE, MessageType, Packet, PacketError
 from .routing import Path, Router
 
 # --- Mesh routing timing — not specified in docs/protocol.md, chosen to be
@@ -33,9 +35,14 @@ FLOOD_RELAY_WINDOW = 0.5
 BROADCAST_COPIES = 3
 BROADCAST_WINDOW = 5.0  # wide, because carrier sensing cannot separate repeaters deaf to each other
 
-# ROUTE, BEACON and BROADCAST are always signed (docs/threat-model.md D2). Nothing here
-# computes a signature; the bytes are carried so the airtime is honest.
-SIGNATURE_PLACEHOLDER = bytes(SIGNATURE_SIZE)
+# Learning keys (docs/threat-model.md D4).
+IDENT_REQ_DELAY = 2.0  # random, so that one of many who need the same key asks
+IDENT_REQ_RETRY = 15.0
+IDENT_REQ_ATTEMPTS = 3
+IDENT_MIN_INTERVAL = 5.0  # an IDENT_REQ is 25 bytes and its answer 121: do not be an amplifier
+HOLD_TIME = 60.0  # packets waiting for their sender's key
+HOLD_PER_SOURCE = 4
+HOLD_SOURCES = 32
 
 
 @dataclass(eq=False)
@@ -57,10 +64,17 @@ class Node:
         wifi_medium: Optional[Medium] = None,
         battery_pct: int = 100,
         rng: Optional[random.Random] = None,
+        store: Optional[Store] = None,
+        station: Optional[str] = None,
     ) -> None:
+        """`store` carries a node's flash across a reboot; without one the node
+        is factory-new, with a key derived from its address so that runs are
+        reproducible. `station` tells apart two nodes claiming one address."""
         self.sim = sim
         self.address = address
-        self.id = str(address)
+        self.id = station or str(address)
+        self.store = store or Store(secret=hashlib.sha256(f"gridnet-sim {self.id}".encode()).digest())
+        self.auth = Authenticator(address, self.store)
         self.plc_medium = plc_medium
         self.wifi_medium = wifi_medium
         self.grid_on = True
@@ -75,14 +89,20 @@ class Node:
 
         self.outbox: List[OutboxEntry] = []
         self.inbox: List[Packet] = []  # application-delivered messages, for tests/inspection
+        self.trust: Dict[tuple, Trust] = {}  # Packet.key() of each of those -> what to tell the user
         self.seen: Dict[tuple, float] = {}  # packets already acted on, so each is relayed once
         self._on_air: Dict[tuple, float] = {}  # (packet, medium name) -> last time it was there
-        self._broadcasts: Set[tuple] = set()  # never expires: SEQ does not repeat
+        self._broadcasts: Set[tuple] = set()  # accepted, so later copies can be counted
         self._equal_copies: Dict[tuple, int] = {}  # (packet, medium name) -> see BROADCAST_COPIES
         # Messages already shown to the user, and the route their ACK was
         # trusted to. A retry of one means that ACK never arrived.
         self._delivered: Dict[tuple, Optional[Tuple[Path, float]]] = {}
-        self._seq = itertools.count(1)
+        self._seq = self.store.seq_reserved
+        self._announced: Set[str] = set()  # interfaces our key has gone out on
+        self._held: Dict[Address, List[Tuple[float, Packet, Medium]]] = {}
+        self._asked: Dict[Address, float] = {}  # last IDENT_REQ for this address, ours or not
+        self._last_ident: Dict[tuple, float] = {}
+        self.sim.schedule(SAVE_INTERVAL, self._save)
 
         for medium in (self.plc_medium, self.wifi_medium):
             if medium is not None:
@@ -90,6 +110,17 @@ class Node:
 
     def __repr__(self) -> str:
         return f"Node({self.address})"
+
+    def _next_seq(self) -> int:
+        seq = self._seq
+        self._seq += 1
+        if self._seq > self.store.seq_reserved:
+            self.store.seq_reserved = self._seq + SEQ_RESERVE
+        return seq
+
+    def _save(self) -> None:
+        self.auth.save_counters()
+        self.sim.schedule(SAVE_INTERVAL, self._save)
 
     def attach_wifi(self, medium: Medium) -> None:
         """Attach a WiFi mesh medium after construction — used by scenarios
@@ -108,21 +139,25 @@ class Node:
     def broadcast(self, payload: bytes) -> Packet:
         """Emergency broadcast. Nobody acknowledges one, so it is not kept and
         not retried: getting it across is up to those who hear it."""
-        pkt = Packet(
-            src=self.address, dst=BROADCAST, seq=next(self._seq), type=MessageType.BROADCAST,
-            payload=payload, signature=SIGNATURE_PLACEHOLDER,
-        )
+        pkt = self.auth.sign(Packet(
+            src=self.address, dst=BROADCAST, seq=self._next_seq(), type=MessageType.BROADCAST,
+            payload=self.auth.public_key + payload,
+        ))
         self.sim.log(f"{self.address}: broadcasting {pkt}")
-        self._broadcasts.add(pkt.key())
         for medium in self._media():
             self._put_on(medium, replace(pkt, next_hop=self.router.audible_digest(medium)))
         return pkt
 
-    def send_message(self, dst: Address, payload: bytes, msg_type: MessageType = MessageType.MSG) -> Packet:
+    def send_message(
+        self, dst: Address, payload: bytes, msg_type: MessageType = MessageType.MSG, signed: bool = False
+    ) -> Packet:
+        """A signed message costs 213 ms more, twice: its ACK is signed too,
+        and nothing less will convince this node that it arrived."""
         if dst == BROADCAST:
             raise ValueError("use broadcast(): there is nobody to acknowledge this")
-        seq = next(self._seq)
-        pkt = Packet(src=self.address, dst=dst, seq=seq, type=msg_type, payload=payload)
+        pkt = Packet(src=self.address, dst=dst, seq=self._next_seq(), type=msg_type, payload=payload)
+        if signed or msg_type == MessageType.APP_DATA:
+            pkt = self.auth.sign(pkt)
         entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY)
         self.outbox.append(entry)
         self._attempt_delivery(entry)
@@ -153,24 +188,33 @@ class Node:
                 self.router.query(dst)
         self.sim.schedule(OUTBOX_RETRY_INTERVAL, lambda: self._attempt_delivery(entry))
 
-    def _send_ack(self, original: Packet) -> None:
+    def _send_ack(self, original: Packet, medium: Medium) -> None:
         ack = Packet(
-            src=self.address, dst=original.src, seq=next(self._seq),
+            src=self.address, dst=original.src, seq=self._next_seq(),
             type=MessageType.ACK, payload=struct.pack(">I", original.seq),
         )
-        failed = self._delivered.get(original.key())
+        if original.signature:
+            ack = self.auth.sign(ack)
+        name = original.fingerprint()
+        failed = self._delivered.get(name)
         if failed is not None:
             self.router.distrust(original.src, *failed)
-            self._delivered[original.key()] = None
+            self._delivered[name] = None
             self._flood(ack)
             return
         path = self._send_routed(ack)
         if path is not None:
-            self._delivered[original.key()] = (path, self.sim.now)
-            return
-        self._flood(ack)
-        # The sender will retry, and by then we may know the way back.
-        self.router.query(original.src)
+            self._delivered[name] = (path, self.sim.now)
+        elif not original.relayed:
+            # It came straight from its sender, so an answer goes straight
+            # back. If that fails there will be a retry, and we flood.
+            path = Path(medium.hop_cost, original.src, medium)
+            self._put_on(medium, replace(ack, next_hop=original.src))
+            self._delivered[name] = (path, self.sim.now)
+        else:
+            self._flood(ack)
+            # The sender will retry, and by then we may know the way back.
+            self.router.query(original.src)
 
     def _on_ack(self, pkt: Packet) -> None:
         if len(pkt.payload) < 4:
@@ -178,6 +222,9 @@ class Node:
         (acked_seq,) = struct.unpack_from(">I", pkt.payload, 0)
         for entry in self.outbox:
             if entry.packet.dst == pkt.src and entry.packet.seq == acked_seq:
+                if entry.packet.signature and not pkt.signature:
+                    self.sim.log(f"{self.address}: ignoring an unsigned ACK for signed {entry.packet}")
+                    return
                 self.outbox.remove(entry)
                 self.sim.log(f"{self.address}: {entry.packet} acknowledged by {pkt.src}")
                 if entry.tried is not None and not entry.last_was_routed:
@@ -205,16 +252,23 @@ class Node:
 
     def _put_on(self, medium: Medium, pkt: Packet) -> None:
         """Transmit a packet this node originated."""
-        self.seen[pkt.key()] = self.sim.now
-        self._on_air[pkt.key(), medium.name] = self.sim.now
-        self.router.on_transmit(medium)
+        self._on_air[pkt.fingerprint(), medium.name] = self.sim.now
+        if pkt.signature:
+            self.router.on_transmit(medium)
         medium.transmit(self.sim, self.id, pkt.encode())
 
     def _send_routing(self, medium: Medium, msg_type: MessageType, payload: bytes) -> None:
-        self._put_on(medium, Packet(
-            src=self.address, dst=BROADCAST, seq=next(self._seq), type=msg_type,
-            payload=payload, signature=SIGNATURE_PLACEHOLDER,
-        ))
+        if msg_type == MessageType.BEACON and not self.store.introduced:
+            # Nobody has met us: say who we are, not just that we are here.
+            # After a reboot they have, and whoever has not can ask.
+            if medium.name not in self._announced:
+                self._announced.add(medium.name)
+                self._send_ident(medium)
+                return
+            self.store.introduced = True
+        self._put_on(medium, self.auth.sign(Packet(
+            src=self.address, dst=BROADCAST, seq=self._next_seq(), type=msg_type, payload=payload,
+        )))
 
     def _on_receive_raw(self, frame: bytes, medium: Medium) -> None:
         try:
@@ -224,57 +278,113 @@ class Node:
             return
         self._handle_packet(pkt, medium)
 
-    def _handle_packet(self, pkt: Packet, medium: Medium) -> None:
-        if pkt.type == MessageType.BROADCAST:
-            self._on_broadcast(pkt, medium)
+    def _handle_packet(self, pkt: Packet, medium: Medium, just_met: bool = False) -> None:
+        if pkt.src == self.address:
+            # Our own packet coming back from a relay, or a second us.
+            if self.auth.impersonates_us(pkt):
+                self.sim.log(f"{self.address}: ANOTHER NODE IS USING THIS ADDRESS")
+                self._send_ident(medium)  # so that it finds out as well
             return
-        key = pkt.key()
-        self._on_air[key, medium.name] = self.sim.now
+
+        name = pkt.fingerprint()
+        self._on_air[name, medium.name] = self.sim.now
+        self.router.on_overheard(pkt, medium)
+        if pkt.type == MessageType.BROADCAST and name in self._broadcasts:
+            self._count_broadcast_copy(pkt, medium)
+            return
+
+        trust = self.auth.judge(pkt)
+        if trust is None:
+            if pkt.src in self.auth.conflicts:
+                self.sim.log(f"{self.address}: {pkt.src} IS PRESENTING A DIFFERENT KEY, dropped {pkt}")
+            else:
+                self.sim.log(f"{self.address}: dropped {pkt}: bad or missing signature")
+            return
+        if just_met:
+            trust = Trust.FIRST_CONTACT  # judged by a key that arrived after it did
+        for_us = pkt.dst in (self.address, BROADCAST)
+        if trust is Trust.UNKNOWN and (for_us or not pkt.relayed):
+            self._ask_for_key(pkt, medium)
+            if for_us:
+                self._hold(pkt, medium)
+                return
+
+        fresh = Freshness.NEW
+        if trust in (Trust.PINNED, Trust.FIRST_CONTACT) and (for_us or not pkt.relayed):
+            fresh = self.auth.freshness(pkt)
+            if fresh is Freshness.NEW:
+                self.router.on_receive(pkt, medium)
+            if for_us and pkt.type in (MessageType.MSG, MessageType.APP_DATA):
+                fresh = self.auth.message_freshness(pkt, self.sim.now)
+        if trust is Trust.FIRST_CONTACT and not just_met:
+            self.sim.log(f"{self.address}: pinned the key of {pkt.src}")
+            self.sim.schedule(0, lambda: self._release(pkt.src))
+
+        if pkt.dst == BROADCAST:
+            if fresh is not Freshness.NEW:
+                self.sim.log(f"{self.address}: dropped {fresh.value} {pkt}")
+            elif pkt.type == MessageType.ROUTE:
+                self.router.on_route(pkt, medium)
+            elif pkt.type == MessageType.BROADCAST:
+                self._accept_broadcast(pkt, medium, trust)
+            return  # a BEACON or IDENT has already said everything it has to say
+
+        if pkt.type == MessageType.IDENT_REQ:
+            self._asked[pkt.dst] = self.sim.now
         if pkt.next_hop not in (self.address, BROADCAST) and pkt.dst != self.address:
             # Somebody else's to forward. Not marked as seen: if the route
             # turns out to pass through here too, it is not a duplicate.
-            self.router.on_receive(pkt, medium)
             return
-        is_dup = key in self.seen and (self.sim.now - self.seen[key]) < DEDUP_WINDOW
-        self.router.on_receive(pkt, medium)
-        if is_dup:
+        if self.sim.now - self.seen.get(name, float("-inf")) < DEDUP_WINDOW:
             return
-        self.seen[key] = self.sim.now
-
-        if pkt.type == MessageType.ROUTE:
-            self.router.on_route(pkt, medium)
-            return
-        if pkt.type == MessageType.BEACON:
-            return  # on_receive already took everything a beacon says
+        self.seen[name] = self.sim.now
 
         if pkt.dst == self.address:
-            if pkt.type == MessageType.MSG:
-                if key not in self._delivered:
-                    self._delivered[key] = None
-                    self.sim.log(f"{self.address}: delivered {pkt}")
-                    self.inbox.append(pkt)
-                self._send_ack(pkt)
-            elif pkt.type == MessageType.ACK:
-                self._on_ack(pkt)
-            else:
-                self.sim.log(f"{self.address}: received {pkt}")
-                self.inbox.append(pkt)
-
+            self._accept(pkt, medium, trust, fresh)
         elif pkt.next_hop == self.address:
             self._forward(pkt, arrived_via=medium)
         else:
             self._relay_flood(pkt, arrived_via=medium)
 
-    def _on_broadcast(self, pkt: Packet, medium: Medium) -> None:
-        self.router.on_receive(pkt, medium)
-        key = pkt.key()
+    def _accept(self, pkt: Packet, medium: Medium, trust: Trust, fresh: Freshness) -> None:
+        """A unicast packet has arrived."""
+        if fresh is Freshness.OLD:
+            self.sim.log(f"{self.address}: dropped old {pkt}")
+        elif pkt.type == MessageType.ACK:
+            self._on_ack(pkt)
+        elif pkt.type == MessageType.IDENT_REQ:
+            self._send_ident(medium, None if not pkt.relayed else pkt.src)
+        elif pkt.type in (MessageType.MSG, MessageType.APP_DATA):
+            name = pkt.fingerprint()
+            shown = fresh is Freshness.DUPLICATE if pkt.signature else name in self._delivered
+            self._delivered.setdefault(name, None)
+            if not shown:
+                self.sim.log(f"{self.address}: delivered {pkt} ({trust.value})")
+                self.trust[pkt.key()] = trust
+                self.inbox.append(pkt)
+            self._send_ack(pkt, medium)
+        elif pkt.type != MessageType.IDENT:
+            self.sim.log(f"{self.address}: received {pkt}")
+            self.trust[pkt.key()] = trust
+            self.inbox.append(pkt)
+
+    # ------------------------------------------------------------------ #
+    # Broadcasts (docs/routing.md R9)
+    # ------------------------------------------------------------------ #
+
+    def _count_broadcast_copy(self, pkt: Packet, medium: Medium) -> None:
         if pkt.next_hop == self.router.audible_digest(medium):
-            self._equal_copies[key, medium.name] = self._equal_copies.get((key, medium.name), 0) + 1
-        if key in self._broadcasts:
-            return
-        self._broadcasts.add(key)
-        self.sim.log(f"{self.address}: received {pkt}")
-        self.inbox.append(pkt)
+            copies = pkt.fingerprint(), medium.name
+            self._equal_copies[copies] = self._equal_copies.get(copies, 0) + 1
+
+    def _accept_broadcast(self, pkt: Packet, medium: Medium, trust: Trust) -> None:
+        name = pkt.fingerprint()
+        self._broadcasts.add(name)
+        self._count_broadcast_copy(pkt, medium)
+        text = replace(pkt, payload=pkt.payload[KEY_SIZE:])
+        self.sim.log(f"{self.address}: received {text} ({trust.value})")
+        self.trust[pkt.key()] = trust
+        self.inbox.append(text)
         # On every interface, the one it came from included: someone who hears
         # us may be deaf to whoever we heard.
         for out in self._media():
@@ -282,9 +392,71 @@ class Node:
                 self.router.random_delay(BROADCAST_WINDOW),
                 lambda out=out: out.transmit(
                     self.sim, self.id, pkt.as_relayed(self.router.audible_digest(out)).encode(),
-                    still_wanted=lambda: self._equal_copies.get((key, out.name), 0) < BROADCAST_COPIES,
+                    still_wanted=lambda: self._equal_copies.get((name, out.name), 0) < BROADCAST_COPIES,
                 ),
             )
+
+    # ------------------------------------------------------------------ #
+    # Learning keys (docs/threat-model.md D4)
+    # ------------------------------------------------------------------ #
+
+    def _send_ident(self, medium: Medium, to: Optional[Address] = None) -> None:
+        """Our key, to everyone in earshot, or to someone further away."""
+        whom = (to, medium.name if to is None else None)
+        if self.sim.now - self._last_ident.get(whom, float("-inf")) < IDENT_MIN_INTERVAL:
+            return
+        self._last_ident[whom] = self.sim.now
+        pkt = self.auth.sign(Packet(
+            src=self.address, dst=to or BROADCAST, seq=self._next_seq(),
+            type=MessageType.IDENT, payload=self.auth.public_key,
+        ))
+        if to is None:
+            self._put_on(medium, pkt)
+        elif self._send_routed(pkt) is None:
+            self._flood(pkt)
+
+    def _hold(self, pkt: Packet, medium: Medium) -> None:
+        """Keep a packet until we can tell who signed it. Bounded: strangers
+        decide how many of these there are."""
+        now = self.sim.now
+        for src in list(self._held):
+            self._held[src] = [h for h in self._held[src] if now - h[0] < HOLD_TIME]
+            if not self._held[src]:
+                del self._held[src]
+        if pkt.src not in self._held and len(self._held) >= HOLD_SOURCES:
+            return
+        waiting = self._held.setdefault(pkt.src, [])
+        if len(waiting) < HOLD_PER_SOURCE:
+            waiting.append((now, pkt, medium))
+
+    def _release(self, src: Address) -> None:
+        for _, pkt, medium in self._held.pop(src, []):
+            self._handle_packet(pkt, medium, just_met=True)
+
+    def _ask_for_key(self, pkt: Packet, medium: Medium, attempt: int = 1) -> None:
+        if attempt == 1 and self.sim.now - self._asked.get(pkt.src, float("-inf")) < IDENT_REQ_RETRY * IDENT_REQ_ATTEMPTS:
+            return  # that is being seen to
+        if attempt == 1:
+            self._asked[pkt.src] = self.sim.now
+        scheduled = self.sim.now
+
+        def ask() -> None:
+            if pkt.src in self.store.pins:
+                return
+            if self._asked.get(pkt.src, 0) <= scheduled:  # nobody else asked meanwhile
+                self._asked[pkt.src] = self.sim.now
+                request = Packet(
+                    src=self.address, dst=pkt.src, seq=self._next_seq(),
+                    type=MessageType.IDENT_REQ, next_hop=BROADCAST if pkt.relayed else pkt.src,
+                )
+                if not pkt.relayed:
+                    self._put_on(medium, request)
+                elif self._send_routed(request) is None:
+                    self._flood(request)
+            if attempt < IDENT_REQ_ATTEMPTS:
+                self.sim.schedule(IDENT_REQ_RETRY, lambda: self._ask_for_key(pkt, medium, attempt + 1))
+
+        self.sim.schedule(self.router.random_delay(IDENT_REQ_DELAY), ask)
 
     def _forward(self, pkt: Packet, arrived_via: Medium) -> None:
         """We were named as the next hop. The way on may well be the interface
@@ -296,7 +468,7 @@ class Node:
             self._relay_flood(pkt, arrived_via)
             return
         self.sim.log(f"{self.address}: forwarding {pkt} to {path.next_hop} on {path.medium.name}")
-        self._on_air[pkt.key(), path.medium.name] = self.sim.now
+        self._on_air[pkt.fingerprint(), path.medium.name] = self.sim.now
         path.medium.transmit(self.sim, self.id, pkt.as_relayed(path.next_hop).encode())
 
     def _relay_flood(self, pkt: Packet, arrived_via: Medium) -> None:
@@ -312,5 +484,5 @@ class Node:
                 )
 
     def _was_on_air(self, pkt: Packet, medium: Medium) -> bool:
-        heard = self._on_air.get((pkt.key(), medium.name))
+        heard = self._on_air.get((pkt.fingerprint(), medium.name))
         return heard is not None and self.sim.now - heard < DEDUP_WINDOW
