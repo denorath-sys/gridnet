@@ -9,17 +9,24 @@ table.
 | [`src/protocol/packet.c`](src/protocol/packet.h) | Encoding, decoding, relaying, and the bytes a signature covers |
 | [`src/protocol/stream.c`](src/protocol/stream.h) | Finding packets on a UART, past lost and damaged bytes |
 | [`src/router/router.c`](src/router/router.h) | Neighbours, beacons, routes: who can be reached and by which way ([`docs/routing.md`](../docs/routing.md) R1–R7) |
-| Everything else below | Not started. In particular, nothing forwards or retries messages yet |
+| [`src/node/node.c`](src/node/node.h) | What to do with a packet: forward, flood, acknowledge, retry for seven days, learn keys |
+| [`src/node/quota.c`](src/node/quota.h) | How much airtime others may cost us ([`docs/threat-model.md`](../docs/threat-model.md) D9) |
+| Everything else below | Not started. In particular, the node asks others to sign, encrypt, store and transmit, and nobody does yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
 | | Flash | RAM |
 |---|---|---|
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
-| Router | 6.7 KB | 7.6 KB, of the 32 KB there are |
+| Router | 6.7 KB | 7.6 KB |
+| Node | 12.5 KB | 9.3 KB, and the router |
 
-The router needs roughly 500 bytes of stack, plus what its `send` callback
-takes. Nothing has run on the target.
+Together they need roughly 800 bytes of stack, plus what the callbacks take.
+The text of waiting messages is not in RAM: the node hands it to a callback, to
+be kept in flash, and asks for it at each attempt. Whether 16.9 KB fit the
+GD32VF103 is an open question, see
+[`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
+target.
 
 ## Tests
 
@@ -37,6 +44,11 @@ same events, and after each the same packets sent, the same next deadline and th
 same routes. It replaces the simulator's in every node of whole networks, which
 have to pass the simulator's own tests. And it gets random packets under the
 sanitizers.
+
+So is the node. In the lockstep test, the two nodes must send the same packets
+byte for byte, show the same messages and still be waiting for the same ones.
+The whole networks have to pass the simulator's tests of attacks and quotas as
+well. The cryptography in these tests is the simulator's.
 
 Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
@@ -61,7 +73,8 @@ firmware/
 │   ├── protocol/          ← Packet format (exists)
 │   ├── plc/               ← ST7580 driver
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
-│   ├── router/            ← Mesh routing (exists), store-and-forward
+│   ├── router/            ← Routing tables (exist)
+│   ├── node/              ← Forwarding, retries, store-and-forward (exist)
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox

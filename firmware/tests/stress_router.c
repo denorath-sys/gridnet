@@ -55,6 +55,12 @@ static bool on_may_refuse(void *ctx)
 	return rnd(2);
 }
 
+static void on_new_route(void *ctx, struct gn_addr addr)
+{
+	(void)ctx;
+	(void)addr;
+}
+
 static void check(const struct gn_router *r)
 {
 	size_t routes = 0;
@@ -85,7 +91,7 @@ static struct gn_addr some_address(uint32_t range)
 
 int main(void)
 {
-	const struct gn_router_callbacks cb = {NULL, on_send, on_random, on_acquaintance, on_may_refuse};
+	const struct gn_router_callbacks cb = {NULL, on_send, on_random, on_acquaintance, on_may_refuse, on_new_route};
 	struct gn_router *r = malloc(sizeof(*r));
 
 	assert(r);

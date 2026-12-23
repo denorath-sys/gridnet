@@ -65,10 +65,10 @@ int gn_packet_encode(const struct gn_packet *pkt, uint8_t *out, size_t size)
 	put32(out + OFF_SEQ, pkt->seq);
 	out[OFF_TYPE] = (uint8_t)(pkt->type | (sig_len ? FLAG_SIGNED : 0) | (pkt->relayed ? FLAG_RELAYED : 0));
 	if (pkt->payload_len) {
-		memcpy(out + GN_HEADER_SIZE, pkt->payload, pkt->payload_len);
+		memmove(out + GN_HEADER_SIZE, pkt->payload, pkt->payload_len);
 	}
 	if (sig_len) {
-		memcpy(out + GN_HEADER_SIZE + pkt->payload_len, pkt->signature, sig_len);
+		memmove(out + GN_HEADER_SIZE + pkt->payload_len, pkt->signature, sig_len);
 	}
 	put16(out + body, gn_crc16(out, body));
 	return (int)(body + GN_CRC_SIZE);

@@ -56,7 +56,7 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 136 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`. 143 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -273,6 +273,19 @@ Two smaller things came up in the same work: giving up on a neighbour kept the
 routes through it, and a node that several others asked for at once sent as many
 beacons.
 
+### 18. FIXED (design) — undeliverable messages took the channel with them
+
+A message was retried every 30 seconds for seven days. Twenty of them for a
+neighbour who had gone away filled 14.6% of a 2.4 kbps segment the whole time;
+now it is 1.0%. Retries slow down to one per 16 minutes, and hearing from the
+destination, or of a route to it, starts them again. The first version doubled
+the wait from the first retry on, and getting around a dead path, which can take
+four attempts, became much slower. So the first four are still 30 s apart.
+`TestRetries`.
+
+Two more things came up in writing the node in C. Waiting messages were lost in
+a reboot, and most of what a node remembers about packets had no limit.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **Dedup / relay window**: 15 seconds — how long a node remembers a
@@ -280,8 +293,8 @@ beacons.
   specified in `docs/protocol.md`; chosen shorter than the retry interval so
   a legitimate retry isn't mistaken for a duplicate and silently dropped by
   intermediate relays.
-- **Store-and-forward retry interval**: 30 seconds — not specified; the doc
-  only gives the 7-day total retention.
+- **Store-and-forward retry interval**: 30 seconds at first, 16 minutes in the
+  end; see finding 18.
 - **First announcement**: within 30 seconds of boot.
 - **ACK payload**: the 4-byte `SEQ` being acknowledged.
 

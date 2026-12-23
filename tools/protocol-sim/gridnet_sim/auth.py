@@ -50,6 +50,13 @@ class Freshness(Enum):
 
 
 @dataclass
+class StoredMessage:
+    packet: Packet  # not sealed or signed: that is done at each attempt
+    signed: bool
+    age: float = 0.0  # as of the last SAVE_INTERVAL; there is no clock to tell when it was written
+
+
+@dataclass
 class Store:
     """What survives a power cut. Pass a node's store to a new Node to reboot it."""
 
@@ -59,6 +66,7 @@ class Store:
     highest: Dict[Address, int] = field(default_factory=dict)
     seq_reserved: int = 1
     introduced: bool = False
+    outbox: Dict[int, "StoredMessage"] = field(default_factory=dict)  # by SEQ
 
 
 @dataclass

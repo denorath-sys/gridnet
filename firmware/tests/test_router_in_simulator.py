@@ -16,10 +16,10 @@ SUITES = ("test_routing", "test_forwarding", "test_flooding", "test_store_and_fo
 class Drop:
     """The C router with the constructor, clock and test hooks of the original."""
 
-    def __init__(self, sim, address, rng, send, is_acquaintance, may_refuse):
+    def __init__(self, sim, address, rng, send, is_acquaintance, may_refuse, on_new_route):
         self.sim, self._rng, self._send, self._wakes = sim, rng, send, None
         self._c = CRouter(address, lambda: round(sim.now * 1000), lambda limit: rng.randint(0, limit), send,
-                          is_acquaintance, may_refuse)
+                          is_acquaintance, may_refuse, on_new_route)
         self._wake_later()
 
     def _wake_later(self):

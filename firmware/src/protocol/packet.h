@@ -64,7 +64,8 @@ struct gn_packet {
 	const uint8_t *signature; /* GN_SIGNATURE_SIZE bytes, or NULL */
 };
 
-/* Write `pkt` to `out`. Returns its size, or an enum gn_error. */
+/* Write `pkt` to `out`. Returns its size, or an enum gn_error. The payload and
+ * the signature may already be in `out`, where they belong. */
 int gn_packet_encode(const struct gn_packet *pkt, uint8_t *out, size_t size);
 
 /* Read the packet that fills exactly `len` bytes at `data`. Returns 0 or an

@@ -7,12 +7,13 @@ from __future__ import annotations
 import hashlib
 import random
 import struct
-from dataclasses import dataclass, replace
+from collections import OrderedDict
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set, Tuple
 
 from . import quota
 from .address import BROADCAST, Address
-from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, Trust
+from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, StoredMessage, Trust
 from .medium import Medium
 from .packet import KEY_SIZE, MAX_PAYLOAD, MAX_SIGNED_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
 from .quota import Quotas
@@ -24,7 +25,15 @@ from .routing import Path, Router
 # duplicate by nodes that already saw (and forgot) the earlier attempt. ---
 DEDUP_WINDOW = 15.0
 OUTBOX_RETRY_INTERVAL = 30.0
+OUTBOX_RETRY_MAX = 960.0
+# Getting around a dead path can take four attempts: routed and flooded, each
+# once until the message arrives and once until its ACK does. After that each
+# wait is twice the last. Hearing from the destination starts over.
+OUTBOX_QUICK_RETRIES = 4
+OUTBOX_RETRY_JITTER = 0.1  # of the wait, so that senders deaf to each other do not collide at every retry
+OUTBOX_WAKE_WINDOW = 5.0  # random, because several may have been waiting for the same node
 OUTBOX_EXPIRY = 7 * 24 * 3600.0  # 7 days, per docs/protocol.md
+MAX_OUTBOX = 32
 
 # A relay waits a random part of this before repeating a flooded packet onto
 # another interface, and gives up if it hears the packet there first. Every
@@ -44,8 +53,58 @@ IDENT_REQ_ATTEMPTS = 3
 IDENT_MIN_INTERVAL = 5.0  # an IDENT_REQ is 25 bytes and its answer 121: do not be an amplifier
 COMPARE_INTERVAL = 600.0  # a sender retries for a week, and its user may take days to look
 HOLD_TIME = 60.0  # packets waiting for their sender's key
-HOLD_PER_SOURCE = 4
-HOLD_SOURCES = 32
+HOLD_PER_SOURCE = 2
+MAX_HELD = 4  # each takes the RAM of a whole packet
+
+# What a node remembers about packets and people. The oldest makes room.
+MAX_RECENT = 64  # packets
+MAX_DELIVERED = 16  # messages whose ACK may have been lost
+MAX_NOTED = 16  # addresses whose key was asked for, or that asked for ours
+MAX_QUESTIONS = 16  # keys we are asking for
+MAX_RELAYS = 6  # packets waiting for their turn to be repeated
+
+
+class Recall(OrderedDict):
+    """A dict with room for `size` entries. A new one replaces the one that was
+    added first."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__()
+        self._size = size
+
+    def __setitem__(self, key, value) -> None:
+        if key not in self and len(self) >= self._size:
+            self.popitem(last=False)
+        super().__setitem__(key, value)
+
+
+@dataclass(eq=False)
+class Recent:
+    """A packet that was on the air lately."""
+
+    acted_on: float = float("-inf")  # so that each is relayed once
+    on_air: Dict[str, float] = field(default_factory=dict)  # medium name -> last time it was there
+    broadcast: bool = False  # accepted, so later copies can be counted
+    equal_copies: Dict[str, int] = field(default_factory=dict)  # medium name -> see BROADCAST_COPIES
+
+
+@dataclass(eq=False)
+class Relay:
+    packet: Packet
+    trust: Trust
+    due: Dict[str, float]  # medium name -> when to repeat it there
+
+
+@dataclass(eq=False)
+class Question:
+    """An IDENT_REQ to send, unless somebody else asks first."""
+
+    whom: Address
+    relayed: bool  # they are further away
+    medium: Medium
+    compare: bool  # we have a key, but it does not fit
+    since: float
+    attempt: int = 1
 
 
 @dataclass(eq=False)
@@ -56,6 +115,9 @@ class OutboxEntry:
     attempts: int = 0
     signed: bool = False
     timer: int = 0  # the only pending retry that still counts
+    retry_at: float = 0.0
+    tries: int = 0  # since we last heard from the destination
+    last_attempt: float = float("-inf")
     last_was_routed: bool = False
     tried: Optional[Tuple[Path, float]] = None  # the last route trusted with this, and when
 
@@ -93,30 +155,38 @@ class Node:
             sim, address, random.Random(int.from_bytes(address.to_bytes(), "big")), self._send_routing,
             is_acquaintance=self.auth.is_acquaintance,
             may_refuse=lambda: self.quotas.spend("refusals", quota.REFUSALS, 1, sim.now),
+            on_new_route=self._wake,
         )
 
         self.outbox: List[OutboxEntry] = []
         self.inbox: List[Packet] = []  # application-delivered messages, for tests/inspection
         self.trust: Dict[tuple, Trust] = {}  # Packet.key() of each of those -> what to tell the user
-        self.seen: Dict[tuple, float] = {}  # packets already acted on, so each is relayed once
-        self._on_air: Dict[tuple, float] = {}  # (packet, medium name) -> last time it was there
-        self._broadcasts: Set[tuple] = set()  # accepted, so later copies can be counted
-        self._equal_copies: Dict[tuple, int] = {}  # (packet, medium name) -> see BROADCAST_COPIES
+        self._recent: Dict[tuple, Recent] = Recall(MAX_RECENT)
+        self._relays: List[Relay] = []
         # Messages already shown to the user, and the route their ACK was
         # trusted to. A retry of one means that ACK never arrived.
-        self._delivered: Dict[tuple, Optional[Tuple[Path, float]]] = {}
+        self._delivered: Dict[tuple, Optional[Tuple[Path, float]]] = Recall(MAX_DELIVERED)
         self._seq = self.store.seq_reserved
         self._announced: Set[str] = set()  # interfaces our key has gone out on
-        self._held: Dict[Address, List[Tuple[float, Packet, Medium]]] = {}
-        self._asked: Dict[Address, float] = {}  # last IDENT_REQ for this address, ours or not
-        self._last_ident: Dict[tuple, float] = {}
-        self._compared: Dict[Address, float] = {}
+        self._held: List[Tuple[float, Packet, Medium]] = []
+        self._questions: List[Question] = []
+        self._asked: Dict[Address, float] = Recall(MAX_NOTED)  # last IDENT_REQ for this address, ours or not
+        self._last_ident: Dict[str, float] = {}  # by medium name
+        self._last_ident_to: Dict[Address, float] = Recall(MAX_NOTED)
+        self._compared: Dict[Address, float] = Recall(MAX_NOTED)
         self.sim.schedule(SAVE_INTERVAL, self._save)
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
         for medium in (self.plc_medium, self.wifi_medium):
             if medium is not None:
                 self._attach(medium)
+        for stored in self.store.outbox.values():
+            entry = OutboxEntry(
+                packet=stored.packet, added_at=sim.now - stored.age, expire_at=sim.now - stored.age + OUTBOX_EXPIRY,
+                signed=stored.signed,
+            )
+            self.outbox.append(entry)
+            self._retry_at(entry, sim.now + self.router.random_delay(OUTBOX_RETRY_INTERVAL))
 
     def __repr__(self) -> str:
         return f"Node({self.address})"
@@ -130,6 +200,8 @@ class Node:
 
     def _save(self) -> None:
         self.auth.save_counters()
+        for entry in self.outbox:
+            self.store.outbox[entry.packet.seq].age = self.sim.now - entry.added_at
         self.sim.schedule(SAVE_INTERVAL, self._save)
 
     def _tick(self) -> None:
@@ -189,24 +261,47 @@ class Node:
         limit = MAX_SIGNED_PAYLOAD if signed else MAX_PAYLOAD
         if len(payload) > limit - (TAG_SIZE if msg_type in SEALED_TYPES else 0):
             raise ValueError("payload too long")
+        if len(self.outbox) >= MAX_OUTBOX:
+            raise ValueError("too many messages are waiting to be delivered")
         pkt = Packet(src=self.address, dst=dst, seq=self._next_seq(), type=msg_type, payload=payload)
+        self.store.outbox[pkt.seq] = StoredMessage(pkt, signed)
         entry = OutboxEntry(packet=pkt, added_at=self.sim.now, expire_at=self.sim.now + OUTBOX_EXPIRY, signed=signed)
         self.outbox.append(entry)
         self._attempt_delivery(entry)
         return pkt
 
+    def _retry_at(self, entry: OutboxEntry, at: float) -> None:
+        entry.timer += 1
+        timer, entry.retry_at = entry.timer, at
+        self.sim.schedule(at - self.sim.now, lambda: self._attempt_delivery(entry) if entry.timer == timer else None)
+
+    def _wake(self, dst: Address) -> None:
+        """`dst` is there, or there is a way to it: what waits for it need not
+        wait any longer."""
+        for entry in self.outbox:
+            if entry.packet.dst == dst:
+                at = max(self.sim.now, entry.last_attempt + OUTBOX_RETRY_INTERVAL)
+                at += self.router.random_delay(OUTBOX_WAKE_WINDOW)
+                entry.tries = 0
+                if at < entry.retry_at:
+                    self._retry_at(entry, at)
+
+    def _forget(self, entry: OutboxEntry) -> None:
+        self.outbox.remove(entry)
+        del self.store.outbox[entry.packet.seq]
+
     def _attempt_delivery(self, entry: OutboxEntry) -> None:
         if entry not in self.outbox:
             return  # already acked or expired
         if self.sim.now >= entry.expire_at:
-            self.outbox.remove(entry)
+            self._forget(entry)
             self.sim.log(f"{self.address}: {entry.packet} expired undelivered after {entry.attempts} attempt(s)")
             return
-        entry.timer += 1
-        timer = entry.timer
-        self.sim.schedule(
-            OUTBOX_RETRY_INTERVAL, lambda: self._attempt_delivery(entry) if entry.timer == timer else None
-        )
+        entry.last_attempt = self.sim.now
+        entry.tries += 1
+        wait = min(OUTBOX_RETRY_INTERVAL * 2 ** max(0, entry.tries - OUTBOX_QUICK_RETRIES), OUTBOX_RETRY_MAX)
+        wait += self.router.random_delay(wait * OUTBOX_RETRY_JITTER)
+        self._retry_at(entry, min(self.sim.now + wait, entry.expire_at))
         dst = entry.packet.dst
         pkt = self._on_the_wire(entry)
         if pkt is None:
@@ -277,10 +372,11 @@ class Node:
                 if trust is Trust.UNSIGNED and (entry.signed or entry.packet.type in SEALED_TYPES):
                     self.sim.log(f"{self.address}: ignoring an ACK for {entry.packet} that anyone could have sent")
                     return
-                self.outbox.remove(entry)
+                self._forget(entry)
                 self.sim.log(f"{self.address}: {entry.packet} acknowledged by {pkt.src}")
                 if entry.tried is not None and not entry.last_was_routed:
                     self.router.distrust(pkt.src, *entry.tried)
+                self._wake(pkt.src)
                 return
 
     # ------------------------------------------------------------------ #
@@ -302,9 +398,14 @@ class Node:
         for medium in self._media():
             self._put_on(medium, pkt)
 
+    def _recall(self, name: tuple) -> Recent:
+        if name not in self._recent:
+            self._recent[name] = Recent()
+        return self._recent[name]
+
     def _put_on(self, medium: Medium, pkt: Packet) -> None:
         """Transmit a packet this node originated."""
-        self._on_air[pkt.fingerprint(), medium.name] = self.sim.now
+        self._recall(pkt.fingerprint()).on_air[medium.name] = self.sim.now
         if pkt.signature:
             self.router.on_transmit(medium)
         medium.transmit(self.sim, self.id, pkt.encode())
@@ -339,9 +440,10 @@ class Node:
             return
 
         name = pkt.fingerprint()
-        self._on_air[name, medium.name] = self.sim.now
+        recent = self._recall(name)
+        recent.on_air[medium.name] = self.sim.now
         self.router.on_overheard(pkt, medium)
-        if pkt.type == MessageType.BROADCAST and name in self._broadcasts:
+        if recent.broadcast:
             self._count_broadcast_copy(pkt, medium)
             return
 
@@ -358,7 +460,7 @@ class Node:
             trust = Trust.FIRST_CONTACT  # judged by a key that arrived after it did
         for_us = pkt.dst in (self.address, BROADCAST)
         if trust is Trust.UNKNOWN and (for_us or not pkt.relayed):
-            self._ask_for_key(pkt, medium)
+            self._ask_for_key(pkt.src, pkt.relayed, medium)
             if for_us:
                 self._hold(pkt, medium)
                 return
@@ -368,6 +470,7 @@ class Node:
             fresh = self.auth.freshness(pkt)
             if fresh is Freshness.NEW:
                 self.router.on_receive(pkt, medium)
+                self._wake(pkt.src)
             if for_us and pkt.type in (MessageType.MSG, MessageType.APP_DATA):
                 fresh = self.auth.message_freshness(pkt, self.sim.now)
         if trust is Trust.FIRST_CONTACT and not just_met:
@@ -389,9 +492,9 @@ class Node:
             # Somebody else's to forward. Not marked as seen: if the route
             # turns out to pass through here too, it is not a duplicate.
             return
-        if self.sim.now - self.seen.get(name, float("-inf")) < DEDUP_WINDOW:
+        if self.sim.now - recent.acted_on < DEDUP_WINDOW:
             return
-        self.seen[name] = self.sim.now
+        recent.acted_on = self.sim.now
 
         if pkt.dst == self.address:
             self._accept(pkt, medium, trust, fresh)
@@ -416,7 +519,7 @@ class Node:
                 self.trust[pkt.key()] = trust
                 self.inbox.append(text)
             self._send_ack(pkt, medium)
-        elif pkt.type != MessageType.IDENT:
+        elif pkt.type in (MessageType.GAME_STATE, MessageType.GAME_ACTION):
             self.sim.log(f"{self.address}: received {pkt}")
             self.trust[pkt.key()] = trust
             self.inbox.append(pkt)
@@ -427,29 +530,19 @@ class Node:
 
     def _count_broadcast_copy(self, pkt: Packet, medium: Medium) -> None:
         if pkt.next_hop == self.router.audible_digest(medium):
-            copies = pkt.fingerprint(), medium.name
-            self._equal_copies[copies] = self._equal_copies.get(copies, 0) + 1
+            copies = self._recall(pkt.fingerprint()).equal_copies
+            copies[medium.name] = copies.get(medium.name, 0) + 1
 
     def _accept_broadcast(self, pkt: Packet, medium: Medium, trust: Trust) -> None:
-        name = pkt.fingerprint()
-        self._broadcasts.add(name)
+        self._recall(pkt.fingerprint()).broadcast = True
         self._count_broadcast_copy(pkt, medium)
         text = replace(pkt, payload=pkt.payload[KEY_SIZE:])
         self.sim.log(f"{self.address}: received {text} ({trust.value})")
         self.trust[pkt.key()] = trust
         self.inbox.append(text)
-        def repeat(out: Medium) -> None:
-            def still_wanted() -> bool:
-                return self._equal_copies.get((name, out.name), 0) < BROADCAST_COPIES
-
-            frame = pkt.as_relayed(self.router.audible_digest(out)).encode()
-            if still_wanted() and self._will_carry(pkt, frame, out, trust):
-                out.transmit(self.sim, self.id, frame, still_wanted=still_wanted)
-
         # On every interface, the one it came from included: someone who hears
         # us may be deaf to whoever we heard.
-        for out in self._media():
-            self.sim.schedule(self.router.random_delay(BROADCAST_WINDOW), lambda out=out: repeat(out))
+        self._relay_later(pkt, trust, self._media(), BROADCAST_WINDOW)
 
     # ------------------------------------------------------------------ #
     # Learning keys (docs/threat-model.md D4)
@@ -457,13 +550,13 @@ class Node:
 
     def _send_ident(self, medium: Medium, to: Optional[Address] = None) -> None:
         """Our key, to everyone in earshot, or to someone further away."""
-        whom = (to, medium.name if to is None else None)
-        if self.sim.now - self._last_ident.get(whom, float("-inf")) < IDENT_MIN_INTERVAL:
+        last, whom = (self._last_ident, medium.name) if to is None else (self._last_ident_to, to)
+        if self.sim.now - last.get(whom, float("-inf")) < IDENT_MIN_INTERVAL:
             return
         allowance = quota.IDENT_ANSWERS if to is None else quota.IDENT_ANSWERS_REMOTE
-        if not self.quotas.spend(("ident", whom[1]), allowance, 1, self.sim.now):
+        if not self.quotas.spend(f"ident {medium.name if to is None else 'remote'}", allowance, 1, self.sim.now):
             return
-        self._last_ident[whom] = self.sim.now
+        last[whom] = self.sim.now
         pkt = self.auth.sign(Packet(
             src=self.address, dst=to or BROADCAST, seq=self._next_seq(),
             type=MessageType.IDENT, payload=self.auth.public_key,
@@ -478,15 +571,9 @@ class Node:
         """Keep a packet until we can tell who signed it. Bounded: strangers
         decide how many of these there are."""
         now = self.sim.now
-        for src in list(self._held):
-            self._held[src] = [h for h in self._held[src] if now - h[0] < HOLD_TIME]
-            if not self._held[src]:
-                del self._held[src]
-        if pkt.src not in self._held and len(self._held) >= HOLD_SOURCES:
-            return
-        waiting = self._held.setdefault(pkt.src, [])
-        if len(waiting) < HOLD_PER_SOURCE:
-            waiting.append((now, pkt, medium))
+        self._held = [h for h in self._held if now - h[0] < HOLD_TIME]
+        if len(self._held) < MAX_HELD and sum(h[1].src == pkt.src for h in self._held) < HOLD_PER_SOURCE:
+            self._held.append((now, pkt, medium))
 
     def _compare_keys(self, pkt: Packet, medium: Medium) -> None:
         """Something sealed for us does not open. Either it is forged, or one
@@ -497,7 +584,7 @@ class Node:
             return
         self._compared[pkt.src] = self.sim.now
         self._send_ident(medium, pkt.src if pkt.relayed else None)
-        self._ask_for_key(pkt, medium, even_if_pinned=True)
+        self._ask_for_key(pkt.src, pkt.relayed, medium, compare=True)
 
     def _on_new_key(self, src: Address) -> None:
         for entry in list(self.outbox):
@@ -505,37 +592,46 @@ class Node:
                 entry.last_was_routed = False  # asking for the key says nothing about the way
                 entry.tried = None
                 self._attempt_delivery(entry)
-        for _, pkt, medium in self._held.pop(src, []):
+        waiting = [h for h in self._held if h[1].src == src]
+        self._held = [h for h in self._held if h[1].src != src]
+        for _, pkt, medium in waiting:
             self._handle_packet(pkt, medium, just_met=True)
 
-    def _ask_for_key(
-        self, pkt: Packet, medium: Medium, attempt: int = 1, even_if_pinned: bool = False
-    ) -> None:
-        if attempt == 1 and self.sim.now - self._asked.get(pkt.src, float("-inf")) < IDENT_REQ_RETRY * IDENT_REQ_ATTEMPTS:
+    def _ask_for_key(self, whom: Address, relayed: bool, medium: Medium, compare: bool = False) -> None:
+        now = self.sim.now
+        if now - self._asked.get(whom, float("-inf")) < IDENT_REQ_RETRY * IDENT_REQ_ATTEMPTS:
             return  # that is being seen to
-        if attempt == 1:
-            self._asked[pkt.src] = self.sim.now
-        scheduled = self.sim.now
+        if len(self._questions) >= MAX_QUESTIONS:
+            return
+        self._asked[whom] = now
+        self._ask_later(Question(whom, relayed, medium, compare, since=now))
 
-        def ask() -> None:
-            if pkt.src in self.store.pins and not even_if_pinned:
-                return
-            if self._asked.get(pkt.src, 0) <= scheduled and self.quotas.spend(  # nobody else asked meanwhile
-                "ident requests", quota.IDENT_REQUESTS, 1, self.sim.now
-            ):
-                self._asked[pkt.src] = self.sim.now
-                request = Packet(
-                    src=self.address, dst=pkt.src, seq=self._next_seq(),
-                    type=MessageType.IDENT_REQ, next_hop=BROADCAST if pkt.relayed else pkt.src,
-                )
-                if not pkt.relayed:
-                    self._put_on(medium, request)
-                elif self._send_routed(request) is None:
-                    self._flood(request)
-            if attempt < IDENT_REQ_ATTEMPTS and not even_if_pinned:
-                self.sim.schedule(IDENT_REQ_RETRY, lambda: self._ask_for_key(pkt, medium, attempt + 1))
+    def _ask_later(self, question: Question) -> None:
+        self._questions.append(question)
+        at = question.since + self.router.random_delay(IDENT_REQ_DELAY)
+        self.sim.schedule(at - self.sim.now, lambda: self._ask(question))
 
-        self.sim.schedule(self.router.random_delay(IDENT_REQ_DELAY), ask)
+    def _ask(self, question: Question) -> None:
+        self._questions.remove(question)
+        whom = question.whom
+        if whom in self.store.pins and not question.compare:
+            return
+        if self._asked.get(whom, 0) <= question.since and self.quotas.spend(  # nobody else asked meanwhile
+            "ident requests", quota.IDENT_REQUESTS, 1, self.sim.now
+        ):
+            self._asked[whom] = self.sim.now
+            request = Packet(
+                src=self.address, dst=whom, seq=self._next_seq(),
+                type=MessageType.IDENT_REQ, next_hop=BROADCAST if question.relayed else whom,
+            )
+            if not question.relayed:
+                self._put_on(question.medium, request)
+            elif self._send_routed(request) is None:
+                self._flood(request)
+        if question.attempt < IDENT_REQ_ATTEMPTS and not question.compare:
+            question.attempt += 1
+            question.since = self.sim.now + IDENT_REQ_RETRY
+            self._ask_later(question)
 
     def _forward(self, pkt: Packet, arrived_via: Medium, trust: Trust) -> None:
         """We were named as the next hop. The way on may well be the interface
@@ -550,23 +646,48 @@ class Node:
         if not self._will_carry(pkt, frame, path.medium, trust):
             return
         self.sim.log(f"{self.address}: forwarding {pkt} to {path.next_hop} on {path.medium.name}")
-        self._on_air[pkt.fingerprint(), path.medium.name] = self.sim.now
+        self._recall(pkt.fingerprint()).on_air[path.medium.name] = self.sim.now
         path.medium.transmit(self.sim, self.id, frame)
 
     def _relay_flood(self, pkt: Packet, arrived_via: Medium, trust: Trust) -> None:
-        frame = pkt.as_relayed().encode()
+        others = [m for m in self._media() if m is not arrived_via]
+        if others:
+            self._relay_later(pkt, trust, others, FLOOD_RELAY_WINDOW)
 
-        def relay(out: Medium) -> None:
-            def still_wanted() -> bool:
-                return not self._was_on_air(pkt, out)
+    def _relay_later(self, pkt: Packet, trust: Trust, media: List[Medium], window: float) -> None:
+        if len(self._relays) >= MAX_RELAYS:
+            # Somebody else will repeat a flood. An emergency takes the place
+            # of the one that has longest to wait.
+            floods = [r for r in self._relays if r.packet.type != MessageType.BROADCAST]
+            if pkt.type != MessageType.BROADCAST or not floods:
+                self.sim.log(f"{self.address}: not repeating {pkt}: too many are waiting")
+                return
+            self._relays.remove(max(floods, key=lambda r: max(r.due.values())))
+        relay = Relay(pkt, trust, {})
+        self._relays.append(relay)
+        for medium in media:
+            delay = self.router.random_delay(window)
+            relay.due[medium.name] = self.sim.now + delay
+            self.sim.schedule(delay, lambda medium=medium: self._repeat(relay, medium))
 
-            if still_wanted() and self._will_carry(pkt, frame, out, trust):
-                out.transmit(self.sim, self.id, frame, still_wanted=still_wanted)
+    def _repeat(self, relay: Relay, medium: Medium) -> None:
+        if relay not in self._relays:
+            return
+        del relay.due[medium.name]
+        if not relay.due:
+            self._relays.remove(relay)
+        pkt = relay.packet
+        broadcast = pkt.type == MessageType.BROADCAST
+        name = pkt.fingerprint()
+        frame = pkt.as_relayed(self.router.audible_digest(medium) if broadcast else BROADCAST).encode()
 
-        for out in self._media():
-            if out is not arrived_via:
-                self.sim.schedule(self.router.random_delay(FLOOD_RELAY_WINDOW), lambda out=out: relay(out))
+        def still_wanted() -> bool:
+            recent = self._recent.get(name)
+            if recent is None:
+                return True
+            if broadcast:
+                return recent.equal_copies.get(medium.name, 0) < BROADCAST_COPIES
+            return self.sim.now - recent.on_air.get(medium.name, float("-inf")) >= DEDUP_WINDOW
 
-    def _was_on_air(self, pkt: Packet, medium: Medium) -> bool:
-        heard = self._on_air.get((pkt.fingerprint(), medium.name))
-        return heard is not None and self.sim.now - heard < DEDUP_WINDOW
+        if still_wanted() and self._will_carry(pkt, frame, medium, relay.trust):
+            medium.transmit(self.sim, self.id, frame, still_wanted=still_wanted)

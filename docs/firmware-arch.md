@@ -57,6 +57,15 @@ Tasks listed in priority order (0 = highest):
 | UI | 5 | 4096B | LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
 | BACKGROUND | 6 | 1024B | Archive GC, battery monitor, LEDs |
 
+The `ROUTER` task is the weak point of this table. Routing and forwarding take
+16.9 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is 30.2 of
+the GD32VF103's 32 KB, and no driver has a buffer yet. The alternatives:
+
+- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5), so packets would not cross the UART twice to be checked. This is the better one.
+- Make the tables smaller. They are constants in [`node.h`](../firmware/src/node/node.h) and [`router.h`](../firmware/src/router/router.h).
+
+This is not decided. The code is the same either way.
+
 ## Filesystem Layout
 
 LittleFS on 8MB SPI Flash:
@@ -65,7 +74,7 @@ LittleFS on 8MB SPI Flash:
 /lfs/
 ├── messages/
 │   ├── inbox/        ← received messages
-│   ├── outbox/       ← pending delivery (store-and-forward)
+│   ├── outbox/       ← pending delivery (store-and-forward), at most 32
 │   └── sent/         ← sent messages archive
 ├── contacts/         ← address book
 ├── routing/          ← routing table (persisted across reboots)
@@ -243,7 +252,8 @@ that has been written yet.
 | LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption planned |
-| Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of the 32 KB RAM. Forwarding, retries and store-and-forward planned |
+| Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of RAM |
+| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage and cryptography are callbacks still to be written |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |

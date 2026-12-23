@@ -92,7 +92,7 @@ Every node holds messages for up to 7 days on behalf of senders it cannot
 identify. Filling neighbours' queues costs the attacker only airtime.
 
 In the simulator only the sender stores a message, and relays keep nothing, so
-there is no queue of other people's messages to fill. What remains is airtime
+there is no queue of other people's messages to fill. The C code does the same. What remains is airtime
 and tables. If firmware ever stores on others' behalf, it needs a quota for it.
 
 ### A5 — Unverified code distribution
@@ -223,7 +223,7 @@ from an unpinned address holds on to it, asks for the key once and processes
 it when the key arrives. The bounds matter, because strangers decide how often
 this happens:
 
-- Up to four packets from each of 32 unknown sources are held for 60 s.
+- Up to four packets, two from any one source, are held for 60 s. Whoever finds no room is heard at the next retry or beacon.
 - Requests wait a random 0–2 s and are dropped if somebody else has asked, since the answer is broadcast. Three attempts.
 - A node answers at most every 5 s. The answer is five times the size of the question.
 
@@ -329,6 +329,7 @@ own. All strangers share one, so a thousand identities are worth one.
 - **Airtime is what is counted**, so on the mesh the same allowance goes a hundred times further.
 - **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
 - **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory"); 1024 delivered message numbers per sender.
+- **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
 The numbers are judgement, not measurement. They are in
 `gridnet_sim/quota.py`.

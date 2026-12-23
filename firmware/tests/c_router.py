@@ -17,11 +17,12 @@ SEND = ctypes.CFUNCTYPE(None, ctx, iface_t, ctypes.c_int, ctypes.POINTER(ctypes.
 RANDOM = ctypes.CFUNCTYPE(ctypes.c_uint32, ctx, ctypes.c_uint32)
 IS_ACQUAINTANCE = ctypes.CFUNCTYPE(ctypes.c_bool, ctx, CAddr)
 MAY_REFUSE = ctypes.CFUNCTYPE(ctypes.c_bool, ctx)
+NEW_ROUTE = ctypes.CFUNCTYPE(None, ctx, CAddr)
 
 
 class Callbacks(ctypes.Structure):
     _fields_ = [("ctx", ctx), ("send", SEND), ("random", RANDOM), ("is_acquaintance", IS_ACQUAINTANCE),
-                ("may_refuse", MAY_REFUSE)]
+                ("may_refuse", MAY_REFUSE), ("new_route", NEW_ROUTE)]
 
 
 class CPath(ctypes.Structure):
@@ -55,7 +56,8 @@ def address(c):
 class CRouter:
     """Takes milliseconds from `clock`; the owner calls run() when next_due()."""
 
-    def __init__(self, own, clock, random, send, is_acquaintance=lambda addr: False, may_refuse=lambda: True):
+    def __init__(self, own, clock, random, send, is_acquaintance=lambda addr: False, may_refuse=lambda: True,
+                 on_new_route=lambda addr: None):
         self.media = []
         self.clock = clock
         self._memory = ctypes.create_string_buffer(65536)  # more than enough
@@ -66,8 +68,16 @@ class CRouter:
             RANDOM(lambda _, limit: random(limit)),
             IS_ACQUAINTANCE(lambda _, addr: is_acquaintance(address(addr))),
             MAY_REFUSE(lambda _: may_refuse()),
+            NEW_ROUTE(lambda _, addr: on_new_route(address(addr))),
         )
         lib.gn_router_init(self._r, c_addr(own), ctypes.byref(self._callbacks), clock())
+
+    @classmethod
+    def inside(cls, router, clock, media):
+        """The one a struct gn_node contains."""
+        self = cls.__new__(cls)
+        self._r, self.clock, self.media = router, clock, media
+        return self
 
     def _index(self, medium):
         return next(i for i, m in enumerate(self.media) if m is medium)
