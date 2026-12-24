@@ -101,10 +101,24 @@ static void w(void *c, const uint8_t *d, size_t n) { while (n--) uart_poll_out(D
 #include "post.h"
 static struct gn_archive archive;
 static struct gn_post post;
+#ifdef WITH_UI
+#include "ui.h"
+static struct gn_ui interface;
+static struct gn_contacts contacts;
+static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t *t, size_t n) { lcd_write(t, n); }
+static void cursor(void *c, unsigned x, unsigned y) { lcd_write((const uint8_t *)&x, 1); }
+static bool set_seconds(void *c, uint32_t t) { return t; }
+#endif
 static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
 static bool installed(void *c, const struct gn_app_name *n) { return fcount(0, n->c) > 0; }
+#ifdef WITH_UI
+static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds };
+static void changed(void *c, uint8_t b) { gn_ui_changed(&interface); }
+static void trouble(void *c, bool t) { gn_ui_trouble(&interface, t); }
+#else
 static void changed(void *c, uint8_t b) { lcd_write(&b, 1); }
 static void trouble(void *c, bool t) { lcd_write((const uint8_t *)"!", t); }
+#endif
 static const struct gn_post_callbacks post_cb = { 0, seconds, installed, changed, trouble };
 static void every_letter(uint8_t *b)
 {
@@ -123,12 +137,20 @@ static void reply(void *c, const struct gn_reply *r)
 #ifdef WITH_ARCHIVE
 	if (gn_post_reply(&post, r, k_uptime_get())) return;
 #endif
+#ifdef WITH_UI
+	gn_ui_reply(&interface, r);
+	return;
+#endif
 	lcd_write((const void *)r, sizeof *r);
 }
 static void news(void *c, uint8_t n)
 {
 #ifdef WITH_ARCHIVE
 	gn_post_news(&post, n);
+#endif
+#ifdef WITH_UI
+	gn_ui_news(&interface, n);
+	return;
 #endif
 	lcd_write(&n, 1);
 }
@@ -205,6 +227,9 @@ static void mesh_rx(void *a, void *b, void *c)
 #ifdef WITH_ARCHIVE
 	if (gn_archive_load(&archive, &flash_fs)) gn_post_init(&post, &archive, &scr, &post_cb);
 #endif
+#ifdef WITH_UI
+	if (gn_contacts_load(&contacts, &flash_fs)) gn_ui_init(&interface, &ui_host, &archive, &post, &contacts);
+#endif
 	uart_irq_callback_user_data_set(D(usart0), isr, &esp_rx);
 	uart_irq_rx_enable(D(usart0));
 	for (;;) {
@@ -213,10 +238,23 @@ static void mesh_rx(void *a, void *b, void *c)
 		for (uint32_t i = 0; i < n; i++) gn_screen_push(&scr, x[i], k_uptime_get());
 		gn_screen_run(&scr, k_uptime_get());
 #ifdef WITH_ARCHIVE
-		gn_post_run(&post, k_uptime_get());
-		every_letter(x);
+#ifdef WITH_UI
+		if (n) gn_ui_key(&interface, x[0]);
+		gn_ui_run(&interface, k_uptime_get());
 #endif
+		gn_post_run(&post, k_uptime_get());
+#ifndef WITH_UI
+		every_letter(x);
+#else
+		struct gn_app_name name = { "SHOP" };
+		struct gn_letter l;
+		static uint8_t text[GN_LETTER_MAX];
+		if (gn_archive_has(&archive, &name) && gn_archive_take(&archive, &name, &l, text)) gn_post_app_send(&post, &name, l.who, text, l.len);
+#endif
+#endif
+#ifndef WITH_UI
 		if (!gn_screen_busy(&scr)) every_question(x, gn_screen_next(&scr));
+#endif
 #endif
 		k_msleep(n ? 1 : 5);
 	}

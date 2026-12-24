@@ -189,6 +189,12 @@ On an ordinary segment, where every node hears every other, no `ROUTE` packet
 is ever sent. Twenty silent nodes spend 1.9% of a 2.4 kbps channel, against
 13.2% for the REV 0.5 scheme that re-broadcast full tables every 60 s.
 
+## Text
+
+The text of a `MSG` or `BROADCAST` is UTF-8, without a zero at the end. Its length
+counts bytes: `ş` is two. A receiver must cope with anything, and must not pass control
+characters on to its display.
+
 ## Channel Selection
 
 > ⚠️ **The priority table this section used to carry is withdrawn.** It

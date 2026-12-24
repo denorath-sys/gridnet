@@ -22,6 +22,8 @@ table.
 | [`src/forth/files.c`](src/forth/files.h) | The files of applications, on LittleFS |
 | [`src/archive/archive.c`](src/archive/archive.h) | The user's messages, for good, on LittleFS ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Message Archive") |
 | [`src/archive/post.c`](src/archive/post.h) | Carrying them between there and the ESP32-C3 |
+| [`src/ui/ui.c`](src/ui/ui.h) | The screens: messages, people, pairing ([`docs/screens.md`](../docs/screens.md)) |
+| [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -39,6 +41,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
+| Screens and address book, GD32VF103 | 15.8 KB | 1.4 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -49,8 +52,8 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 16 KB of flash left for the user
-interface.
+is measured in [`size/`](size/): yes, with some 8 KB of flash left for the display,
+the keyboard and running applications.
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -113,6 +116,11 @@ on the real LittleFS.
 `src/archive` is held to a simple model of it, with power cuts during any change,
 damaged files, and more people than there is room for.
 
+`src/ui` is used on a display in memory, first with a purpose and then by 25,000 random
+steps, while messages arrive, the ESP32-C3 hangs or restarts, and the flash chip
+refuses to write. After every key the display must show what it would if drawn anew.
+`make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
+
 ```bash
 make -j4 -C firmware/tests rv32
 ```
@@ -150,7 +158,7 @@ firmware/
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
 │   ├── pairing/           ← Terminal and Adapter get to know each other (exists)
 │   ├── console/           ← Between the two processors (exists)
-│   ├── ui/                ← LCD driver, screen rendering
+│   ├── ui/                ← Screens and address book (exist), LCD driver
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox (exists)
 │   ├── archive/           ← The user's messages (exists)

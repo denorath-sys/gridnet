@@ -29,6 +29,11 @@ static bool stored(struct gn_post *p, bool ok, int64_t now)
 	return ok;
 }
 
+static bool is_nobody(struct gn_addr a)
+{
+	return !(a.b[0] | a.b[1] | a.b[2] | a.b[3]);
+}
+
 static bool is_broadcast(struct gn_addr a)
 {
 	return (a.b[0] & a.b[1] & a.b[2] & a.b[3]) == 0xFF;
@@ -93,7 +98,13 @@ void gn_post_run(struct gn_post *p, int64_t now)
 		return;
 	}
 	p->asked = 0;
-	if (p->mail_id) {
+	if (!p->has_status || is_nobody(p->status.address)) {
+		/* Without an address nothing else is answered, and the user has to choose one. */
+		if (p->news & GN_NEWS_STATUS) {
+			p->asked = GN_STATUS;
+			gn_screen_ask(p->screen, GN_STATUS, now);
+		}
+	} else if (p->mail_id) {
 		p->asked = GN_REMOVE;
 		gn_screen_remove(p->screen, p->mail_id, now);
 	} else if (p->told) {
@@ -211,19 +222,20 @@ bool gn_post_reply(struct gn_post *p, const struct gn_reply *r, int64_t now)
 		p->news &= (uint8_t)~GN_NEWS_STATUS;
 		if (r->status == GN_OK) {
 			p->status = r->is.status;
+			p->has_status = true;
+			p->cb.changed(p->cb.ctx, GN_NO_BOX);
 		}
 		break;
 	default:
 		on_sent(p, r, now);
 	}
-	gn_post_run(p, now);
 	return true;
 }
 
 void gn_post_news(struct gn_post *p, uint8_t news)
 {
 	p->news |= news & (GN_NEWS_MAIL | GN_NEWS_OUTCOME | GN_NEWS_STATUS);
-	if (news & GN_NEWS_RESTARTED && !p->trouble) {
+	if (news & GN_NEWS_STATUS && !p->trouble) {
 		p->again_at = INT64_MIN; /* it may have an address now */
 	}
 }
