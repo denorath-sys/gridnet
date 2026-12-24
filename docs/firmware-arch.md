@@ -70,9 +70,9 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 6 KB of flash and 11 KB of RAM for the
-drivers of display and keyboard.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
-screens and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
+**The rest fits the GD32VF103, with some 3 KB of flash and 11 KB of RAM for the
+driver of the keyboard.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
+screens, the display and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
 
@@ -411,7 +411,7 @@ that has been written yet.
 | Architecture design | ✅ Complete |
 | Zephyr BSP / Device Tree | 📋 Planned — starts after PCB prototype |
 | ST7580 PLC driver | 📋 Planned |
-| LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
+| LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |

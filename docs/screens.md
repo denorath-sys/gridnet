@@ -5,10 +5,10 @@
 What the user sees and which keys do what. 80 by 25 characters, amber on black by night
 and black on white by day.
 Implemented in [`firmware/src/ui`](../firmware/src/ui/) and tried on a PC. It has not run on
-hardware: the drivers for the display and the keyboard are not written.
+hardware, and the driver for the keyboard is not written.
 
-The pictures are made by the code itself, with `make -C firmware/tests screens`. The
-display has a font of its own, so the letters will look a little different there.
+The pictures are made by the code itself, with `make -C firmware/tests screens`. They
+show the dots that the driver sends to the display.
 
 ## Messages
 
@@ -117,9 +117,9 @@ So in the shade the day colours are enough. In full sun the
 chosen display is hard to read; one of 1000 cd/m² costs twice as much
 ([`hardware/bom.md`](../hardware/bom.md)). Its data sheet does not say what it reflects, so the 2% are a guess.
 
-The five steps are for the driver to set: about 2, 8, 25, 55 and 100% of the backlight, as
-the eye sees steps in proportion. The Main Board has no line for it, so it has to be the
-PWM output of the RA8875.
+The five steps are about 2, 8, 25, 55 and 100% of the backlight, as
+the eye sees steps in proportion. The Main Board has no line for it, so the driver uses the
+PWM output of the RA8875 (jumper J16 of the display closed, J15 open).
 
 ## Rules
 
@@ -136,12 +136,28 @@ Texts are UTF-8 ([`protocol.md`](protocol.md)). The display shows one byte for e
 character, in ISO 8859-9: the letters of Turkish, English, German, French, Spanish and
 others in Western Europe. Greek, Cyrillic and Arabic arrive intact and show as `?`.
 
-The RA8875's own font has ISO 8859-1 in it (data sheet, `REG[21h]`). The six Turkish letters `ğ Ğ ı İ ş Ş` that are not in it
-have to be loaded into its memory for user-defined characters, which has room for 256. That is for the driver to do.
+The RA8875 has a font, but it is not used. Its letters are 8 by 16 dots, with capitals of some
+1.3 mm on this display, and the six Turkish letters `ğ Ğ ı İ ş Ş` are not in it. Ours is
+["10x20" of the X Window System](../firmware/src/display/font.h), which is in the public domain. Its capitals are
+13 dots high, about 1.7 mm. The 25 rows leave 19 dots for each, so the ring of `Å` lost one.
+
+## The driver
+
+[`firmware/src/display`](../firmware/src/display/display.h) sends one bit for each dot, and the RA8875 makes the two
+colours of the text from it (data sheet, BTE "Color Expansion"). The whole screen is 50 KB, some 60 ms at
+6.75 MHz without the pauses between the transfers; one line takes a twenty-fifth of that.
+
+- **The light goes on last**, so nobody sees what happens to be in the display's memory at first.
+- **If the display loses its settings**, after a disturbance or a short power failure, the driver can tell. Then it starts the display again and everything is drawn anew.
+- **If the display hangs or its cable is off**, the driver gives up after a limited wait, and the Terminal goes on without it.
+
+**To be tried on the hardware:** whether the RA8875 takes a row of 100 bytes in one go at 6.75 MHz. The data sheet
+does not say how much it can hold back, and the driver only asks between the rows.
 
 ## What it costs
 
-22 KB of flash, some 4 KB of that texts, and 1.6 KB of RAM, besides Forth. There is no copy of the
+22 KB of flash, some 4 KB of that texts, and 1.6 KB of RAM, besides Forth. The driver with its font takes another
+3.8 KB. There is no copy of the
 screen in RAM, because the display has one. So nothing can be read back from it: the
 interface draws from what is stored. The test compares the display after every key with
 one drawn anew.

@@ -4,7 +4,7 @@
  * pairing, applications, the Terminal itself. 80 by 25 characters. Plain C99, no RTOS, no allocation.
  *
  * It keeps no copy of the screen, as the display has one. gn_ui_redraw() makes
- * everything anew. Applications run in gn_ui_run().
+ * everything anew, light first. Applications run in gn_ui_run().
  *
  *     reply:    if (!gn_post_reply(&post, r, now)) { gn_ui_reply(&ui, r); }
  *     news:     gn_post_news(&post, news); gn_ui_news(&ui, news);
@@ -33,8 +33,7 @@ enum gn_look {
 	GN_LOOK_INVERSE,
 };
 
-/* The colours, one byte each: RRRGGGBB. GN_LOOK_INVERSE is `back` on ink[0], the
- * cursor ink[GN_LOOK_BRIGHT]. */
+/* The colours, one byte each: RRRGGGBB. GN_LOOK_INVERSE is `back` on ink[0]. */
 struct gn_palette {
 	uint8_t back, ink[3];
 };
