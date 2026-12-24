@@ -36,6 +36,14 @@
  * these have to wait for the next hour, or they could wear the flash out. */
 #define GN_PINS_STORED_AT_ONCE 32
 
+/* Each message kept is a write to flash, which lasts for so many. How many to
+ * take at once, and how many more per hour: from each acquaintance, and from all
+ * strangers together. */
+#define GN_MESSAGES_KNOWN 500
+#define GN_MESSAGES_KNOWN_PER_HOUR 120
+#define GN_MESSAGES_STRANGERS 300
+#define GN_MESSAGES_STRANGERS_PER_HOUR 240
+
 /* A peer as it is kept in flash. */
 struct gn_peer_record {
 	struct gn_addr addr;
@@ -53,7 +61,7 @@ struct gn_auth_callbacks {
 	 * numbers gn_auth_delivered() lists. For the hourly ones, and after a
 	 * new key. */
 	void (*store_peer)(void *ctx, uint8_t slot, const struct gn_peer_record *rec);
-	/* Add a number to `slot`, before the message is shown. */
+	/* Add a number to `slot`. */
 	void (*store_delivered)(void *ctx, uint8_t slot, uint32_t seq);
 	void (*store_week)(void *ctx, uint8_t hours);
 	/* Somebody signs as `addr` with another key than the one we know. Ask
@@ -69,6 +77,7 @@ struct gn_peer {
 	uint32_t order;            /* of pinning */
 	uint32_t window[GN_REPLAY_WINDOW / 32]; /* bit 0 is rec.highest, bit 1 the one before */
 	uint16_t messages;         /* entries in `number` */
+	uint16_t taken;            /* of GN_MESSAGES_KNOWN */
 	uint8_t flags;
 };
 
@@ -88,6 +97,7 @@ struct gn_auth {
 	uint32_t number[GN_MAX_DELIVERED_NUMBERS];
 	uint8_t number_of[GN_MAX_DELIVERED_NUMBERS]; /* slot */
 	uint16_t numbers;
+	uint16_t taken_by_strangers; /* of GN_MESSAGES_STRANGERS */
 	uint8_t week_hours;
 	uint8_t pins_left; /* see GN_PINS_STORED_AT_ONCE */
 	uint8_t next_pair;
@@ -128,6 +138,7 @@ bool gn_auth_impersonates_us(void *auth, const struct gn_packet *pkt);
 bool gn_auth_has_conflict(void *auth, struct gn_addr addr);
 enum gn_freshness gn_auth_freshness(void *auth, const struct gn_packet *pkt);
 enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *pkt);
+void gn_auth_message_kept(void *auth, const struct gn_packet *pkt);
 bool gn_auth_knows_key(void *auth, struct gn_addr addr);
 bool gn_auth_is_acquaintance(void *auth, struct gn_addr addr);
 void gn_auth_sign(void *auth, const struct gn_packet *pkt, uint8_t signature[GN_SIGNATURE_SIZE]);

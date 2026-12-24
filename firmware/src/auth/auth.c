@@ -531,6 +531,25 @@ enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *
 	if (was_delivered(a, slot_of(a, p), pkt->seq)) {
 		return GN_DUPLICATE;
 	}
+	if (acquainted(p) ? p->taken >= GN_MESSAGES_KNOWN : a->taken_by_strangers >= GN_MESSAGES_STRANGERS) {
+		return GN_LATER;
+	}
+	return GN_NEW;
+}
+
+void gn_auth_message_kept(void *auth, const struct gn_packet *pkt)
+{
+	struct gn_auth *a = auth;
+	struct gn_peer *p = find(a, pkt->src);
+
+	if (!p) {
+		return;
+	}
+	if (acquainted(p)) {
+		p->taken++;
+	} else {
+		a->taken_by_strangers++;
+	}
 	remember(a, p, pkt->seq);
 	/* Right away: a recording must not become news by a power cut. */
 	if (p->flags & STORED) {
@@ -538,7 +557,11 @@ enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *
 	} else {
 		store(a, p);
 	}
-	return GN_NEW;
+}
+
+static uint16_t less(uint16_t taken, uint16_t by)
+{
+	return (uint16_t)(taken > by ? taken - by : 0);
 }
 
 void gn_auth_tick(struct gn_auth *a)
@@ -549,9 +572,11 @@ void gn_auth_tick(struct gn_auth *a)
 		a->week_hours = 0;
 	}
 	a->pins_left = GN_PINS_STORED_AT_ONCE;
+	a->taken_by_strangers = less(a->taken_by_strangers, GN_MESSAGES_STRANGERS_PER_HOUR);
 	for (size_t i = 0; i < GN_MAX_PEERS; i++) {
 		struct gn_peer *p = &a->peer[i];
 
+		p->taken = less(p->taken, GN_MESSAGES_KNOWN_PER_HOUR);
 		if ((p->flags & HEARD) && !acquainted(p)) {
 			p->rec.hours++;
 			p->flags |= DIRTY;

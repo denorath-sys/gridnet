@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.5**
+**REV 0.6**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -14,6 +14,8 @@ about. Building it added D6–D8 and changed D2–D4; what changed is
 marked REV 0.2. REV 0.3 adds D9, limits on strangers. REV
 0.4 adds D10, encryption, which also changes D2. REV 0.5 comes from writing it
 in C: D7 now holds across a reboot, and D9 has a limit on what was missing one.
+REV 0.6 comes from storing it: in D7 a message is safe before it counts as
+delivered, and D9 limits how many are taken.
 
 ## Scope
 
@@ -301,10 +303,16 @@ Numbers are only recorded once the signature has been checked. Otherwise one
 forged packet with `SEQ` 2³²−1 would silence a node for good.
 
 **Across a reboot,** pins survive in flash, and since REV 0.5 the numbers of
-delivered messages do too, each written before its message is shown. Until then
+delivered messages do too. Until then
 they were only in RAM, and a message recorded a hundred days earlier, which a
 running node ignored, was shown as new after a restart. That matters on a
 device that restarts with every power cut.
+
+The order matters (REV 0.6): the message is stored first, then its number, and
+only then is it acknowledged. With the number first, a power cut between the two
+left a message that was acknowledged when it came again, and that nobody ever saw.
+Now it is shown twice in that case. A message for which there is no room is not
+acknowledged either, and its sender keeps it.
 
 Highest-seen numbers are saved every hour rather than on every packet, for the
 sake of the flash. A `ROUTE`, `BEACON` or `BROADCAST` captured since the last
@@ -354,6 +362,7 @@ own. All strangers share one, so a thousand identities are worth one.
 - **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
 - **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
 - **1024 delivered message numbers, of all senders together** (REV 0.5; it was 1024 for each of 256). When they run out, strangers lose theirs first, then whoever has the most. Losing the oldest number means that everything from that sender up to it is refused, never that it could be replayed.
+- **Messages kept** (REV 0.6), since each wears out the flash: 500 at once and 120 an hour from each acquaintance, 300 at once and 240 an hour from all strangers together. Whoever has more is put off, not refused: without an `ACK` the sender tries again.
 - **Eight key conflicts** waiting for the user (REV 0.5). The oldest makes room, and returns when that key is heard again.
 - **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
@@ -496,4 +505,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.5
+Last updated: 2026 — REV 0.6

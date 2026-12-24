@@ -111,7 +111,7 @@ class Pair:
             self.py.__init__(self.clock, ME, store=Store(secret=secret))
         self.c = CNode(ME, Store(secret=secret), lambda: self.clock.now, self._c_random,
                        lambda medium, frame, wanted: self.c_sent.append((medium.name, frame, wanted)),
-                       lambda medium, size: 1000 * (size * medium.per_byte), lambda pkt, trust: self.shown.append((pkt, trust)))
+                       lambda medium, size: 1000 * (size * medium.per_byte), lambda pkt, trust: self.shown.append((pkt, trust)) or True)
         hourly = self.py.auth.tick
         self.py.auth.tick = lambda: (hourly(), self.c.auth.tick())
         for name, channel in zip(("plc_medium", "wifi_medium"), channels):

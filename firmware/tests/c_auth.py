@@ -5,6 +5,7 @@ import ctypes
 import dataclasses
 import types
 
+from c_storage import CStorage
 from test_against_simulator import CAddr, CPacket, c_addr, lib, to_c
 
 from gridnet_sim.address import Address
@@ -14,7 +15,7 @@ ctx, u8, u32, flag = ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint32, ctypes.c_
 u8p, auth, packet = ctypes.POINTER(u8), ctypes.c_void_p, ctypes.POINTER(CPacket)
 MAX_PEERS = 256
 TRUST = [None, Trust.UNSIGNED, Trust.UNKNOWN, Trust.FIRST_CONTACT, Trust.PINNED]
-FRESHNESS = [Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD]
+FRESHNESS = [Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD, Freshness.LATER]
 
 
 class CRecord(ctypes.Structure):
@@ -48,6 +49,7 @@ for name, result, arguments in (
     ("gn_auth_has_conflict", flag, [auth, CAddr]),
     ("gn_auth_freshness", ctypes.c_int, [auth, packet]),
     ("gn_auth_message_freshness", ctypes.c_int, [auth, packet]),
+    ("gn_auth_message_kept", None, [auth, packet]),
     ("gn_auth_knows_key", flag, [auth, CAddr]),
     ("gn_auth_is_acquaintance", flag, [auth, CAddr]),
     ("gn_auth_sign", None, [auth, packet, ctypes.c_char_p]),
@@ -103,11 +105,12 @@ class CAuth:
         self.public_key = bytes(lib.gn_auth_public_key(self._a)[:32])
         flash = getattr(store, "flash", None)
         self.flash = {slot: (rec, set(seqs)) for slot, (rec, seqs) in flash.items()} if flash is not None else {}
-        for slot, (rec, seqs) in list(self.flash.items()):
-            lib.gn_auth_load_peer(self._a, slot, ctypes.byref(CRecord.from_buffer_copy(rec)))
-            for seq in seqs:
-                lib.gn_auth_load_delivered(self._a, slot, seq)
-        lib.gn_auth_load_week(self._a, store.week_hours)
+        self.storage = CStorage.switched_on(own, store)
+        self.storage.load_auth(self._a)
+        found = {slot: (bytes(rec), set(self._numbers(slot))) for slot, rec in self._records()}
+        for slot in found.keys() - self.flash.keys():
+            lib.peek_forget(self._a, slot)  # a test wanted it gone
+        assert {slot: found[slot] for slot in self.flash} == self.flash, (found, self.flash)
         pins, hours = dict(store.pins), dict(store.hours)
         store.flash = self.flash
         store.pins = Live(lambda: self._field(lambda r: bytes(r.key)), self._set_key, self._forget)
@@ -122,12 +125,15 @@ class CAuth:
 
     def _store_peer(self, _, slot, rec):
         self.flash[slot] = (bytes(rec[0]), set(self._numbers(slot)))
+        self.storage.store_peer(slot, rec)
 
     def _store_delivered(self, _, slot, seq):
         self.flash[slot][1].add(seq)
+        self.storage.store_delivered(slot, seq)
 
     def _store_week(self, _, hours):
         self.store.week_hours = hours
+        self.storage.store_week(hours)
 
     def _conflict(self, _, addr, known, offered):
         self.shown.append((Address(*addr.b), bytes(known[:32]), bytes(offered[:32])))
@@ -195,6 +201,9 @@ class CAuth:
 
     def message_freshness(self, pkt):
         return FRESHNESS[lib.gn_auth_message_freshness(self._a, ctypes.byref(to_c(pkt)))]
+
+    def message_kept(self, pkt):
+        lib.gn_auth_message_kept(self._a, ctypes.byref(to_c(pkt)))
 
     def is_acquaintance(self, addr):
         return lib.gn_auth_is_acquaintance(self._a, c_addr(addr))

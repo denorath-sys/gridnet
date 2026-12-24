@@ -14,6 +14,8 @@ static uint32_t range;
 static struct gn_node *n;
 static struct gn_message stored[GN_MAX_OUTBOX]; /* free if len is 255 */
 static uint32_t last_seq, reserved_seq;
+static bool owed, asked; /* store_seq() failed; was called */
+static bool is_new, kept, may_acknowledge; /* the last message to us */
 static unsigned sent, delivered, settled, repeated, full;
 static struct gn_claim claims[8];
 static uint32_t sum; /* of all that was sent; the same on every machine */
@@ -57,6 +59,8 @@ static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data,
 	assert(gn_packet_decode(&pkt, copy, len) == 0);
 	assert(pkt.relayed == (memcmp(pkt.src.b, n->cfg.address.b, 4) != 0));
 	if (!pkt.relayed) {
+		assert(pkt.seq < reserved_seq); /* or it would be used again after a reboot */
+		assert(pkt.type != GN_ACK || may_acknowledge);
 		assert(pkt.type == GN_MSG || pkt.type == GN_APP_DATA || pkt.type >= GN_GAME_STATE || pkt.seq >= last_seq);
 		last_seq = pkt.seq > last_seq ? pkt.seq : last_seq;
 	}
@@ -78,9 +82,14 @@ static uint32_t on_random(void *ctx, uint32_t max)
 
 static enum gn_trust on_judge(void *ctx, const struct gn_packet *pkt)
 {
+	const enum gn_trust trust = (enum gn_trust)rnd(5);
+
 	(void)ctx;
-	return pkt->signature || pkt->type == GN_MSG || pkt->type == GN_ACK ? (enum gn_trust)rnd(5)
-									    : GN_TRUST_UNSIGNED;
+	if (!pkt->signature && pkt->type != GN_MSG && pkt->type != GN_APP_DATA && pkt->type != GN_ACK) {
+		return GN_TRUST_UNSIGNED;
+	}
+	/* What is sealed for us is from whom it says, or from nobody. */
+	return trust == GN_TRUST_UNSIGNED && memcmp(pkt->dst.b, n->cfg.address.b, 4) == 0 ? GN_TRUST_PINNED : trust;
 }
 
 static enum gn_freshness on_freshness(void *ctx, const struct gn_packet *pkt)
@@ -88,6 +97,17 @@ static enum gn_freshness on_freshness(void *ctx, const struct gn_packet *pkt)
 	(void)ctx;
 	(void)pkt;
 	return rnd(4) ? GN_NEW : (enum gn_freshness)rnd(3);
+}
+
+static enum gn_freshness on_message_freshness(void *ctx, const struct gn_packet *pkt)
+{
+	const enum gn_freshness fresh = rnd(2) ? GN_NEW : (enum gn_freshness)rnd(4);
+
+	(void)ctx;
+	(void)pkt;
+	is_new = fresh == GN_NEW;
+	may_acknowledge = fresh == GN_DUPLICATE;
+	return fresh;
 }
 
 static bool on_packet_question(void *ctx, const struct gn_packet *pkt)
@@ -133,6 +153,7 @@ static bool on_store(void *ctx, const struct gn_message *msg, const uint8_t *tex
 {
 	(void)ctx;
 	(void)text;
+	assert(msg->seq < reserved_seq);
 	for (size_t i = 0; i < GN_MAX_OUTBOX; i++) {
 		if (stored[i].len == 255) {
 			stored[i] = *msg;
@@ -160,11 +181,17 @@ static void on_store_age(void *ctx, uint32_t seq, uint32_t age)
 	find_stored(seq)->age = age;
 }
 
-static void on_store_seq(void *ctx, uint32_t seq)
+static bool on_store_seq(void *ctx, uint32_t seq)
 {
 	(void)ctx;
+	owed = rnd(20) == 0;
+	asked = true;
+	if (owed) {
+		return false;
+	}
 	assert(seq > last_seq && seq > reserved_seq);
 	reserved_seq = seq;
+	return true;
 }
 
 static void on_store_introduced(void *ctx)
@@ -172,7 +199,15 @@ static void on_store_introduced(void *ctx)
 	(void)ctx;
 }
 
-static void on_deliver(void *ctx, const struct gn_packet *pkt, enum gn_trust trust)
+static void on_message_kept(void *ctx, const struct gn_packet *pkt)
+{
+	(void)ctx;
+	(void)pkt;
+	assert(kept);
+	may_acknowledge = true;
+}
+
+static bool on_deliver(void *ctx, const struct gn_packet *pkt, enum gn_trust trust)
 {
 	uint32_t total = 0;
 
@@ -182,6 +217,12 @@ static void on_deliver(void *ctx, const struct gn_packet *pkt, enum gn_trust tru
 		total += pkt->payload[i];
 	}
 	delivered += total != 1;
+	kept = rnd(8);
+	if (pkt->type == GN_MSG || pkt->type == GN_APP_DATA) {
+		assert(is_new);
+		is_new = false;
+	}
+	return kept;
 }
 
 static void on_settled(void *ctx, uint32_t seq, bool acknowledged)
@@ -288,7 +329,8 @@ static void one_round(int round)
 	struct gn_node_config cfg = {
 		.introduced = round % 2,
 		.cb = {NULL, on_transmit, on_airtime, on_random, on_judge, on_packet_question, on_address_question,
-		       on_freshness, on_freshness, on_address_question, on_address_question, on_sign, on_seal, on_open,
+		       on_freshness, on_message_freshness, on_message_kept, on_address_question, on_address_question,
+		       on_sign, on_seal, on_open,
 		       on_store, on_load, on_store_age, on_store_seq, on_store_introduced, on_deliver, on_settled},
 	};
 	int64_t now = round % 3 ? rnd(1000000) : INT64_C(1) << 33; /* four months */
@@ -302,6 +344,7 @@ static void one_round(int round)
 		}
 		last_seq = 0;
 		reserved_seq = 1;
+		owed = false;
 	}
 	cfg.seq = reserved_seq;
 	gn_node_init(n, &cfg, now);
@@ -329,7 +372,12 @@ static void one_round(int round)
 					     now) == GN_ERR_OUTBOX_FULL;
 		}
 		if (rnd(40) == 0) {
-			gn_node_broadcast(n, text, rnd(GN_BROADCAST_TEXT_MAX + 2), now);
+			const bool was_owed = owed;
+
+			asked = false;
+			if (gn_node_broadcast(n, text, rnd(GN_BROADCAST_TEXT_MAX + 2), now) == 0) {
+				assert(asked || !was_owed); /* not silent for good */
+			}
 		}
 		for (int i = 0; i < 8; i++) {
 			(void)gn_node_still_wanted(n, (enum gn_interface)(i % 2), claims[i], now);

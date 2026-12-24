@@ -16,10 +16,10 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean stress stress_router stress_node stress_auth $(TESTS)
-test: stress stress_router stress_node stress_auth $(TESTS)
+.PHONY: test clean stress stress_router stress_node stress_auth stress_storage $(TESTS)
+test: stress stress_router stress_node stress_auth stress_storage $(TESTS)
 
-stress stress_router stress_node stress_auth: %: build/%
+stress stress_router stress_node stress_auth stress_storage: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so

@@ -1,10 +1,20 @@
 import hashlib
 import random
 import unittest
+from dataclasses import replace
 
 from gridnet_sim import ed25519, quota
 from gridnet_sim.address import BROADCAST, Address
-from gridnet_sim.auth import ACQUAINTED_AFTER, MAX_PINS, MAX_REMEMBERED, Authenticator, Freshness, Store
+from gridnet_sim.auth import (
+    ACQUAINTED_AFTER,
+    MAX_PINS,
+    MAX_REMEMBERED,
+    MESSAGES_FROM_ACQUAINTANCE,
+    MESSAGES_FROM_STRANGERS,
+    Authenticator,
+    Freshness,
+    Store,
+)
 from gridnet_sim.medium import Medium
 from gridnet_sim.node import Node
 from gridnet_sim.packet import MessageType, Packet
@@ -247,6 +257,52 @@ class TestTables(QuotaCase):
         self.assertIsNotNone(self.a.router.path_to(_addr(77)))
 
 
+def take(auth, pkt):
+    """What a node does with a message, as many hours later as it takes."""
+    while (fresh := auth.message_freshness(pkt)) is Freshness.LATER:
+        auth.tick()
+    if fresh is Freshness.NEW:
+        auth.message_kept(pkt)
+    return fresh
+
+
+class TestMessages(unittest.TestCase):
+    """Each one kept wears out the flash."""
+
+    def setUp(self):
+        self.friend = _addr(2)
+        self.auth = Authenticator(_addr(1), Store(secret=bytes(32), pins={_addr(i): bytes(32) for i in range(2, 50)},
+                                                  hours={self.friend: ACQUAINTED_AFTER}))
+        self.seq = 0
+
+    def takes(self, src):
+        """How many it will have now."""
+        for count in range(10_000):
+            self.seq += 1
+            pkt = Packet(src=src, dst=_addr(1), seq=self.seq, type=MessageType.MSG)
+            self.auth.freshness(pkt)
+            if self.auth.message_freshness(pkt) is Freshness.LATER:
+                return count
+            self.auth.message_kept(pkt)
+
+    def test_strangers_share_and_an_acquaintance_has_its_own(self):
+        self.assertEqual(self.takes(_addr(3)), MESSAGES_FROM_STRANGERS[0])
+        self.assertEqual(self.takes(_addr(4)), 0)
+        self.assertEqual(self.takes(self.friend), MESSAGES_FROM_ACQUAINTANCE[0])
+        self.auth.tick()
+        self.assertEqual(self.takes(_addr(4)), MESSAGES_FROM_STRANGERS[1])
+        self.assertEqual(self.takes(self.friend), MESSAGES_FROM_ACQUAINTANCE[1])
+
+    def test_one_that_was_put_off_is_new_later_and_one_that_was_kept_is_still_acknowledged(self):
+        self.takes(_addr(3))
+        kept = Packet(src=_addr(3), dst=_addr(1), seq=self.seq - 1, type=MessageType.MSG)
+        put_off = replace(kept, seq=self.seq)
+        self.assertIs(self.auth.message_freshness(kept), Freshness.DUPLICATE)
+        self.assertIs(self.auth.message_freshness(put_off), Freshness.LATER)
+        self.auth.tick()
+        self.assertIs(self.auth.message_freshness(put_off), Freshness.NEW)
+
+
 class TestAcquaintance(QuotaCase):
     def test_takes_a_day_of_being_heard_and_survives_a_reboot(self):
         self.sim.run((ACQUAINTED_AFTER - 1) * HOUR)
@@ -273,7 +329,7 @@ class TestAcquaintance(QuotaCase):
         def check(seq):
             pkt = Packet(src=_addr(2), dst=_addr(1), seq=seq, type=MessageType.MSG)
             auth.freshness(pkt)
-            return auth.message_freshness(pkt)
+            return take(auth, pkt)
 
         for seq in range(1, 3 * MAX_REMEMBERED):
             self.assertIs(check(seq), Freshness.NEW)
@@ -289,7 +345,7 @@ class TestAcquaintance(QuotaCase):
         def check(src, seq):
             pkt = Packet(src=src, dst=_addr(1), seq=seq, type=MessageType.MSG)
             auth.freshness(pkt)
-            return auth.message_freshness(pkt)
+            return take(auth, pkt)
 
         for seq in range(1, 1000, 2):
             check(friend, seq)

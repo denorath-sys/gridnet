@@ -89,10 +89,11 @@ struct gn_node_callbacks {
 	 * the pinned one? Then the user knows, and there is nothing to find out. */
 	bool (*has_conflict)(void *ctx, struct gn_addr addr);
 	/* Only asked about packets that are signed or sealed by a pinned key:
-	 * record the number, and say whether it was just sent, or whether this
-	 * message has not been delivered before. */
+	 * record the number and say whether it was just sent; say whether this
+	 * message has not been delivered before; and record that it now has. */
 	enum gn_freshness (*freshness)(void *ctx, const struct gn_packet *pkt);
 	enum gn_freshness (*message_freshness)(void *ctx, const struct gn_packet *pkt);
+	void (*message_kept)(void *ctx, const struct gn_packet *pkt);
 	bool (*knows_key)(void *ctx, struct gn_addr addr);
 	bool (*is_acquaintance)(void *ctx, struct gn_addr addr);
 
@@ -109,14 +110,18 @@ struct gn_node_callbacks {
 	bool (*store)(void *ctx, const struct gn_message *msg, const uint8_t *text);
 	bool (*load)(void *ctx, uint32_t seq, uint8_t *text);
 	void (*store_age)(void *ctx, uint32_t seq, uint32_t age);
-	/* The first number not to be used after a reboot. */
-	void (*store_seq)(void *ctx, uint32_t seq);
+	/* The first number not to be used after a reboot. False if that could not
+	 * be stored: nothing of ours is sent until it is, because a number that is
+	 * used twice gives away what it encrypts. */
+	bool (*store_seq)(void *ctx, uint32_t seq);
 	void (*store_introduced)(void *ctx);
 
 	/* --- The user --- */
 	/* A message, broadcast or game packet has arrived. `pkt` holds its text,
-	 * without key or encryption, and is only valid during the call. */
-	void (*deliver)(void *ctx, const struct gn_packet *pkt, enum gn_trust trust);
+	 * without key or encryption, and is only valid during the call. Keep it
+	 * where a power cut cannot reach it before returning true. Otherwise the
+	 * message is not acknowledged, and comes again. */
+	bool (*deliver)(void *ctx, const struct gn_packet *pkt, enum gn_trust trust);
 	/* A message of ours was acknowledged, or given up. Erase it. */
 	void (*settled)(void *ctx, uint32_t seq, bool acknowledged);
 };
@@ -221,6 +226,7 @@ struct gn_node {
 	uint8_t attached;  /* bit per interface */
 	uint8_t announced; /* bit per interface: our key has gone out on it */
 	bool introduced;
+	bool muted; /* store_seq() failed */
 	bool met_somebody;
 	struct gn_addr met;
 
