@@ -8,10 +8,10 @@ Thank you for your interest in GRIDNET. This is an open hardware project at the 
 
 | Area | What's Needed |
 |---|---|
-| **Hardware / PCB** | Review of schematics, PCB layout, component selection |
+| **Hardware / PCB** | Review of the two finished boards before they are made; the keyboard's board |
 | **ST7580 / PLC** | Real-world field experience with powerline communication |
 | **Firmware** | Zephyr RTOS, RISC-V BSP, ST7580 driver development |
-| **Forth VM** | Interpreter implementation, standard library design |
+| **Forth VM** | Applications, and ideas for the standard library. The interpreter exists |
 | **Testing** | Anyone willing to run a node in their building |
 | **Documentation** | Translations, corrections, improvements |
 
@@ -97,10 +97,10 @@ Types:
 
 Examples:
 ```
-fix: correct IRF540 gate resistor value in BOM
+fix: correct a resistor value in the BOM
 docs: add FAQ section to electrical-safety.md
 hardware: update protection circuit notes for MOV rating
-protocol: clarify MASTER_ALIVE timeout behavior
+protocol: clarify when a route expires
 ```
 
 ---
@@ -118,7 +118,7 @@ protocol: clarify MASTER_ALIVE timeout behavior
 By contributing to GRIDNET, you agree that your contributions will be licensed under the same license as the project:
 
 - Hardware designs and documentation: [CERN-OHL-W-2.0](LICENSE)
-- Firmware (when released): GPL-3.0
+- Firmware: GPL-3.0
 
 ---
 

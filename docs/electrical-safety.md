@@ -1,5 +1,5 @@
 GRIDNET — Electrical Safety and Regulatory Analysis
-REV 0.6
+REV 0.7
 
 Overview
 --------
@@ -8,6 +8,9 @@ GRIDNET couples a low-voltage signal onto household mains wiring in the
 CENELEC signalling band, through a transformer, to carry data between
 adapters. This document covers what that means for connected equipment,
 for people, and for regulatory compliance.
+
+**REV 0.7 corrects the signal limit:** the one given so far is for the A-band, which
+GRIDNET does not use. See "EN 50065-1 signal levels".
 
 **REV 0.6 is a correction.** Every earlier revision of this document was
 written around a 24V AC "inverter mode" in which one adapter energised the
@@ -26,7 +29,7 @@ with it:
 
 What replaces it: the adapter is powered from the Terminal's battery over
 a detachable cable during an outage, and the signal is driven by the
-ST7580's own integrated power amplifier at a level the standard permits.
+ST7580's own integrated power amplifier at a level that the firmware has to keep within the standard.
 
 Regulatory compliance
 ---------------------
@@ -39,11 +42,21 @@ output level **shall not exceed 134 dB(µV) at 9 kHz, decreasing linearly
 with the logarithm of frequency to 120 dB(µV) at 95 kHz** — that is
 5 Vrms falling to 1 Vrms.
 
-GRIDNET's transmitter is the ST7580's integrated power amplifier, rated
-at 14 V p-p (datasheet DocID022644 Rev 2), which is 4.95 Vrms.
-STMicroelectronics sized the part to land on the limit; the design's job
-is to not exceed it, and the hardware current limit described in
-hardware/pcb/plc-board/README.md provides a backstop.
+**That is not the limit for GRIDNET, which does not use the A-band.** Earlier
+revisions of this document applied it anyway. For 95–148.5 kHz the standard
+has two classes of equipment, 122 for general use and 134 for industry.
+Class 122 would mean 122 dB(µV), or **1.26 Vrms**. We have this from summaries, not from the
+text of the standard, and it has to be checked there.
+
+GRIDNET's transmitter is the ST7580's integrated power amplifier. At full
+level it delivers 14 V p-p (datasheet DocID022644 Rev 2), which is 4.95 Vrms:
+**about 12 dB too much for class 122.** So it must not run at full level. The
+chip can be turned down by up to 31 dB with its `TX_GAIN` parameter, so
+this is the firmware's job, and no part has to change. The driver for the ST7580 does not
+exist yet. The hardware current limit described in
+hardware/pcb/plc-board/README.md protects the chip and does not hold the
+voltage below the limit. The reach of the powerline has to be estimated for
+the lower level.
 
 A 24V injection would have been 5 to 24 times over this limit depending
 on frequency. It is not in the design any more.
@@ -95,7 +108,7 @@ EN 50065-1 rather than above it.
 | HomePlug AV | 1.8–30 MHz | ~1V | 2005 (HomePlug 1.0 from 2001) |
 | G.hn | 2–100 MHz | ~1V | 2009 |
 | Smart meter (DLMS) | 9–95 kHz | ~1V | 1990s |
-| GRIDNET | 95–148.5 kHz | ≤5 Vrms, EN 50065-1 limited | — |
+| GRIDNET | 95–140 kHz | ≤1.26 Vrms planned (class 122, to be confirmed) | — |
 
 Galvanic isolation
 ------------------
@@ -187,6 +200,6 @@ keeps it alive long enough to tell the Terminal that mains has gone so the
 Terminal can prompt for the cable. Networking continues normally on
 battery power; nothing is injected onto the wire.
 
-Last updated: 2026 — REV 0.6
+Last updated: 2026 — REV 0.7
 See also: docs/plc-adapter-power.md — the power architecture and the
 analysis behind this revision
