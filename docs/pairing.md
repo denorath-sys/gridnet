@@ -112,7 +112,7 @@ an Adapter 368.
 
 ## Open
 
-- **How long the supercapacitor keeps the Adapter running after it is unplugged.** At 0.4 W it should be some 16 seconds. The green light is on the same supply, so it tells; this has not been measured.
+- **How long the supercapacitor keeps the Adapter running after it is unplugged.** It should be some 5 seconds. The green light is on the same supply, so it tells; this has not been measured.
 - **Whether Wi-Fi does what we expect of it.** The driver is written and has not run on a board.
 
 ---

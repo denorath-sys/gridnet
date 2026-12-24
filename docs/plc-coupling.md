@@ -1,5 +1,5 @@
 GRIDNET — PLC Line Coupling
-REV 0.1
+REV 0.2
 
 Board 1's last open block: the network between the ST7580's power amplifier
 and the mains. This document is the analysis behind every component value in
@@ -56,6 +56,22 @@ So AN4068's values cannot be copied. Its whole passband sits below ours: a
 receive filter centred on 80 kHz puts 140 kHz two-thirds of the way down its
 skirt. What *can* be copied is the topology, the equations, and the design
 ratios — which is what was done.
+
+What was missing until REV 0.2
+------------------------------
+
+REV 0.1 was written without AN4068's figures 4 to 6: only the text could be read. What the text does not say was missing on the
+board, and it would not have worked. With the figures at hand:
+
+| Missing | What would have happened | Now |
+|---|---|---|
+| **Bias of the amplifier.** It has one supply, so it has to idle in the middle | The filter's DC gain of 4.3 took it to 10.8 V of 12: hardly any signal, distorted | `C25` blocks the DC of `TX_OUT`, `R23`/`R24` give VCC/2, `C27` makes the DC gain 1 |
+| **Stability** | 17° of phase margin by our calculation, so it might oscillate | `C28` 27 pF and `C29` 4.7 pF: 87° |
+| **Clamps** | A surge through `C17` goes into the chip | `D9`, `D10` to VCC and VSSA, `D11` on the receiving side, `D1` at the transformer |
+| **`C24`**, 10 nF before `RX_IN` | The chip biases this pin itself; the coil shorted that to ground | In series |
+
+The three capacitors in the signal's way cost 1.9 dB at 110 kHz. The gain in the firmware stays at 18, and
+[`electrical-safety.md`](electrical-safety.md) has the new level.
 
 Retuning method
 ----------------
@@ -134,22 +150,21 @@ series resistor — sets the selectivity, so it stays in the expression.
 | | AN4068 | GRIDNET |
 |---|---|---|
 | Series R | R5 = 150 Ω | `R20` = 150 Ω |
-| Inductor | L2 = 220 µH | `L2` = 150 µH |
+| Inductor | L2 = 220 µH | `L2` = 150 µH, 6.1 Ω |
 | Capacitor | C3 = 18 nF | `C15` = 12 nF |
 | f_c | 80 kHz | **118.6 kHz** |
-| Q | 1.3 | **1.31** |
+| Q | 1.3 | **1.25** |
 | −3 dB bandwidth | ~62 kHz | **~90 kHz** |
 
 95–140 kHz sits inside that with room on both sides. Solving Q and f_c
 together for the new centre lands on 150 Ω unchanged with a 150 µH/12 nF
 pair, which is the E-series-friendly answer and one fewer value to justify.
 
-**No DC blocking capacitor**, and none in AN4068 either. `RX_IN`'s absolute
-maximum range is −(VCCA+0.3) to VCC+0.3 (datasheet section 3.1): it is
-specified to swing *below* ground, so the pin is meant to sit at 0 V DC. The
-`V(RX_IN) BIAS = VCCA/2` line in the electrical table describes the internal
-PGA node, not what the pin wants externally. The transformer primary would
-ground the pin through its own winding regardless.
+The coil that can be bought in this size has 6.1 Ω and not the 2 Ω of AN4068's. That costs 0.4 dB of what is received and some
+selectivity. There are others of 15 Ω, which are worse.
+
+**A DC blocking capacitor**, `C24`, stands before `RX_IN`. REV 0.1 said that AN4068 had none and that the pin wanted 0 V. Its
+figure 5 has one: the chip holds the pin at VCCA/2 itself.
 
 Line coupling
 --------------

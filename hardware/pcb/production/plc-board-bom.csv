@@ -1,0 +1,58 @@
+Comment,Designator,Footprint,LCSC Part #,Quantity,Buy at,Note
+Jianghai ECR1CLY221MLL080011 (16V 8mm),C1,CP_Radial_D8.0mm_P3.50mm,C233125,1,LCSC,
+Yageo CC0603KRX7R9BB104 (50V X7R),"C2,C3,C4,C5,C11,C22,C23,C25,C27,C30,C34",C_0603_1608Metric,C14663,11,LCSC,
+Samsung CL21A106KAYNNNE (25V X5R),"C6,C20,C21,C31,C32",C_0805_2012Metric,C15850,5,LCSC,
+Eaton PHV-5R4V155-R,C7,CP_Eaton_PHV-5R4V155-R,,1,Mouser,Compare its pins with the footprint before soldering: 11.8 mm apart
+Samsung CL31A226KAHNNNE (25V X5R),"C8,C9",C_1206_3216Metric,C12891,2,LCSC,
+Rubycon 25YXF100MEFC6.3X11 (25V 6.3mm),C10,CP_Radial_D6.3mm_P2.50mm,C108856,1,LCSC,
+Samsung CL10C102JB8NNNC,C12,C_0603_1608Metric,C163508,1,LCSC,C0G and nothing else: it is part of a filter
+Samsung CL10C680JB8NNNC,"C13,C14",C_0603_1608Metric,C28262,2,LCSC,C0G and nothing else
+CCTC TCC0603X7R123K500CT (50V),C15,C_0603_1608Metric,C376809,1,LCSC,
+Fenghua 1210B106K500NT (X7R),C16,C_1210_3225Metric,C116808,1,LCSC,X7R is as good or better
+Faratronic C44R1154K6SC000 (330VAC),C17,C_Rect_L18.0mm_W8.0mm_P15.00mm_FKS3_FKP3,C5121883,1,LCSC,Safety part: X1 with approvals. Low stock
+Samsung CL10B105KA8NNNC (25V X7R),C18,C_0603_1608Metric,C29936,1,LCSC,
+Kyocera AVX TAJB226K010RNJ,C19,CP_EIA-3528-21_Kemet-B,C7198,1,LCSC,Tantalum: the regulator needs its resistance. The stripe is plus
+Fenghua 0603B103K500NT (X7R),C24,C_0603_1608Metric,C57112,1,LCSC,
+Samsung CL31A106KBHNNNE (50V X5R),C26,C_1206_3216Metric,C13585,1,LCSC,
+Samsung CL10C270JB8NNNC,C28,C_0603_1608Metric,C1656,1,LCSC,C0G and nothing else
+Fenghua 0603CG4R7C500NT,C29,C_0603_1608Metric,C1669,1,LCSC,C0G and nothing else
+Samsung CL21A475KAQNNNE (25V X5R),C33,C_0805_2012Metric,C1779,1,LCSC,
+Samsung CL10C101JB8NNNC,C35,C_0603_1608Metric,C14858,1,LCSC,
+JKSEMI P6KE15CA,D1,D_5W_P10.16mm_Horizontal,C362164,1,LCSC,CA: works both ways. It sits behind C17 and not across the mains
+any 5mm green LED,D2,LED_D5.0mm,,1,anywhere,The flat side is minus
+any 5mm amber LED,D3,LED_D5.0mm,,1,anywhere,
+any 5mm blue LED,D4,LED_D5.0mm,,1,anywhere,
+MDD SS34 (SMA),"D5,D6,D7,D8",D_SMA,C8678,4,LCSC,The stripe is minus
+ST STPS1L30A,"D9,D10",D_SMA,C157388,2,LCSC,The stripe is minus
+"Nexperia PESD5V0S1BA,115",D11,D_SOD-323,C19224,1,LCSC,
+Holder XFCN PTF-77 with its cover,F1,Fuseholder_Cylinder-5x20mm_Stelvio-Kontek_PTF78_Horizontal_Open,C717030,1,LCSC,"And the fuse: Littelfuse 0215001.MXP, C142715: ceramic, slow, 1A, breaks 1500A. No glass fuse"
+Murata BLM21PG300SN1D,FB1,L_0805_2012Metric,C16903,1,LCSC,
+Murata BLM21PG331SN1D,FB2,L_0805_2012Metric,C74764,1,LCSC,
+Wuerth 691311400102,J1,TerminalBlock_Wuerth_691311400102_P7.62mm,,1,Mouser,And its plug: Wuerth 691351400002
+pin header 1x6 2.54mm,J2,PinHeader_1x06_P2.54mm_Vertical,,1,anywhere,
+Korean Hroparts TYPE-C-31-M-12,J4,USB_C_Receptacle_HRO_TYPE-C-31-M-12,C165948,1,LCSC,
+Cenker CKCS6028-22uH/M (1.8A),L1,L_6.3x6.3_H3,C354622,1,LCSC,
+TDK NLCV32T-151K-EFD (6.1 ohm),L2,L_1210_3225Metric,C295220,1,LCSC,Not NLV32T: that one has 15 ohm
+Wuerth 7447779112 (2.4A 58 mohm),L3,L_7.3x7.3_H4.5,,1,Mouser,
+any 0.25W axial resistor,"R1,R2,R3",R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,3,anywhere,
+Uni-Royal 0603WAF1002T5E (1%),"R4,R5,R6,R7,R8,R19,R21,R25,R26,R27,R28,R32,R33,R34,R35,R36",R_0603_1608Metric,C25804,16,LCSC,
+Uni-Royal 0603WAF5101T5E (1%),"R9,R10,R16",R_0603_1608Metric,C23186,3,LCSC,
+Uni-Royal 1206W4F1000T5E,R11,R_1206_3216Metric,C17901,1,LCSC,
+Uni-Royal 0603WAF2002T5E (1%),R12,R_0603_1608Metric,C4184,1,LCSC,
+Uni-Royal 0603WAF1001T5E (1%),"R13,R15",R_0603_1608Metric,C21190,2,LCSC,
+Uni-Royal 0603WAF2700T5E (1%),R14,R_0603_1608Metric,C22966,1,LCSC,
+Uni-Royal 0603WAF2202T5E (1%),R17,R_0603_1608Metric,C31850,1,LCSC,
+Uni-Royal 0603WAF3302T5E (1%),R18,R_0603_1608Metric,C4216,1,LCSC,
+Uni-Royal 0603WAF1500T5E (1%),R20,R_0603_1608Metric,C22808,1,LCSC,
+Vishay VR25000001004JR500 (1600V),R22,R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,1,Mouser,High-voltage type. An ordinary resistor of this size is not safe here
+Uni-Royal 0603WAF4702T5E (1%),"R23,R24",R_0603_1608Metric,C25819,2,LCSC,
+Uni-Royal 0603WAF6802T5E (1%),R29,R_0603_1608Metric,C23231,1,LCSC,
+Uni-Royal 0603WAF1003T5E (1%),R30,R_0603_1608Metric,C25803,1,LCSC,
+TDK B72220S0271K101,RV1,RV_Disc_D21.5mm_W7.5mm_P10mm,C125564,1,LCSC,
+Wuerth 750510231,T1,Transformer_Wuerth_750510231,,1,Mouser,Barrier to the mains: no substitute. Ask Wuerth for its impulse voltage
+Hi-Link HLK-5M05,U1,Converter_ACDC_Hi-Link_HLK-5Mxx,C209907,1,LCSC,Barrier to the mains: buy from LCSC or Hi-Link and not from a marketplace
+Espressif ESP32-C3-MINI-1-H4X,U2,ESP32-C3-MINI-1,C41349510,1,LCSC,The N4 of earlier lists is no longer recommended by Espressif and out of stock
+AMS AMS1117-3.3 (SOT-223),U3,SOT-223-3_TabPin2,C6186,1,LCSC,
+ST ST7580,U4,QFN-48-1EP_7x7mm_P0.5mm_EP5.1x5.1mm,C717618,1,Mouser,LCSC lists it and had none in stock
+Aerosemi MT3608,U5,SOT-23-6,C84817,1,LCSC,
+YXC X49SM8MSD2SI (HC-49S 20pF),Y1,Crystal_SMD_HC49-SD,C106809,1,LCSC,

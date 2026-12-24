@@ -116,15 +116,15 @@ Three sources feed one 5V rail, ORed with Schottky diodes:
                        ├──►┤◄── 5V rail ──┬──► AMS1117-3.3 ──► +3V3 (ESP32-C3, ST7580 VDDIO)
   Terminal ─► USB-C ───┘                  │
                                           └──► boost ──► +12V ──► ST7580 VCC
-                                     10Ω ─┴─ supercap (hold-up)
+                                     100Ω ─┴─ supercap (hold-up)
 ```
 
 - **Schottky ORing** rather than an ideal-diode controller, consistent with
   this BOM's price point. Costs ~0.3V, leaving ~4.7V, which is above the
   boost's input minimum and leaves the AMS1117 enough headroom at the ~100mA
   it supplies.
-- **The supercapacitor charges through a series resistor** (~10Ω, limiting
-  inrush to ~500mA) and discharges into the rail through its own Schottky, so
+- **The supercapacitor charges through a series resistor** (100Ω, so at
+  most 50mA; 10Ω would have had to take 2W in a part for a quarter) and discharges into the rail through its own Schottky, so
   the resistor does not sit in the discharge path.
 - **The USB-C inlet is a sink**: 5.1k CC pull-downs, same strapping as the
   Terminal's own input. No USB-PD negotiation.
@@ -202,22 +202,20 @@ adapters that are only listening sit at ~0.5W.
 
 ### Supercapacitor sizing
 
-Usable energy between the 5V rail and the boost's ~3.5V input minimum:
+**Board 1 has 1.5 F, 5.4 V, 0.16 Ω** (Eaton PHV-5R4V155-R). The 1 F part named before had some 30 Ω inside and could not have given the
+current.
+
+It is charged to 4.7 V, and `D7` and the 3.3 V regulator take some 1.4 V. So the ESP32-C3 gets its 3 V until the capacitor is down to about 4.4 V:
 
 ```
-E = ½C(5² − 3.5²) = 6.4 J per farad
+E = ½ · 1.5 · (4.7² − 4.4²) = 2 J        at 0.4 to 0.5 W: 4 to 5 seconds
 ```
 
-A 1F 5.5V part gives ~6.4J. Its job is not to keep the adapter running — it
-is to keep the ESP32-C3 alive long enough to tell the Terminal over Wi-Fi that
-mains has gone, so the Terminal can turn to the mesh at once and offer "connect
-the adapter cable" for the powerline. It notices the lost link in any case.
-A couple of seconds of Wi-Fi activity is well under 1J. In an idle hold state
-the same charge lasts on the order of minutes.
+It runs a little longer below its 3 V. Earlier revisions of this document counted down to the 3.5 V of the boost converter and came to 16 seconds.
+After an outage it takes `R11` some eight minutes to fill it again.
 
-Board 1 has no line that tells the ESP32-C3 whether mains is there, so for now it
-cannot announce that mains has gone. The Terminal notices when the Wi-Fi stops,
-after the capacitor is empty: at 0.4 W in some 16 seconds.
+Its job is not to keep the adapter running but to let the ESP32-C3 say over Wi-Fi that mains has gone. **`R29`/`R30` tell it, on `IO3`**: high as
+long as the HLK-5M05 works. The firmware does not use that yet, so for now the Terminal notices when the Wi-Fi stops.
 
 Consequences for the rest of the project
 -----------------------------------------

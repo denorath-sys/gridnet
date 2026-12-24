@@ -57,7 +57,7 @@ LOCAL_FOOTPRINT_LIBS = {"gridnet_footprints": "../gridnet_footprints.pretty"}
 NETLIST_PATH = "/tmp/plc-board.net"
 PROJECT_PATH = "../plc-board.kicad_pro"
 BOARD_W = 100.0
-BOARD_H = 80.0
+BOARD_H = 92.0
 
 # ---------------------------------------------------------------------- #
 # The isolation barrier.
@@ -112,7 +112,7 @@ BOARD_H = 80.0
 #
 #   L1  F.Cu    signals, all components
 #   L2  In1.Cu  GND plane
-#   L3  In2.Cu  +5V plane
+#   L3  In2.Cu  +3V3 plane (modem, ESP32-C3) and +5V plane (power tree)
 #   L4  B.Cu    signals
 #
 # The barrier goes through all four. An inner plane that crossed it would
@@ -121,18 +121,22 @@ BOARD_H = 80.0
 # both take their limits from the same two constants everything else does.
 COPPER_LAYERS = 4
 SIGNAL_LAYERS = (pcbnew.F_Cu, pcbnew.B_Cu)
-PLANES = (("GND", pcbnew.In1_Cu), ("+5V", pcbnew.In2_Cu))
+PLANES = (("GND", pcbnew.In1_Cu), ("/+3V3", pcbnew.In2_Cu), ("+5V", pcbnew.In2_Cu))
+# In2.Cu is shared: +3V3 above this line, under the modem and the ESP32-C3,
+# and +5V below it, under the power tree. (top, bottom) in mm, None = board edge.
+PLANE_SPLIT_Y = 42.0
+PLANE_SPAN = {"/+3V3": (None, PLANE_SPLIT_Y - 0.25), "+5V": (PLANE_SPLIT_Y + 0.25, None)}
 
 BARRIER_X = 36.0
 HALF_GAP = 3.98
-MAINS_MAX = BARRIER_X - HALF_GAP   # 26.02 -- mains copper must end here
-SELV_MIN = BARRIER_X + HALF_GAP    # 33.98 -- isolated copper may start here
+MAINS_MAX = BARRIER_X - HALF_GAP   # 32.02 -- mains copper must end here
+SELV_MIN = BARRIER_X + HALF_GAP    # 39.98 -- isolated copper may start here
 
 # Nets that are at mains potential. Everything not listed here is on the
 # isolated secondary. /PLC_LINE and /PLC_LINE_X1 are the coupling path between
 # T1's secondary and the live conductor -- they carry the PLC signal, but they
 # are referenced to the mains, not to this board's ground.
-MAINS_NETS = ("/AC_L", "/AC_N", "/PLC_LINE", "/PLC_LINE_X1")
+MAINS_NETS = ("/AC_L_IN", "/AC_L", "/AC_N", "/PLC_LINE", "/PLC_LINE_X1")
 
 # The two parts allowed to have pads on both sides, because each contains the
 # insulation the barrier is made of: the AC-DC module and the transformer.
@@ -166,13 +170,21 @@ NETCLASSES: Dict[str, Tuple[float, float, List[str]]] = {
     "Mains": (1.0, 2.5, list(MAINS_NETS)),
     "Power_12V": (0.4, 0.2, ["/+12V", "/BOOST_SW"]),
     "Power_5V": (0.4, 0.2, ["+5V", "/PSU_5V", "/USB_5V"]),
+    # Also some 50mA of the ST7580's VDDIO since REV 1.0, and the USB inlet
+    # leaves the AMS1117 little to spare, so the drop counts.
+    "Power_3V3": (0.3, 0.2, ["/+3V3"]),
+    # The amplifier's current on its way back (0.7A at the peak, where R14 ends
+    # it), and what the supercapacitor gives when the mains fails. /ST_PA_OUT
+    # should be here too, but at 0.3mm the router does not get out of U4 with it;
+    # at 0.2mm its 37mm are 0.09 ohm, next to a line of some ohms.
+    "Power_signal": (0.3, 0.2, ["/PLC_COUPLING", "/ST_VSSA", "/SUPERCAP"]),
 }
 
 # Fine-pitch escape: a tighter rule, but only around these parts.
 #
 # U4 is a 48-pin 0.5mm-pitch QFN with power pins interleaved among its
 # signals, and at 0.2mm track and 0.2mm clearance its signals cannot get out.
-# Pins 4 and 5 (JTAG) sit between pin 3's +5V fanout via and pin 6's GND via,
+# Pins 4 and 5 (JTAG, routed up to REV 0.9) sit between pin 3's +5V fanout via and pin 6's GND via,
 # whose copper edges are 0.9mm apart; two 0.2mm tracks need 1.0mm to pass
 # (two widths, three clearances). They need 0.75mm at 0.15/0.15. Adjacent
 # signals cannot fan out at 45 degrees either: 0.5mm pitch leaves 0.354mm
@@ -259,29 +271,25 @@ def write_escape_rules() -> None:
         f.write("\n".join(rules) + "\n")
     print(f"wrote {DRU_PATH} ({len(ESCAPE_AREAS)} escape rules)")
 
-# Reference-designator text nudges, in mm relative to where the footprint puts
-# it by default. Only for the few that land on a neighbour's silkscreen or on
-# exposed copper in this layout -- both are DRC warnings, and both mean the
-# designator is unreadable on the finished board, which is the whole point of
-# printing it. The power-tree column is tight enough that D1's and U1's
-# default text positions overlap J1's and J2's outlines.
-REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
-    # U2 sits hard against the right edge so its antenna can, and its refdes
-    # text lands off the board there. Pulled back inboard.
-    "U2": (-5.5, 11.5),
-    # R6 sits 2mm from the top edge now (see PLACEMENT), so its refdes goes
-    # below it rather than off the board; C15's, below it by default, landed
-    # on L2's.
-    "R6": (0.0, 2.9),
-    "C15": (0.0, -2.86),
-    # Away from U2, D6 and C22, and C19 away from C20.
-    "C18": (0.0, -2.86),
-    "C19": (0.0, -4.7),
-    "C20": (-3.36, 0.0),
-    "R21": (1.43, -2.95),
-    "C22": (1.43, -3.0),
-    "C21": (3.36, 0.0),
-}
+# M3 clearance holes in the corners, not in the schematic: (ref, x, y). H1 and H2
+# are among the mains tracks: a metal screw there would be 1 mm from live
+# copper, so both take plastic posts or nylon screws only.
+MOUNTING_HOLES = (("H1", 3.6, 3.6), ("H2", 3.6, 88.4), ("H3", 96.4, 3.6), ("H4", 96.4, 88.4))
+
+# Printed on the board besides the designators: (text, x, y, size in mm).
+BOARD_TEXTS = (
+    ("230V~", 7.0, 70.0, 1.6),
+    ("DANGER", 7.0, 65.8, 1.6),
+    ("F1 = T1AH 250V", 18.6, 38.4, 1.0, 90),
+    ("GRIDNET Adapter REV 1.0", 86.0, 71.5, 1.0),
+    ("TX", 75.2, 21.65, 0.8),   # J2, a name beside each pin
+    ("RX", 75.2, 24.19, 0.8),
+    ("GND", 74.8, 26.73, 0.8),
+    ("3V3", 74.8, 29.27, 0.8),
+    ("IO9", 74.8, 31.81, 0.8),
+    ("EN", 75.2, 34.35, 0.8),
+    ("5V in", 87.5, 78.6, 0.8),
+)
 
 # Ground pour / stitching geometry
 ZONE_INSET = 0.5      # mm from the board outline
@@ -437,6 +445,9 @@ def add_plane_zones(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"
         net = nets.get(net_name)
         if net is None:
             raise SystemExit(f"no {net_name} net -- cannot pour its plane")
+        span_top, span_bottom = PLANE_SPAN.get(net_name, (None, None))
+        y1 = top if span_top is None else span_top
+        y2 = bottom if span_bottom is None else span_bottom
         zone = pcbnew.ZONE(board)
         zone.SetLayer(layer)
         zone.SetNet(net)
@@ -448,7 +459,7 @@ def add_plane_zones(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"
         zone.SetZoneName(f"plane-{net_name}")
         outline = zone.Outline()
         outline.NewOutline()
-        for x, y in ((left, top), (right, top), (right, bottom), (left, bottom)):
+        for x, y in ((left, y1), (right, y1), (right, y2), (left, y2)):
             outline.Append(mm(x), mm(y))
         board.Add(zone)
     return len(PLANES)
@@ -1056,6 +1067,121 @@ def pour_ground(board_path: str) -> None:
     print(f"poured GND: {areas}, {stitches} stitching vias")
 
 
+# The two ends of T1's mains winding. Its pads touch the barrier's keepout, and
+# at 2.5mm clearance the autorouter never found the way out of there, so these
+# are laid by hand: (net, layer, points in mm).
+MAINS_TRACKS = (
+    ("/AC_N", pcbnew.F_Cu, ((30.92, 8.19), (16.76, 8.19), (15.95, 9.0))),
+    ("/PLC_LINE", pcbnew.F_Cu, ((30.92, 15.81), (30.0, 15.81), (15.81, 30.0), (10.2, 30.0))),
+)
+
+
+def add_mains_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"]) -> None:
+    for net_name, layer, points in MAINS_TRACKS:
+        for x, y in (points[0], points[-1]):
+            at = pcbnew.VECTOR2I(mm(x), mm(y))
+            if not any(p.GetNetname() == net_name and p.HitTest(at) for p in board.GetPads()):
+                raise SystemExit(f"MAINS_TRACKS: no pad of {net_name} at ({x}, {y}) -- placement has moved")
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            track = pcbnew.PCB_TRACK(board)
+            track.SetStart(pcbnew.VECTOR2I(mm(x1), mm(y1)))
+            track.SetEnd(pcbnew.VECTOR2I(mm(x2), mm(y2)))
+            track.SetWidth(mm(NETCLASSES["Mains"][0]))
+            track.SetLayer(layer)
+            track.SetNet(nets[net_name])
+            track.SetLocked(True)
+            board.Add(track)
+
+
+def add_silkscreen(board: "pcbnew.BOARD") -> List[str]:
+    """BOARD_TEXTS, then every designator where it covers nothing.
+
+    A designator that has no free place beside its part is left off the
+    silkscreen and returned: half of one, printed over a pad, reads worse than
+    none. Every part has its designator on F.Fab, the assembly drawing.
+    """
+    gap = mm(0.18)
+    taken = []
+
+    def note(box: "pcbnew.BOX2I") -> None:
+        taken.append((box.GetLeft() - gap, box.GetTop() - gap, box.GetRight() + gap, box.GetBottom() + gap))
+
+    for fp in board.GetFootprints():
+        for pad in fp.Pads():
+            note(pad.GetBoundingBox())
+        for item in fp.GraphicalItems():
+            if item.GetLayer() != pcbnew.F_SilkS:
+                continue
+            box = item.GetBoundingBox()
+            # A diagonal's or a big outline's box covers what the line does
+            # not; walk along long lines instead.
+            if isinstance(item, pcbnew.PCB_SHAPE) and item.GetShape() == pcbnew.SHAPE_T_SEGMENT:
+                a, b = item.GetStart(), item.GetEnd()
+                steps = max(1, int(math.hypot(b.x - a.x, b.y - a.y) / mm(0.3)))
+                for i in range(steps + 1):
+                    x, y = a.x + (b.x - a.x) * i // steps, a.y + (b.y - a.y) * i // steps
+                    w = item.GetWidth() // 2
+                    taken.append((x - w - gap, y - w - gap, x + w + gap, y + w + gap))
+            else:
+                note(box)
+
+    def free(box: "pcbnew.BOX2I") -> bool:
+        left, top, right, bottom = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
+        if left < mm(0.6) or top < mm(0.6) or right > mm(BOARD_W - 0.6) or bottom > mm(BOARD_H - 0.6):
+            return False
+        return not any(left < r and right > l and top < b and bottom > t for l, t, r, b in taken)
+
+    def shape(text, size: float) -> None:
+        text.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
+        text.SetTextThickness(mm(size * 0.15))
+
+    for content, x, y, size, *angle in BOARD_TEXTS:
+        text = pcbnew.PCB_TEXT(board)
+        text.SetText(content)
+        text.SetLayer(pcbnew.F_SilkS)
+        shape(text, size)
+        text.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
+        text.SetTextAngleDegrees(angle[0] if angle else 0)
+        board.Add(text)
+        if not free(text.GetBoundingBox()):
+            raise SystemExit(f"BOARD_TEXTS: {content!r} covers something")
+        note(text.GetBoundingBox())
+
+    hidden = []
+    bodies = {ref: box for ref, box in courtyard_boxes(board)}
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        body = bodies.get(fp.GetReference()) or fp.GetBoundingBox(False)
+        text = fp.Reference()
+        text.SetKeepUpright(False)
+        cx, cy = body.GetCenter().x, body.GetCenter().y
+        for size in (1.0, 0.8):
+            shape(text, size)
+            placed = False
+            for angle in (0, 90):
+                text.SetTextAngleDegrees(angle)
+                box = text.GetBoundingBox()
+                w, h = box.GetWidth() // 2, box.GetHeight() // 2
+                dx, dy = body.GetWidth() // 2 + w, body.GetHeight() // 2 + h
+                spots = [(cx, cy - dy), (cx, cy + dy), (cx + dx, cy), (cx - dx, cy)]
+                spots.append((cx, cy))  # under the part, where the board is free
+                spots += [(cx + k * dx // 2, cy + side * dy) for k in (-1, 1) for side in (-1, 1)]
+                for x, y in spots:
+                    text.SetPosition(pcbnew.VECTOR2I(x, y))
+                    if free(text.GetBoundingBox()):
+                        placed = True
+                        break
+                if placed:
+                    break
+            if placed:
+                break
+        if placed:
+            note(text.GetBoundingBox())
+        else:
+            text.SetVisible(False)
+            hidden.append(fp.GetReference())
+    return hidden
+
+
 def check_on_board(board: "pcbnew.BOARD") -> None:
     """Fail the build if any footprint's courtyard leaves the board outline.
 
@@ -1268,7 +1394,7 @@ def add_board_outline(board: "pcbnew.BOARD") -> None:
 # check is the second lock on the same door: if the two files ever disagree
 # again, placement fails loudly instead of quietly building a wrong board.
 #
-# Board is 100x80mm (hardware/bom.md, Board 2 -- Main Board). Layout groups
+# Board is 100x92mm. Layout groups
 # by subsystem, edge connectors facing outward for case cutouts:
 #   - left edge: USB-C power in, battery connector
 #   - top edge: display / keyboard-controller / keyboard-backlight headers
@@ -1307,124 +1433,132 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # pcbnew -- not guessed.
 
     # --- Mains side: everything here is at line potential ---------------- #
-    # Laid out to leave a clear 9.7mm channel at x 16.3..26.02, running the
-    # full height of the board, for /AC_L and /AC_N. The Mains netclass is
-    # 1.0mm track at 2.5mm clearance -- 6mm of channel per trace -- and RV1
-    # lying flat is 22mm wide, which blocked the column outright: routing
-    # failed on /AC_N with 2mm of space beside it. The varistor and the X1
-    # capacitor now stand on end.
+    # x 0..32.02. The Mains netclass is 1.0mm track at 2.5mm clearance, 6mm of
+    # channel per trace, so the varistor, the X1 capacitor and the fuse stand
+    # on end and leave channels between them.
     # Order down the left edge follows the signal: the coupling path to the
-    # line at the top, mains entry and its protection below it, and the AC-DC
-    # module at the bottom.
-    "C17": (6.0, 12.0, 90, "150nF X1"),      # X1 safety cap into AC_L
-    "L3": (7.0, 30.0, 0, "12uH"),          # coupling series inductor
-    "J1": (12.0, 40.0, 0, "MAINS_L_N"),     # mains entry, left edge. Moved in from
-                                            # x=8 -- the Wuerth block's silkscreen
-                                            # outline runs wider than its courtyard
-                                            # and was clipped by Edge.Cuts there.
-    "RV1": (14.0, 14.0, 90, "S20K275"),      # MOV across L/N (Layer 2)
-    "D1": (10.0, 48.0, 0, "P6KE250CA"),     # TVS across L/N (Layer 1)
+    # line at the top, mains entry below it, the AC-DC module at the bottom.
+    # F1 lies between J1 and everything else.
+    "C17": (5.5, 16.5, 90, "150nF X1"),      # X1 safety cap into AC_L
+    "L3": (7.0, 30.0, 180, "12uH"),          # coupling series inductor
+    "D1": (9.2, 38.0, 0, "P6KE15CA"),       # surge clamp behind C17
+    "R22": (9.5, 44.5, 180, "1M VR25"),        # discharges C17
+    "J1": (12.0, 56.6, 0, "MAINS_L_N"),      # mains entry, left edge. Not further left:
+                                             # the Wuerth block's silkscreen runs wider
+                                             # than its courtyard.
+    "RV1": (14.0, 14.0, 90, "S20K275"),      # MOV across L/N, behind the fuse
+    "F1": (26.0, 38.4, 90, "T1AH 250V"),     # 5x20 holder with cover
 
     # --- The barrier itself ---------------------------------------------- #
     # Both of these have pads on both sides and are the only parts allowed to.
     # T1 sets HALF_GAP: its 10.16mm pad pitch less two 1.1mm pad radii.
-    # U1's AC and DC pins are 33.6mm apart, far more than the barrier needs,
-    # so it is placed to put its AC pads at x=12 and its DC pads at x=45.6.
+    # U1's AC and DC pins are far more apart than the barrier needs.
     "T1": (36.0, 12.0, 180, "750510231"),   # rotated: secondary (10/7) faces the mains side
-    "U1": (34.8, 64.0, 0, "HLK-5M05"),
+    "U1": (34.8, 76.0, 0, "HLK-5M05"),
 
-    # --- Isolated side: coupling filter into the ST7580 ------------------- #
-    # Kept tight against T1's primary pads at x=35.08. This chain is the whole
-    # transmit and receive path and its loop areas are what a redesign would
-    # regret first.
-    "C16": (47.0, 6.0, 0, "10uF/50V X5R"),  # DC block into T1's primary
-    "R20": (49.0, 10.28, 0, "150R"),        # Rx series resistor
-    "L2": (47.0, 14.0, 0, "150uH"),         # Rx resonant inductor
-    # Beside R20 and L2, the rest of the Rx tank (RX_IN is U4's pin 19, on
-    # its *left* edge). It used to sit at (52.5, 3.77), across the top of the
-    # QFN's pins 9-12, where it did nothing for the tank and closed off the
-    # band those pins escape through -- see R6 below.
-    "C15": (45.6, 10.28, 180, "12nF"),     # Rx resonant capacitor
-    "C13": (57.0, 16.27, 0, "68pF C0G"),     # Sallen-Key feedback cap
-    "C14": (49.0, 20.77, 0, "68pF C0G"),    # Sallen-Key shunt cap
-    "R18": (58.0, 19.27, 0, "33k"),          # PA gain, feedback leg
-    "R19": (65.0, 22.27, 0, "10k"),         # PA gain, ground leg
-    "R17": (45.0, 24.77, 0, "22k"),         # Sallen-Key second series R
-    "R16": (43.5, 30.77, 0, "5.1k"),        # Sallen-Key first series R
-    "R15": (44.5, 21.77, 0, "1k"),           # Tx pre-filter series R
-    "C12": (45.0, 27.77, 0, "1nF C0G"),      # Tx pre-filter shunt C
-    "R14": (62.5, 19.27, 0, "270R"),         # PA current-limit resistor on CL
-
-    # --- ST7580 and its support ------------------------------------------ #
-    "U4": (56.0, 10.0, 270, "ST7580"),
-    "Y1": (55.0, 26.5, 0, "8MHz"),
-    "C2": (68.0, 8.78, 0, "100nF"),        # VDD_A
-    "C3": (63.0, 12.28, 0, "100nF"),         # VDD_B
-    "C4": (53.5, 20.77, 0, "100nF"),         # VDD_REG_1V8
-    "C5": (68.0, 11.78, 0, "100nF"),        # VDD_PLL
-    "C6": (63.22, 9.03, 0, "1uF"),          # VCCA
-    "C11": (52.5, 17.6, 0, "100nF"),       # VCC (12V) local decoupling, to VSS
-    "FB1": (48.3, 17.6, 0, "FB"),          # VSSA-to-GND bridge
-    "FB2": (61.77, 3.4, 0, "FB"),          # VDD_A to VDD_PLL
-    # Out of the way of U4's top edge. At (57.0, 3.77) R6 sat 0.4mm above
-    # pins 3-8, leaving a 1.35mm band between the package and its own pads
-    # for two fanout vias (pins 3 and 6) and the five JTAG signals plus
-    # RESETN on their way right to J3. Every routing attempt with this
-    # placement ended with one of those six unrouted -- /ST_TDI, /ST_TMS,
-    # /ST_TRSTN, /ST_RESETN, sometimes two at once. Up here, left of the
-    # pins, RESETN (pin 10) reaches it in a few millimetres and the band
-    # above the fanout vias is open.
-    "R6": (50.5, 2.0, 0, "10k"),           # RESETN pull-up
-    # BR0 and BR1 are adjacent pads on the QFN's right edge (40 and 39, at
-    # x=59.45, y=11.25 and 11.75), so both escape rightwards. R8 used to sit at
-    # (66, 15.78), below and right of the chip, which asked /ST_BR0 to travel
-    # around the whole east face of a 48-pin 0.5mm-pitch package. Freerouting
-    # could not place it and neither could the repair router. Its pull-up now
-    # sits beside BR1's, on the side the pin actually leaves from.
-    "R7": (61.5, 16.27, 0, "10k"),           # BR1
-    "R8": (66.0, 15.28, 0, "10k"),           # BR0
-    "J3": (72.0, 4.6, 90, "ST7580_JTAG_DEBUG"),   # right edge
+    # --- ST7580 ----------------------------------------------------------- #
+    # REV 1.0 moved it 8mm right and 4mm down to make room for the parts of
+    # AN4068 that were missing, and put each capacitor on the side its pin
+    # leaves from.
+    "U4": (64.0, 12.0, 270, "ST7580"),
+    "Y1": (52.5, 3.9, 0, "8MHz"),           # pins 12/13, the top-left corner
+    "C2": (61.2, 2.6, 0, "100nF"),          # VDD_A
+    "R6": (65.5, 2.3, 0, "10k"),            # RESETN pull-up
+    # left edge, pins 16-24, from the top
+    "C5": (55.5, 8.2, 0, "100nF"),          # VDD_PLL
+    "FB2": (51.5, 8.3, 0, "330R 1.5A"),     # VDD_A to VDD_PLL
+    "C33": (47.2, 8.4, 0, "4.7uF"),         # VDD_PLL
+    "C34": (55.5, 9.8, 0, "100nF"),         # VCCA
+    "C6": (51.5, 10.45, 0, "10uF"),         # VCCA
+    "C24": (55.5, 11.8, 0, "10nF"),         # RX_IN series
+    "R20": (51.5, 12.4, 0, "150R"),         # Rx series resistor
+    "C15": (47.5, 12.6, 0, "12nF"),         # Rx resonant capacitor
+    "L2": (47.5, 15.3, 0, "150uH"),         # Rx resonant inductor
+    "D11": (51.9, 14.2, 0, "PESD5V0S1BA"),  # Rx clamp
+    "C14": (55.5, 13.4, 0, "68pF C0G"),     # Sallen-Key shunt cap, PA_IN+
+    "R14": (55.5, 15.0, 0, "270R"),         # PA current-limit resistor on CL
+    "C35": (53.5, 16.6, 0, "100pF C0G"),    # CL
+    "C11": (58.6, 16.9, 0, "100nF"),        # VCC, to VSS
+    "C16": (47.5, 18.8, 0, "10uF/50V X5R"),  # DC block into T1's primary
+    "FB1": (47.5, 22.0, 0, "30R 3A"),       # VSSA-to-GND bridge
+    # transmit filter, below and left of the chip
+    "R16": (51.8, 18.3, 0, "5.1k"),
+    "C12": (51.8, 19.9, 0, "1nF C0G"),
+    "R15": (51.8, 21.5, 0, "1k"),
+    "R23": (51.8, 23.1, 0, "47k"),          # VCC/2 bias
+    "R24": (51.8, 24.7, 0, "47k"),
+    "C25": (51.8, 26.3, 0, "100nF"),        # TX_OUT series
+    "R17": (55.5, 18.3, 0, "22k"),
+    "C13": (55.5, 19.9, 0, "68pF C0G"),
+    "R18": (55.5, 21.5, 0, "33k"),
+    "C29": (55.5, 23.1, 0, "4.7pF C0G"),
+    "R19": (55.5, 24.7, 0, "10k"),
+    "C28": (55.5, 26.3, 0, "27pF C0G"),
+    "C27": (55.5, 27.9, 0, "100nF"),
+    # bottom edge, pins 25-35
+    "C4": (61.0, 18.9, 0, "100nF"),         # VDD_REG_1V8
+    "C32": (65.0, 19.0, 0, "10uF"),         # VDD_REG_1V8
+    "C23": (68.8, 18.9, 0, "100nF"),        # VDDIO
+    "D9": (62.5, 22.3, 0, "STPS1L30A"),     # PA_OUT to VCC
+    "D10": (62.5, 26.0, 0, "STPS1L30A"),    # VSSA to PA_OUT
+    "C26": (62.5, 29.2, 0, "10uF 25V"),     # VCC bulk, to VSS
+    # right edge, pins 48-38, from the top
+    "R36": (73.7, 8.0, 0, "10k"),           # pin 48
+    "C3": (70.6, 10.25, 0, "100nF"),        # VDD_B, straight out from pin 46
+    "R35": (73.7, 11.2, 0, "10k"),          # pin 44
+    "R34": (73.7, 12.8, 0, "10k"),          # pin 43
+    "R33": (73.7, 14.4, 0, "10k"),          # pin 42
+    "R8": (73.7, 16.0, 0, "10k"),           # BR0
+    "R7": (73.7, 17.6, 0, "10k"),           # BR1
+    "R32": (73.7, 19.2, 0, "10k"),          # pin 31
+    "C30": (70.6, 6.6, 0, "100nF"),         # VDDIO, pins 47 and 3
+    "C31": (78.0, 10.0, 0, "10uF"),         # VDDIO
+    "R27": (78.0, 12.8, 0, "10k"),          # T_REQ pull-up
+    "R25": (78.0, 14.4, 0, "10k"),          # TXD pull-up
+    "R26": (69.3, 2.3, 0, "10k"),           # TCK pull-up
 
     # --- ESP32-C3 --------------------------------------------------------- #
     "U2": (90.5, 28.0, 270, "ESP32-C3-MINI-1"),
     "J2": (78.0, 28.0, 0, "ESP32_UART0_PROGRAMMING"),
     "R4": (86.0, 18.77, 0, "10k"),          # EN pull-up
-    "R5": (73.0, 31.77, 0, "10k"),          # IO9/BOOT pull-up
+    "R5": (70.6, 31.77, 0, "10k"),          # IO9/BOOT pull-up
     "C18": (82.75, 20.25, 180, "1uF"),      # EN delay
     "R21": (88.5, 18.25, 90, "10k"),        # IO2 pull-up, for the start
     "C22": (90.25, 19.5, 90, "100nF"),      # U2 supply
     "C21": (92.25, 19.25, 90, "10uF"),      # U2 supply
-    "R9": (90.5, 64.78, 0, "5.1k"),         # USB-C CC1 pull-down
-    "R10": (95.0, 64.78, 0, "5.1k"),        # USB-C CC2 pull-down
+    "R28": (86.0, 36.5, 0, "10k"),          # IO8 pull-up, for the download mode
+    "R29": (90.0, 38.3, 0, "68k"),          # mains sense divider
+    "R30": (90.0, 36.5, 0, "100k"),
+    "R9": (86.0, 76.78, 0, "5.1k"),         # USB-C CC1 pull-down
+    "R10": (90.5, 76.78, 0, "5.1k"),        # USB-C CC2 pull-down
 
-    # --- Power tree, fed from U1's DC pads at x=45.6 ---------------------- #
-    "D5": (58.52, 33.3, 0, "SS34"),         # ORing, mains supply
-    "D6": (58.52, 46.8, 0, "SS34"),         # ORing, Terminal supply
-    "D7": (50.02, 33.3, 0, "SS34"),         # supercapacitor discharge
-    "D8": (79.02, 42.8, 0, "SS34"),         # boost rectifier
-    "C1": (68.78, 50.8, 0, "220uF"),         # HLK output bulk
-    "C7": (68.77, 39.79, 0, "1F 5.5V"),       # supercapacitor hold-up
-    "C10": (71.42, 25.95, 0, "100uF"),        # +12V bulk (the boost output, not +5V)
-    "R11": (47.8, 37.67, 0, "10R"),         # supercapacitor inrush limit
-    "C8": (60.82, 51.2, 0, "22uF"),         # boost input
-    "C9": (60.82, 55.2, 0, "22uF"),         # boost output
-    "L1": (88.0, 48.0, 0, "22uH"),          # boost inductor
-    "U5": (80.0, 48.0, 0, "MT3608"),        # 5V -> 12V boost
-    "R12": (79.0, 51.77, 0, "19.1k"),       # boost feedback, top
-    "R13": (80.0, 54.77, 0, "1k"),          # boost feedback, bottom
-    "U3": (57.42, 40.15, 0, "AMS1117-3.3"),   # 3V3 for the ESP32
-
-    "C19": (50.25, 42.75, 180, "22uF 10V tantalum"),  # U3 output, for its stability
-    "C20": (53.75, 46.25, 270, "10uF"),      # U3 input
+    # --- Power tree, fed from U1's DC pads -------------------------------- #
+    "U3": (57.42, 37.0, 0, "AMS1117-3.3"),   # 3V3, just above the plane split
+    "C19": (49.8, 37.0, 180, "22uF 10V tantalum"),  # U3 output, for its stability
+    "C20": (64.0, 37.0, 270, "10uF"),        # U3 input
+    "C10": (69.7, 24.6, 0, "100uF"),         # +12V bulk (the boost output, not +5V)
+    "D5": (58.52, 45.3, 0, "SS34"),         # ORing, mains supply
+    "D6": (58.52, 58.8, 0, "SS34"),         # ORing, Terminal supply
+    "D7": (50.02, 45.3, 0, "SS34"),         # supercapacitor discharge
+    "D8": (79.02, 54.8, 0, "SS34"),         # boost rectifier
+    "C1": (68.78, 62.8, 0, "220uF"),         # HLK output bulk
+    "C7": (71.6, 47.6, 0, "1.5F 5.4V"),      # supercapacitor hold-up
+    "R11": (47.8, 49.67, 0, "100R"),        # supercapacitor inrush limit
+    "C8": (60.82, 63.2, 0, "22uF"),         # boost input
+    "C9": (60.82, 67.2, 0, "22uF"),         # boost output
+    "L1": (88.0, 60.0, 0, "22uH"),          # boost inductor
+    "U5": (80.0, 60.0, 0, "MT3608"),        # 5V -> 12V boost
+    "R12": (79.0, 63.77, 0, "20k"),       # boost feedback, top
+    "R13": (80.0, 66.77, 0, "1k"),          # boost feedback, bottom
 
     # --- User-facing, at the board edges ---------------------------------- #
-    "J4": (92.0, 72.0, 0, "TERMINAL_5V_IN"),   # USB-C from the Terminal
-    "D2": (60.0, 76.0, 0, "LED (green)"),      # power
-    "D3": (70.0, 76.0, 0, "LED (amber)"),      # PLC activity
-    "D4": (80.0, 76.0, 0, "LED (blue)"),       # Wi-Fi
-    "R1": (63.15, 65.05, 0, "1k"),
-    "R2": (71.15, 69.55, 0, "1k"),
-    "R3": (82.65, 38.05, 0, "330R"),
+    "J4": (87.5, 84.0, 0, "TERMINAL_5V_IN"),   # USB-C from the Terminal
+    "D2": (60.0, 88.0, 0, "LED (green)"),      # power
+    "D3": (70.0, 88.0, 0, "LED (amber)"),      # PLC activity
+    "D4": (78.0, 88.0, 0, "LED (blue)"),       # Wi-Fi
+    "R1": (63.15, 77.05, 0, "1k"),
+    "R2": (71.15, 81.55, 0, "330R"),
+    "R3": (87.5, 41.5, 0, "330R"),
 }
 
 
@@ -1489,6 +1623,7 @@ def main() -> None:
         if fp is None:
             raise SystemExit(f"Footprint not found: {info.footprint} (ref {ref})")
         x, y, rot, _expected_value = PLACEMENT[ref]
+        fp.SetFPID(pcbnew.LIB_ID(lib_name, fp_name))
         fp.SetReference(ref)
         fp.SetValue(info.value)
         # PLACEMENT coordinates mean "courtyard center" -- but a footprint's
@@ -1503,11 +1638,6 @@ def main() -> None:
         fp.SetOrientationDegrees(rot)
         cx, cy = courtyard_center_mm(fp)
         fp.SetPosition(pcbnew.VECTOR2I(mm(x + (x - cx)), mm(y + (y - cy))))
-        if ref in REFERENCE_OFFSETS:
-            dx, dy = REFERENCE_OFFSETS[ref]
-            text = fp.Reference()
-            pos = text.GetPosition()
-            text.SetPosition(pcbnew.VECTOR2I(pos.x + mm(dx), pos.y + mm(dy)))
         board.Add(fp)
         for pad in fp.Pads():
             key = (ref, pad.GetNumber())
@@ -1516,6 +1646,15 @@ def main() -> None:
                 unmatched_pads.append(key)
                 continue
             pad.SetNet(net_objs[net_name])
+
+    for ref, x, y in MOUNTING_HOLES:
+        hole = pcbnew.FootprintLoad(f"{FOOTPRINT_DIR}/MountingHole.pretty", "MountingHole_3.2mm_M3")
+        hole.SetFPID(pcbnew.LIB_ID("MountingHole", "MountingHole_3.2mm_M3"))
+        hole.SetReference(ref)
+        hole.SetValue("M3 plastic" if x < BARRIER_X else "M3")
+        hole.SetAttributes(pcbnew.FP_BOARD_ONLY | pcbnew.FP_EXCLUDE_FROM_POS_FILES | pcbnew.FP_EXCLUDE_FROM_BOM)
+        hole.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
+        board.Add(hole)
 
     if unmatched_pads:
         # Expected for J1 and J5, whose real footprints carry shield tabs and
@@ -1528,6 +1667,10 @@ def main() -> None:
     check_on_board(board)
     check_isolation_barrier(board)
     thermal = add_thermal_vias(board, net_objs["GND"])
+    add_mains_tracks(board, net_objs)
+    hidden = add_silkscreen(board)
+    if hidden:
+        print(f"no room to print {len(hidden)} designators; they are on the assembly drawing: {' '.join(hidden)}")
     # After placement, because the antenna keepout's geometry comes from U2.
     keepouts = add_keepout_zones(board)
     fanout = add_power_fanout(board, net_objs)

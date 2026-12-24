@@ -1,6 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Builds the programs of the two ESP32-C3, for the Terminal and for the Adapter. Needs git,
+# Builds the programs of the two ESP32-C3, for the Terminal and for the Adapter, and the bench
+# program for the first start of an Adapter (docs/bring-up.md). Needs git,
 # cmake, ninja and python3 with venv.
 #     firmware/radio/build.sh <directory for ESP-IDF, some 3 GB, and for the results> [emulated]
 set -euo pipefail
@@ -44,4 +45,5 @@ build() { # <role> [emulated]
 }
 build terminal "${2:-}" & a=$!
 build adapter "${2:-}" & b=$!
-wait $a && wait $b
+[ -n "${2:-}" ] || build bench & c=$!
+wait $a && wait $b && wait $c
