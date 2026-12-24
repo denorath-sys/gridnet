@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Not the firmware: only its parts linked together, to be measured. */
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
+#include <zephyr/drivers/spi.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/dac.h>
+#include <zephyr/drivers/rtc.h>
+#include <zephyr/drivers/watchdog.h>
+#include <zephyr/fs/fs.h>
+#include <zephyr/sys/ring_buffer.h>
+#ifdef CONFIG_FAT_FILESYSTEM_ELM
+#include <ff.h>
+#endif
+#define D(l) DEVICE_DT_GET(DT_NODELABEL(l))
+RING_BUF_DECLARE(esp_rx, 256);
+RING_BUF_DECLARE(kbd_rx, 32);
+static void isr(const struct device *d, void *u)
+{
+	uint8_t c;
+	uart_irq_update(d);
+	while (uart_irq_rx_ready(d) && uart_fifo_read(d, &c, 1) == 1) ring_buf_put(u, &c, 1);
+}
+static const struct spi_dt_spec lcd = SPI_DT_SPEC_GET(DT_NODELABEL(ra8875), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
+static void lcd_write(const uint8_t *p, size_t n)
+{
+	struct spi_buf b = { (void *)p, n };
+	struct spi_buf_set s = { &b, 1 };
+	spi_write_dt(&lcd, &s);
+}
+#ifdef CONFIG_FILE_SYSTEM
+static void files(const char *path, uint8_t *buf, size_t n)
+{
+	static struct fs_file_t f;
+	static struct fs_dir_t d;
+	static struct fs_dirent e;
+	fs_mkdir(path);
+	fs_file_t_init(&f);
+	fs_open(&f, path, FS_O_CREATE | FS_O_RDWR);
+	fs_seek(&f, 0, FS_SEEK_END);
+	fs_write(&f, buf, n);
+	fs_read(&f, buf, n);
+	fs_truncate(&f, 0);
+	fs_close(&f);
+	fs_rename(path, path + 1);
+	fs_dir_t_init(&d);
+	fs_opendir(&d, path);
+	while (!fs_readdir(&d, &e) && e.name[0]) lcd_write(e.name, 1);
+	fs_closedir(&d);
+	fs_unlink(path);
+}
+#endif
+#ifdef CONFIG_FAT_FILESYSTEM_ELM
+static FATFS fat;
+static struct fs_mount_t sd = { .type = FS_FATFS, .fs_data = &fat, .mnt_point = "/SD:" };
+#endif
+#ifdef WITH_CONSOLE
+#include "screen.h"
+static struct gn_screen scr;
+static void w(void *c, const uint8_t *d, size_t n) { while (n--) uart_poll_out(D(usart0), *d++); }
+static void reply(void *c, const struct gn_reply *r) { lcd_write((const void *)r, sizeof *r); }
+static void news(void *c, uint8_t n) { lcd_write(&n, 1); }
+static void live(void *c, struct gn_addr s, uint8_t t, enum gn_trust tr, const uint8_t *x, size_t n) { lcd_write(x, n); }
+static void silent(void *c, bool s) { gpio_pin_configure(D(gpiob), 8, s ? GPIO_OUTPUT_LOW | GPIO_OPEN_DRAIN : GPIO_INPUT); }
+static void mismatch(void *c, uint8_t v) { lcd_write(&v, 1); }
+static const struct gn_screen_callbacks cb = { 0, w, reply, news, live, silent, mismatch };
+static void every_question(uint8_t *b, int64_t t)
+{
+	struct gn_addr a = { { b[0], b[1], b[2], b[3] } };
+	gn_screen_ask(&scr, b[0], t);
+	gn_screen_fetch(&scr, b[1], t);
+	gn_screen_remove(&scr, b[1], t);
+	gn_screen_send(&scr, b[2], a, GN_MSG, false, b, 20, t);
+	gn_screen_broadcast(&scr, b, 20, t);
+	gn_screen_told(&scr, b[3], t);
+	gn_screen_peer(&scr, a, t);
+	gn_screen_conflict(&scr, b[1], t);
+	gn_screen_accept(&scr, a, b, t);
+	gn_screen_set_address(&scr, a, t);
+	gn_screen_choose(&scr, b, true, t);
+	gn_screen_enter(&scr, (char *)b, t);
+}
+#endif
+static void mesh_rx(void *a, void *b, void *c)
+{
+	uint8_t x[32];
+#ifdef WITH_CONSOLE
+	gn_screen_init(&scr, &cb, k_uptime_get());
+#endif
+	uart_irq_callback_user_data_set(D(usart0), isr, &esp_rx);
+	uart_irq_rx_enable(D(usart0));
+	for (;;) {
+		uint32_t n = ring_buf_get(&esp_rx, x, sizeof x);
+#ifdef WITH_CONSOLE
+		for (uint32_t i = 0; i < n; i++) gn_screen_push(&scr, x[i], k_uptime_get());
+		gn_screen_run(&scr, k_uptime_get());
+		if (!gn_screen_busy(&scr)) every_question(x, gn_screen_next(&scr));
+#endif
+		k_msleep(n ? 1 : 5);
+	}
+}
+K_MSGQ_DEFINE(keys, 1, 16, 1);
+static void keyboard(void *a, void *b, void *c)
+{
+	uint8_t x;
+	uart_irq_callback_user_data_set(D(usart2), isr, &kbd_rx);
+	uart_irq_rx_enable(D(usart2));
+	for (;;) { if (ring_buf_get(&kbd_rx, &x, 1)) k_msgq_put(&keys, &x, K_NO_WAIT); else k_msleep(5); }
+}
+static void background(void *a, void *b, void *c)
+{
+	struct rtc_time t;
+	struct wdt_timeout_cfg w = { .window = { 0, 2000 }, .flags = WDT_FLAG_RESET_SOC };
+	struct dac_channel_cfg d = { .channel_id = 0, .resolution = 12 };
+	wdt_install_timeout(D(fwdgt), &w);
+	wdt_setup(D(fwdgt), 0);
+	dac_channel_setup(D(dac), &d);
+	for (;;) {
+		rtc_get_time(D(rtc0), &t);
+		rtc_set_time(D(rtc0), &t);
+		dac_write_value(D(dac), 0, t.tm_sec);
+		wdt_feed(D(fwdgt), 0);
+		k_msleep(500);
+	}
+}
+/* Stacks as in docs/firmware-arch.md, without the three tasks the ESP32-C3 has taken over. */
+K_THREAD_DEFINE(t2, 1024, mesh_rx, 0, 0, 0, 2, 0, 0);
+K_THREAD_DEFINE(t4, 512, keyboard, 0, 0, 0, 4, 0, 0);
+K_THREAD_DEFINE(t6, 1024, background, 0, 0, 0, 6, 0, 0);
+static void ui(void *a, void *b, void *c)
+{
+	uint8_t x[16];
+	for (;;) {
+		k_msgq_get(&keys, x, K_FOREVER);
+		lcd_write(x, 1);
+#ifdef CONFIG_FILE_SYSTEM_LITTLEFS
+		files("/lfs/a", x, sizeof x);
+#endif
+#ifdef CONFIG_FAT_FILESYSTEM_ELM
+		fs_mount(&sd);
+		files("/SD:/a", x, sizeof x);
+		fs_unmount(&sd);
+#endif
+	}
+}
+K_THREAD_DEFINE(t5, 4096, ui, 0, 0, 0, 5, 0, 0);
+#ifdef CONFIG_FILE_SYSTEM_LITTLEFS
+FS_FSTAB_DECLARE_ENTRY(DT_NODELABEL(lfs1));
+#endif
+int main(void)
+{
+#ifdef CONFIG_FILE_SYSTEM_LITTLEFS
+	fs_mount(&FS_FSTAB_ENTRY(DT_NODELABEL(lfs1)));
+#endif
+	return 0;
+}

@@ -70,6 +70,10 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
+**The rest fits the GD32VF103, with some 30 KB of flash and 11 KB of RAM for the
+user interface.** Zephyr, drivers, both filesystems, the console link and the
+bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
+
 ## Node Storage
 
 What the node must not lose in a power cut is not in the filesystem below but in a
@@ -194,7 +198,14 @@ so one that is passed on says nothing about its origin.
 4. Bootloader detects file, verifies signature, flashes firmware
 5. File is deleted, device boots normally
 
+There is no room for a second copy of the firmware, so the new one overwrites the
+old. The file is deleted only after all of it is written: if the power fails
+before that, step 4 starts over. The signature is checked before anything is erased.
+
 ### 2. USB-C DFU Update (Secondary)
+
+**This does not work as described here.** The USB connector goes to the ESP32-C3,
+not to the GD32VF103. The ESP32-C3 would have to pass the update on.
 
 1. Hold `FN + F12` while powering on → enters DFU mode
 2. Connect USB-C to computer
