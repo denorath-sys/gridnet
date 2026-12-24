@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-enum view { HOME, TALK, PEOPLE, PERSON, SELF, PAIR, CONFLICT };
+enum view { HOME, TALK, PEOPLE, PERSON, SELF, PAIR, CONFLICT, APPS, APP };
 
 enum { BAR = 1, BODY = 2, INPUT = 4, FOOT = 8, ALL = 15 };
 
@@ -21,6 +21,9 @@ enum typing {
 	DELETE_BOX,
 	DELETE_PERSON,
 	KEEP_OTHERS,
+	DELETE_APP,
+	REPLACE_APP,
+	OTHER_APP,
 };
 
 /* What to ask the ESP32-C3, in this order. */
@@ -217,12 +220,25 @@ static void draw_box(struct gn_ui *u, unsigned y, uint8_t box, bool chosen)
 	line(u, y, chosen ? GN_LOOK_INVERSE : b->unread ? GN_LOOK_BRIGHT : GN_LOOK_NORMAL);
 }
 
+static size_t app_len(const struct gn_app_name *name)
+{
+	size_t len = 0;
+
+	while (len < GN_APP_NAME_SIZE && name->c[len]) {
+		len++;
+	}
+	return len;
+}
+
 static void draw_home(struct gn_ui *u)
 {
 	const uint8_t chosen = chosen_box(u);
 	unsigned index = 0, first, y = LIST;
 	uint8_t box = gn_archive_box(u->archive, UINT32_MAX);
 
+	if (u->apps->state == GN_APPS_RUNNING) {
+		puts_at(u, put(u, 62, GN_UI_WIDTH, u->apps->name.c, app_len(&u->apps->name)), " is running");
+	}
 	say(u, TITLE, GN_LOOK_BRIGHT, "Messages");
 	line(u, 2, GN_LOOK_NORMAL);
 	if (box == GN_NO_BOX) {
@@ -554,6 +570,93 @@ static void draw_conflict(struct gn_ui *u)
 	empty(u, y);
 }
 
+/* ------------------------------ applications ------------------------------ */
+
+/* What has become of the one that was started last. */
+static unsigned put_state(struct gn_ui *u, unsigned x)
+{
+	const struct gn_apps *a = u->apps;
+
+	if (a->state != GN_APPS_FAILED) {
+		return puts_at(u, x, a->state == GN_APPS_RUNNING ? "running" : "finished");
+	}
+	x = puts_at(u, x, "stopped: ");
+	if (a->unreadable) {
+		return puts_at(u, x, "its file cannot be read");
+	}
+	x = puts_at(u, x, gn_forth_error_text(a->forth.error));
+	if (a->forth.error == GN_FORTH_UNKNOWN_WORD) {
+		x = put(u, x + 1, GN_UI_WIDTH - 11, (const uint8_t *)a->forth.token, strlen(a->forth.token));
+	}
+	return put_number(u, puts_at(u, x, ", line "), a->forth.line, 1);
+}
+
+static void draw_apps(struct gn_ui *u)
+{
+	const struct gn_apps *a = u->apps;
+	const unsigned first = u->app - u->app % LIST_ROWS;
+
+	if (a->job == GN_APPS_COPYING) {
+		put_number(u, puts_at(u, 40, "copying, bytes left: "), a->job_size - a->job_at, 1);
+	} else if (a->job == GN_APPS_DELETING) {
+		puts_at(u, 40, "deleting ...");
+	}
+	say(u, TITLE, GN_LOOK_BRIGHT, a->card ? "Applications on the card" : "Applications");
+	line(u, 2, GN_LOOK_NORMAL);
+	for (unsigned i = 0; i < PROMPT - LIST; i++) {
+		const unsigned index = first + i;
+
+		if (!a->count && !i) {
+			puts_at(u, 1, a->card ? "None. They belong into the directory apps, as names like SHOP.FTH." :
+						"None yet. Press C to copy one from the microSD card.");
+		}
+		if (i < LIST_ROWS && index < a->count) {
+			const struct gn_app_name *name = &a->list[index];
+			unsigned waiting = 0;
+
+			put(u, 1, 10, name->c, app_len(name));
+			for (unsigned box = GN_BOX_APPS; !a->card && box < GN_BOX_PEOPLE; box++) {
+				waiting += memcmp(u->archive->box[box].key, name->c, 8) ? 0u : u->archive->box[box].unread;
+			}
+			if (waiting) {
+				puts_at(u, put_number(u, 11, waiting, 1), " NEW");
+			}
+			if (a->may_call >> index & 1) {
+				puts_at(u, 20, "calls all");
+			}
+			if (a->state != GN_APPS_NONE && !memcmp(name->c, a->name.c, GN_APP_NAME_SIZE)) {
+				put_state(u, 31);
+			}
+		}
+		line(u, LIST + i, index == u->app && a->count ? GN_LOOK_INVERSE : GN_LOOK_NORMAL);
+	}
+}
+
+/* The application has the whole screen. */
+static void draw_app(struct gn_ui *u)
+{
+	struct gn_apps *a = u->apps;
+
+	if (u->draw & BODY) {
+		a->dirty = UINT32_MAX;
+		u->host.cursor(u->host.ctx, GN_UI_WIDTH, 0);
+	}
+	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
+		if (!(a->dirty >> y & 1)) {
+			continue;
+		}
+		gn_apps_row(a, y, u->row);
+		if (y == KEYS && a->state != GN_APPS_RUNNING) {
+			memset(u->row, ' ', GN_UI_WIDTH);
+			puts_at(u, put_state(u, put(u, 1, 10, a->name.c, app_len(&a->name)) + 1), "   Esc back");
+			line(u, y, GN_LOOK_INVERSE);
+		} else {
+			line(u, y, GN_LOOK_NORMAL);
+		}
+	}
+	a->dirty = 0;
+}
+
 /* --------------------------------- typing --------------------------------- */
 
 static size_t most(const struct gn_ui *u)
@@ -634,6 +737,9 @@ static void draw_input(struct gn_ui *u)
 		[DELETE_BOX] = "Delete this conversation for good? Y or N",
 		[DELETE_PERSON] = "Take them out of the address book? Y or N",
 		[KEEP_OTHERS] = "Somebody uses it already. May they go on? Y or N",
+		[DELETE_APP] = "Delete it, with all that it has stored? Y or N",
+		[REPLACE_APP] = "It is there already. Replace it? What it has stored stays. Y or N",
+		[OTHER_APP] = "Another one is running, and only one can. Stop that? Y or N",
 	};
 
 	if (u->view == TALK) {
@@ -675,13 +781,14 @@ static void draw_input(struct gn_ui *u)
 static void draw_foot(struct gn_ui *u)
 {
 	static const char *const keys[] = {
-		[HOME] = "Enter open   N write   E call all   P people   T Terminal   D delete   L light",
+		[HOME] = "Enter open  N write  E to all  P people  A apps  T Terminal  D delete  L light",
 		[TALK] = "Enter send   Up/Down older/newer   Tab about them   Esc back",
 		[PEOPLE] = "Enter write   A add   I about them   D delete   Esc back",
 		[PERSON] = "N name   W write   D delete   Esc back",
 		[SELF] = "A address   T clock   P pair   L day or night   + - brightness   Esc back",
 		[PAIR] = "Enter choose   R start over   Esc back",
 		[CONFLICT] = "Y accept the other key   N keep the one so far   Esc later",
+		[APPS] = "Enter start   S stop   B may call all   C copy from card   D delete   Esc back",
 	};
 	const char *notice = u->notice;
 
@@ -697,6 +804,7 @@ static void draw_foot(struct gn_ui *u)
 	    u->typing > LETTER            ? "Y yes   N no" :
 	    u->view == CONFLICT && same(u->rival, u->post->status.address) ?
 					    "A change your address   N next   Esc later" :
+	    u->view == APPS && u->apps->card ? "Enter copy to the Terminal   Esc back" :
 					    keys[u->view]);
 }
 
@@ -903,6 +1011,27 @@ static bool edit(struct gn_ui *u, uint32_t key)
 	return true;
 }
 
+static void list_apps(struct gn_ui *u, bool card)
+{
+	u->app = 0;
+	if (!gn_apps_list(u->apps, card)) {
+		if (card) {
+			gn_apps_list(u->apps, false);
+		}
+		u->notice = card ? "There is no card, or it cannot be read." : try_later;
+	}
+	go(u, APPS);
+}
+
+static void start_app(struct gn_ui *u)
+{
+	if (gn_apps_start(u->apps, &u->apps->list[u->app])) {
+		go(u, APP);
+	} else {
+		u->notice = try_later;
+	}
+}
+
 /* The answer to a question. */
 static void answer(struct gn_ui *u, bool yes)
 {
@@ -913,6 +1042,12 @@ static void answer(struct gn_ui *u, bool yes)
 	if (what == KEEP_OTHERS) {
 		u->take_over = !yes;
 		u->want |= CHOOSE;
+	} else if (what == DELETE_APP && yes) {
+		gn_apps_delete(u->apps, &u->apps->list[u->app]);
+	} else if (what == REPLACE_APP && yes) {
+		gn_apps_copy(u->apps, &u->apps->list[u->app]);
+	} else if (what == OTHER_APP && yes) {
+		start_app(u);
 	} else if (what == DELETE_BOX && yes) {
 		const uint8_t box = talk_box(u);
 
@@ -950,6 +1085,9 @@ static void key_home(struct gn_ui *u, uint32_t key)
 		break;
 	case 'e':
 		talk_to(u, everybody, false);
+		break;
+	case 'a':
+		list_apps(u, false);
 		break;
 	case 'p':
 		u->person = 0;
@@ -1157,11 +1295,68 @@ static bool key_light(struct gn_ui *u, uint32_t key, bool typing)
 	return true;
 }
 
+static void key_apps(struct gn_ui *u, uint32_t key)
+{
+	struct gn_apps *a = u->apps;
+	const struct gn_app_name *name = &a->list[u->app];
+	const bool this_one = a->state != GN_APPS_NONE && !memcmp(name->c, a->name.c, GN_APP_NAME_SIZE);
+
+	if (key == GN_KEY_ESCAPE) {
+		if (a->job != GN_APPS_IDLE) {
+			gn_apps_cancel(a);
+			u->draw |= BODY;
+		} else if (a->card) {
+			list_apps(u, false);
+		} else {
+			go(u, HOME);
+		}
+	} else if (a->job != GN_APPS_IDLE) {
+		return;
+	} else if (key == 'c' && !a->card) {
+		list_apps(u, true);
+	} else if (!a->count) {
+		return;
+	} else if (key == GN_KEY_UP && u->app) {
+		u->app--;
+		u->draw |= BODY;
+	} else if (key == GN_KEY_DOWN && u->app + 1 < a->count) {
+		u->app++;
+		u->draw |= BODY;
+	} else if (key == GN_KEY_ENTER && a->card) {
+		if (gn_apps_installed(a, name)) {
+			type(u, REPLACE_APP);
+		} else {
+			gn_apps_copy(a, name);
+		}
+	} else if (a->card) {
+		return;
+	} else if (key == GN_KEY_ENTER) {
+		if (this_one && a->state == GN_APPS_RUNNING) {
+			go(u, APP);
+		} else if (a->state == GN_APPS_RUNNING) {
+			type(u, OTHER_APP);
+		} else {
+			start_app(u);
+		}
+	} else if (key == 's' && this_one) {
+		gn_apps_stop(a);
+		u->draw |= BODY;
+	} else if (key == 'b') {
+		if (!gn_apps_allow(a, u->app, !(a->may_call >> u->app & 1))) {
+			u->notice = try_later;
+		}
+		u->draw |= BODY;
+	} else if (key == 'd') {
+		type(u, DELETE_APP);
+	}
+}
+
 void gn_ui_key(struct gn_ui *u, uint32_t key)
 {
 	static void (*const views[])(struct gn_ui *, uint32_t) = {
 		[HOME] = key_home, [TALK] = key_talk, [PEOPLE] = key_people, [PERSON] = key_person,
 		[SELF] = key_self, [PAIR] = key_pair, [CONFLICT] = key_conflict,
+		[APPS] = key_apps,
 	};
 	const uint32_t small = key >= 'A' && key <= 'Z' ? key + 0x20 : key;
 	const bool here = u->typing && (u->typing != LETTER || u->view == TALK);
@@ -1170,8 +1365,15 @@ void gn_ui_key(struct gn_ui *u, uint32_t key)
 		u->notice = NULL;
 		u->draw |= FOOT;
 	}
-	if (key_light(u, small, here)) {
+	if (key_light(u, small, here || u->view == APP)) {
 		;
+	} else if (u->view == APP) {
+		/* This one it never gets, so there is always a way out. */
+		if (key == GN_KEY_ESCAPE) {
+			go(u, APPS);
+		} else {
+			gn_apps_key(u->apps, key);
+		}
 	} else if (here && !most(u)) {
 		if (small == 'y' || small == 'n' || key == GN_KEY_ESCAPE) {
 			if (key == GN_KEY_ESCAPE) {
@@ -1322,7 +1524,7 @@ void gn_ui_news(struct gn_ui *u, uint8_t news)
 
 void gn_ui_changed(struct gn_ui *u)
 {
-	u->draw |= u->view == HOME || u->view == TALK || u->view == SELF ? BAR | BODY : BAR;
+	u->draw |= u->view == HOME || u->view == TALK || u->view == SELF || u->view == APPS ? BAR | BODY : BAR;
 }
 
 void gn_ui_silent(struct gn_ui *u, bool silent)
@@ -1376,7 +1578,7 @@ static void ask(struct gn_ui *u, int64_t now)
 /* ----------------------------------- all ---------------------------------- */
 
 void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archive *archive, struct gn_post *post,
-		struct gn_contacts *contacts)
+		struct gn_contacts *contacts, struct gn_apps *apps)
 {
 	memset(u, 0, sizeof(*u));
 	u->host = *host;
@@ -1384,6 +1586,7 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 	u->post = post;
 	u->screen = post->screen;
 	u->contacts = contacts;
+	u->apps = apps;
 	u->box = GN_NO_BOX;
 	if (!archive->fs.read(archive->fs.ctx, light_path, 0, u->light, sizeof(u->light)) || !light_is_valid(u->light)) {
 		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS}, sizeof(u->light));
@@ -1403,8 +1606,10 @@ void gn_ui_run(struct gn_ui *u, int64_t now)
 	static void (*const views[])(struct gn_ui *) = {
 		[HOME] = draw_home, [TALK] = draw_talk, [PEOPLE] = draw_people, [PERSON] = draw_person,
 		[SELF] = draw_self, [PAIR] = draw_pair, [CONFLICT] = draw_conflict,
+		[APPS] = draw_apps, [APP] = draw_app,
 	};
 	const uint32_t minute = now_is(u) / 60;
+	const enum gn_apps_job job = u->apps->job;
 
 	/* Nothing works without an address. */
 	if (u->post->has_status && same(u->post->status.address, nobody) && u->typing != OWN_ADDRESS &&
@@ -1416,9 +1621,23 @@ void gn_ui_run(struct gn_ui *u, int64_t now)
 	if (u->want && !gn_screen_busy(u->screen)) {
 		ask(u, now);
 	}
+	if (gn_apps_run(u->apps, now)) {
+		if (u->view == APPS && u->apps->job == GN_APPS_IDLE && job != GN_APPS_IDLE) {
+			list_apps(u, false);
+			for (uint8_t i = 0; i < u->apps->count; i++) {
+				u->app = memcmp(u->apps->list[i].c, u->apps->job_name.c, GN_APP_NAME_SIZE) ? u->app : i;
+			}
+			u->notice = u->apps->job_failed ? "That did not work: something could not be read or stored." : u->notice;
+		}
+		u->draw |= u->view == APP ? ALL : u->view == APPS || u->view == HOME ? BODY : 0;
+	}
+	if (u->view == APP) {
+		draw_app(u);
+		u->draw = 0;
+	}
 	if (minute != u->minute) {
 		/* At midnight the times in the list become dates. */
-		u->draw |= u->view == SELF || minute / 1440 != u->minute / 1440 ? BAR | BODY : BAR;
+		u->draw |= u->view == APP ? 0 : u->view == SELF || minute / 1440 != u->minute / 1440 ? BAR | BODY : BAR;
 		u->minute = minute;
 	}
 	if (u->draw & BODY) {

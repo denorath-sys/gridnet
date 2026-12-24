@@ -170,7 +170,7 @@ READY.
 
 ### Forth VM — Application Platform
 
-Users write and share applications in a sandboxed Forth. An app has 128 KB of memory for its program and data. Apps are distributed peer-to-peer over the network — like the BBS era.
+Users write and share applications in a sandboxed Forth. An app has 128 KB of memory for its program and data. They come from a microSD card; passing them on over the network, like in the BBS era, is planned.
 
 Security constraints: source address lock, rate limit (5 packets/sec), max 206 bytes/message, filesystem isolation per app.
 

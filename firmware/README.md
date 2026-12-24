@@ -22,7 +22,8 @@ table.
 | [`src/forth/files.c`](src/forth/files.h) | The files of applications, on LittleFS |
 | [`src/archive/archive.c`](src/archive/archive.h) | The user's messages, for good, on LittleFS ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Message Archive") |
 | [`src/archive/post.c`](src/archive/post.h) | Carrying them between there and the ESP32-C3 |
-| [`src/ui/ui.c`](src/ui/ui.h) | The screens: messages, people, pairing ([`docs/screens.md`](../docs/screens.md)) |
+| [`src/ui/ui.c`](src/ui/ui.h) | The screens: messages, people, pairing, applications ([`docs/screens.md`](../docs/screens.md)) |
+| [`src/ui/apps.c`](src/ui/apps.h) | Applications: copying from the card, deleting, running |
 | [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
@@ -41,7 +42,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
-| Screens and address book, GD32VF103 | 16.7 KB | 1.4 KB |
+| Screens, address book and running applications, GD32VF103 | 21.5 KB | 1.6 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -52,8 +53,8 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 7 KB of flash left for the display,
-the keyboard and running applications.
+is measured in [`size/`](size/): yes, with some 6 KB of flash left for the drivers of
+display and keyboard.
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -110,7 +111,7 @@ and 4000 of random words must print, draw, send and fail the same in both. In th
 stress test the memory chip also returns wrong data, and still nothing outside of
 the VM may be touched. In `test_apps.py` two customers order from a shop, all in C from the
 applications to the packets. Power fails at any moment there and in
-`make littlefs LITTLEFS=<its source>`, which runs `src/forth/files.c` and `src/archive`
+`make littlefs LITTLEFS=<its source>`, which runs `src/forth/files.c`, `src/archive` and `src/ui/apps.c`
 on the real LittleFS.
 
 `src/archive` is held to a simple model of it, with power cuts during any change,
@@ -119,6 +120,9 @@ damaged files, and more people than there is room for.
 `src/ui` is used on a display in memory, first with a purpose and then by 25,000 random
 steps, while messages arrive, the ESP32-C3 hangs or restarts, and the flash chip
 refuses to write. After every key the display must show what it would if drawn anew.
+`src/ui/apps.c` copies, replaces and deletes while the power fails some 3000 times: there is
+always one complete version or none. It runs the shop from the README, and applications on
+a RAM chip that returns wrong data.
 `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
 ```bash

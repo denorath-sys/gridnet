@@ -17,10 +17,16 @@ struct gn_fs {
 	/* Makes the file, and the directories to it, if there are none. `at` is at most
 	 * its size. After a power cut everything is as before or as it should be. */
 	bool (*write)(void *ctx, const char *path, uint32_t at, const uint8_t *data, size_t len);
-	/* True if it is not there now. */
+	/* True if it is not there now. An empty directory, too. */
 	bool (*remove)(void *ctx, const char *path);
 	/* How many files are in a directory: 0 if there is none, -2 as above. */
 	int32_t (*count)(void *ctx, const char *path);
+	/* The names of the files in a directory, not of the directories in it; none if
+	 * there is no such directory. False if that cannot be said. */
+	bool (*list)(void *ctx, const char *path, void (*each)(void *to, const char *name), void *to);
+	/* In the same directory. What has the new name already is replaced, also if power
+	 * fails: there is always one or the other. */
+	bool (*rename)(void *ctx, const char *from, const char *to);
 };
 
 #endif

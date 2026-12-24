@@ -27,6 +27,9 @@ static struct gn_contacts contacts;
 static struct gn_post post;
 static struct gn_screen link_;
 static struct gn_ui ui;
+static struct gn_apps apps;
+static uint8_t ram[GN_FORTH_MEMORY_MAX];
+static bool no_card;
 static bool monkeys;
 static uint32_t clock_offset;
 
@@ -311,8 +314,28 @@ static void on_cursor(void *ctx, unsigned x, unsigned y)
 
 static bool installed(void *ctx, const struct gn_app_name *app)
 {
-	(void)ctx, (void)app;
-	return false;
+	(void)ctx;
+	return gn_apps_installed(&apps, app);
+}
+
+static bool ram_read(void *ctx, uint32_t addr, uint8_t *data)
+{
+	(void)ctx;
+	memcpy(data, ram + addr, GN_FORTH_LINE);
+	return true;
+}
+
+static bool ram_write(void *ctx, uint32_t addr, const uint8_t *data)
+{
+	(void)ctx;
+	memcpy(ram + addr, data, GN_FORTH_LINE);
+	return true;
+}
+
+static bool on_card(void *ctx, bool on)
+{
+	(void)ctx;
+	return !on || !no_card;
 }
 
 static void on_reply(void *ctx, const struct gn_reply *r)
@@ -365,6 +388,7 @@ static void boot(void)
 	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
 	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_changed, on_trouble};
 	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light};
+	const struct gn_apps_host apps_host = {NULL, ram_read, ram_write, on_card};
 	const struct gn_fs fs = disk_fs(&disk);
 
 	disk.cut = -1;
@@ -372,7 +396,8 @@ static void boot(void)
 	assert(gn_archive_load(&archive, &fs) && gn_contacts_load(&contacts, &fs));
 	gn_screen_init(&link_, &cb, now);
 	gn_post_init(&post, &archive, &link_, &post_cb);
-	gn_ui_init(&ui, &host, &archive, &post, &contacts);
+	gn_apps_init(&apps, &apps_host, &archive, &post);
+	gn_ui_init(&ui, &host, &archive, &post, &contacts, &apps);
 }
 
 static void run(int ms)
@@ -406,6 +431,9 @@ static void up_to_date(void)
 
 	if (disk.broken) {
 		return; /* then writes that are said to have failed may show */
+	}
+	if (apps.job != GN_APPS_IDLE || (apps.state == GN_APPS_RUNNING && apps.status == GN_FORTH_BUSY)) {
+		return; /* drawing it anew would let it go on */
 	}
 	before = display;
 	memset(display.cell, 0, sizeof(display.cell));
@@ -782,6 +810,153 @@ static void light(void)
 	up_to_date();
 }
 
+/* The card is a part of the disk. */
+static void put_on_card(const char *name, const char *source)
+{
+	char path[32];
+
+	snprintf(path, sizeof(path), "/SD:/apps/%s", name);
+	assert(disk_write(&disk, path, 0, (const uint8_t *)source, strlen(source)));
+}
+
+static void applications(void)
+{
+	put_on_card("SHOP.FTH",
+		    ": TITLE\n"
+		    "  30 1 S\" ╔══════════════════╗\" WRITE\n"
+		    "  30 2 S\" ║ CORNER SHOP      ║\" WRITE\n"
+		    "  30 3 S\" ╚══════════════════╝\" WRITE ;\n"
+		    ": ORDERS S\" ORDERS\" ;\n"
+		    ": ADD DUP LINES SWAP PUT-LINE ;\n"
+		    ": SHOW ORDERS LINES 0 DO 4 I 6 + I ORDERS GET-LINE WRITE LOOP ;\n"
+		    ": TAKE GET-MSG DUP S\"  wants \" JOIN ROT JOIN ORDERS ADD\n"
+		    "  SHOW S\" Thank you\" SWAP SEND-MSG ;\n"
+		    ": MAIN PAGE TITLE SHOW BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;\n"
+		    "MAIN\n");
+	put_on_card("ECHO.FTH", ": GO BEGIN KEY EMIT AGAIN ; GO");
+	put_on_card("BROKEN.FTH", "1 .\n2 .\nTYPO");
+	put_on_card("ALL.FTH", "S\" hello\" BROADCAST SEND-MSG");
+	put_on_card("LOOP.FTH", ": GO BEGIN 42 . AGAIN ; GO");
+	press('a');
+	MUST_SEE("None yet. Press C");
+	no_card = true;
+	press('c');
+	MUST_SEE("There is no card");
+	no_card = false;
+	press('c');
+	MUST_SEE("Applications on the card");
+	for (int i = 0; i < 5; i++) {
+		if (i) {
+			press('c');
+		}
+		for (int k = 0; k < i; k++) {
+			press(GN_KEY_DOWN);
+		}
+		press(GN_KEY_ENTER);
+		run(200);
+		assert(!apps.card && apps.count == i + 1);
+	}
+	press('c');
+	press(GN_KEY_ENTER);
+	MUST_SEE("Replace it?");
+	press('n');
+	press(GN_KEY_ESCAPE);
+	MUST_SEE("SHOP");
+	for (int i = 0; i < 4; i++) {
+		press(GN_KEY_DOWN);
+	}
+	press(GN_KEY_ENTER);
+	run(100);
+	MUST_SEE("CORNER SHOP");
+	assert(!sees("GRIDNET"));
+	arrives(ayse, GN_APP_DATA, GN_TRUST_PINNED, true, 0, "SHOPxxxx2 bread");
+	memset(esp.mail[esp.mails - 1].text + 4, 0, 4);
+	run(3000);
+	MUST_SEE("01.03.07.15 wants 2 bread");
+	press('l'); /* a key like any other */
+	assert(!display.day);
+	press(GN_KEY_LIGHT); /* this one is not */
+	assert(display.day);
+	MUST_SEE("01.03.07.15 wants 2 bread");
+	press(GN_KEY_LIGHT);
+	shot("13-application");
+	press(GN_KEY_ESCAPE);
+	MUST_SEE("running");
+	press(GN_KEY_ESCAPE);
+	MUST_SEE("SHOP is running");
+	/* It goes on behind the others. */
+	arrives(mehmet, GN_APP_DATA, GN_TRUST_PINNED, true, 0, "SHOPxxxxmilk");
+	memset(esp.mail[esp.mails - 1].text + 4, 0, 4);
+	arrives(shop, GN_APP_DATA, GN_TRUST_PINNED, true, 0, "ECHOxxxxe4");
+	memset(esp.mail[esp.mails - 1].text + 4, 0, 4);
+	run(3000);
+	press('a');
+	MUST_SEE("1 NEW"); /* for the one that is not running */
+	press(GN_KEY_DOWN);
+	press(GN_KEY_DOWN);
+	press(GN_KEY_DOWN);
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	MUST_SEE("01.03.07.21 wants milk");
+	press(GN_KEY_ESCAPE);
+	/* Another one. */
+	press(GN_KEY_UP);
+	press(GN_KEY_UP);
+	press(GN_KEY_ENTER);
+	MUST_SEE("only one can");
+	press('n');
+	MUST_SEE("running");
+	press(GN_KEY_ENTER);
+	press('y');
+	write_text("Merhaba ş");
+	run(100);
+	MUST_SEE("Merhaba ş");
+	assert(!sees("CORNER"));
+	press(GN_KEY_ESCAPE);
+	press('s');
+	assert(!sees("running"));
+	/* Those that stop by themselves. */
+	press(GN_KEY_UP);
+	press(GN_KEY_ENTER);
+	run(100);
+	MUST_SEE("BROKEN stopped: unknown word TYPO, line 3   Esc back");
+	MUST_SEE("12");
+	press('x');
+	press(GN_KEY_ESCAPE);
+	MUST_SEE("stopped: unknown word TYPO, line 3");
+	press(GN_KEY_UP);
+	press(GN_KEY_ENTER);
+	run(100);
+	MUST_SEE("may not broadcast");
+	press(GN_KEY_ESCAPE);
+	press('b');
+	MUST_SEE("calls all");
+	press(GN_KEY_ENTER);
+	run(3000);
+	MUST_SEE("ALL finished   Esc back");
+	press(GN_KEY_ESCAPE);
+	/* One that never waits cannot keep the user from anything. */
+	for (int i = 0; i < 3; i++) {
+		press(GN_KEY_DOWN);
+	}
+	press(GN_KEY_ENTER);
+	run(3000);
+	MUST_SEE("424242");
+	press(GN_KEY_ESCAPE);
+	press('s');
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	run(100);
+	press(GN_KEY_ESCAPE);
+	shot("12-applications");
+	press('d');
+	MUST_SEE("Delete it, with all that it has stored?");
+	press('y');
+	run(100);
+	assert(apps.count == 4 && apps.state == GN_APPS_NONE && !sees("SHOP"));
+	press(GN_KEY_ESCAPE);
+}
+
 static void many(void)
 {
 	char text[40];
@@ -828,7 +1003,7 @@ static void monkey(unsigned rounds)
 {
 	static const uint32_t keys[] = {GN_KEY_BACKSPACE, GN_KEY_TAB, GN_KEY_ENTER, GN_KEY_ENTER, GN_KEY_ENTER, GN_KEY_ESCAPE,
 					GN_KEY_ESCAPE, GN_KEY_UP, GN_KEY_DOWN, GN_KEY_LEFT, GN_KEY_RIGHT, 'n', 'e', 'p', 't',
-					'd', 'y', 'a', 'i', 'w', 'r', 'k', 'l', '+', '-', GN_KEY_LIGHT, GN_KEY_DARKER, GN_KEY_BRIGHTER, 0xF707, 0, 0xFFFFFFFF, 0x1F600, 0x20AC, 0x11F};
+					'd', 'y', 'a', 'i', 'w', 'r', 'k', 'a', 'c', 's', 'b', 'l', '+', '-', GN_KEY_LIGHT, GN_KEY_DARKER, GN_KEY_BRIGHTER, 0xF707, 0, 0xFFFFFFFF, 0x1F600, 0x20AC, 0x11F};
 	static const char *const words[] = {"01.03.07.15", "2.1.1.7", "2461", "1234", "May", "2027-02-28 23:59", "9.9.9.9",
 					    "a text with some words in it, and a veryveryveryveryveryveryveryveryverylongone"};
 
@@ -850,6 +1025,7 @@ static void monkey(unsigned rounds)
 				rnd(5) ? GN_MSG : GN_BROADCAST, (uint8_t)(1 + rnd(4)), rnd(2), (uint8_t)rnd(200), text);
 		}
 		if (rnd(30) == 0) {
+			no_card = rnd(4) == 0;
 			esp.found = rnd(5);
 			esp.step = (uint8_t)rnd(9);
 			esp.news |= GN_NEWS_PAIRING;
@@ -956,6 +1132,7 @@ int main(int argc, char **argv)
 	pairing();
 	conflicts();
 	light();
+	applications();
 	many();
 	if (!shots) {
 		monkey(MONKEYS);

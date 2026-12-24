@@ -91,7 +91,17 @@ static int32_t fcount(void *c, const char *p)
 	while (!(e = fs_readdir(&d, &app_entry)) && app_entry.name[0]) n++;
 	return fs_closedir(&d) || e ? -2 : n;
 }
-static const struct gn_fs flash_fs = { 0, fsize, fread_at, fwrite_at, fremove, fcount };
+static bool flist(void *c, const char *p, void (*each)(void *to, const char *name), void *to)
+{
+	static struct fs_dir_t d;
+	fs_dir_t_init(&d);
+	int e = fs_opendir(&d, p);
+	if (e) return e == -ENOENT;
+	while (!(e = fs_readdir(&d, &app_entry)) && app_entry.name[0]) if (app_entry.type == FS_DIR_ENTRY_FILE) each(to, app_entry.name);
+	return !fs_closedir(&d) && !e;
+}
+static bool frename(void *c, const char *a, const char *b) { return !fs_rename(a, b); }
+static const struct gn_fs flash_fs = { 0, fsize, fread_at, fwrite_at, fremove, fcount, flist, frename };
 #endif
 #ifdef WITH_CONSOLE
 #include "screen.h"
@@ -105,18 +115,20 @@ static struct gn_post post;
 #include "ui.h"
 static struct gn_ui interface;
 static struct gn_contacts contacts;
+static struct gn_apps apps;
 static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t *t, size_t n) { lcd_write(t, n); }
 static void cursor(void *c, unsigned x, unsigned y) { lcd_write((const uint8_t *)&x, 1); }
 static void light(void *c, bool day, unsigned l) { lcd_write(&gn_ui_palette[day].back, l); }
 static bool set_seconds(void *c, uint32_t t) { return t; }
 #endif
 static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
-static bool installed(void *c, const struct gn_app_name *n) { return fcount(0, n->c) > 0; }
 #ifdef WITH_UI
+static bool installed(void *c, const struct gn_app_name *n) { return gn_apps_installed(&apps, n); }
 static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds, light };
 static void changed(void *c, uint8_t b) { gn_ui_changed(&interface); }
 static void trouble(void *c, bool t) { gn_ui_trouble(&interface, t); }
 #else
+static bool installed(void *c, const struct gn_app_name *n) { return fcount(0, n->c) > 0; }
 static void changed(void *c, uint8_t b) { lcd_write(&b, 1); }
 static void trouble(void *c, bool t) { lcd_write((const uint8_t *)"!", t); }
 #endif
@@ -185,8 +197,10 @@ static void every_question(uint8_t *b, int64_t t)
 #ifdef WITH_FORTH
 #include "files.h"
 #include "forth.h"
+#ifndef WITH_UI
 static struct gn_files app_files = { { 0, fsize, fread_at, fwrite_at, fremove, fcount }, { "SHOP" }, { { 0 } }, 0, { 0 } };
 static struct gn_forth forth;
+#endif
 static const struct spi_dt_spec ram = SPI_DT_SPEC_GET(DT_NODELABEL(sram), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
 static bool ram_transfer(uint8_t command, uint32_t addr, uint8_t *data)
 {
@@ -197,6 +211,10 @@ static bool ram_transfer(uint8_t command, uint32_t addr, uint8_t *data)
 }
 static bool ram_read(void *c, uint32_t a, uint8_t *d) { return ram_transfer(3, a, d); }
 static bool ram_write(void *c, uint32_t a, const uint8_t *d) { return ram_transfer(2, a, (uint8_t *)d); }
+#ifdef WITH_UI
+static bool card(void *c, bool on) { return on ? !fs_mount(&sd) : !fs_unmount(&sd); }
+static const struct gn_apps_host apps_host = { 0, ram_read, ram_write, card };
+#else
 static int src(void *c) { return -1; }
 static void out(void *c, const uint8_t *t, size_t n) { lcd_write(t, n); }
 static void scr_out(void *c, unsigned x, unsigned y, const uint8_t *t, size_t n) { lcd_write(t, n); }
@@ -219,6 +237,7 @@ static void run_forth(void)
 	gn_forth_stop(&forth);
 }
 #endif
+#endif
 static void mesh_rx(void *a, void *b, void *c)
 {
 	uint8_t x[32];
@@ -229,7 +248,8 @@ static void mesh_rx(void *a, void *b, void *c)
 	if (gn_archive_load(&archive, &flash_fs)) gn_post_init(&post, &archive, &scr, &post_cb);
 #endif
 #ifdef WITH_UI
-	if (gn_contacts_load(&contacts, &flash_fs)) gn_ui_init(&interface, &ui_host, &archive, &post, &contacts);
+	gn_apps_init(&apps, &apps_host, &archive, &post);
+	if (gn_contacts_load(&contacts, &flash_fs)) gn_ui_init(&interface, &ui_host, &archive, &post, &contacts, &apps);
 #endif
 	uart_irq_callback_user_data_set(D(usart0), isr, &esp_rx);
 	uart_irq_rx_enable(D(usart0));
@@ -246,11 +266,6 @@ static void mesh_rx(void *a, void *b, void *c)
 		gn_post_run(&post, k_uptime_get());
 #ifndef WITH_UI
 		every_letter(x);
-#else
-		struct gn_app_name name = { "SHOP" };
-		struct gn_letter l;
-		static uint8_t text[GN_LETTER_MAX];
-		if (gn_archive_has(&archive, &name) && gn_archive_take(&archive, &name, &l, text)) gn_post_app_send(&post, &name, l.who, text, l.len);
 #endif
 #endif
 #ifndef WITH_UI
@@ -294,7 +309,7 @@ static void ui(void *a, void *b, void *c)
 	for (;;) {
 		k_msgq_get(&keys, x, K_FOREVER);
 		lcd_write(x, 1);
-#ifdef WITH_FORTH
+#if defined(WITH_FORTH) && !defined(WITH_UI)
 		run_forth();
 #endif
 #ifdef CONFIG_FILE_SYSTEM_LITTLEFS
