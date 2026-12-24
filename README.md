@@ -84,8 +84,8 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 | Keyboard board | ✅ Drawn and routed, KiCad's design rules pass. None made yet |
 | Protocol | ✅ Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
 | Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator |
-| Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, and the [main program](firmware/terminal/) that joins them: written in C. The finished program runs on an emulated board and fits the chip |
-| Firmware: still missing | 📋 The ESP32-C3's main program with its radio, ST7580 driver, bootloader |
+| Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
+| Firmware: still missing | 📋 The ESP32-C3's main program with its radio, ST7580 driver |
 | Case | 📋 Only the outer size is estimated |
 | Prototype | 📋 **The next step** |
 | Transmit level | 🔄 The limit for the bands in use has to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |

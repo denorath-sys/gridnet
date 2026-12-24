@@ -3,9 +3,11 @@
  * Board (chip.h, parts.h), with the stand-ins of firmware/tests for the display, the clock,
  * the ESP32-C3 and the keyboard. See run.sh.
  *
- *     run <zephyr.elf> use [<directory for pictures>]
- *     run <zephyr.elf> full <letters>                from each of 80 people, up to 128
- *     run <zephyr.elf> cuts <seed> <how many>        the power fails at any time */
+ *     run <directory of build.sh> use [<directory for pictures>]
+ *     run <directory> full <letters>                from each of 80 people, up to 128
+ *     run <directory> update <seed> <how many> [<directory for pictures>]
+ *                                                    the bootloader; the power fails so often while it installs
+ *     run <directory> cuts <seed> <how many>        the power fails at any time */
 #undef NDEBUG
 #include <assert.h>
 
@@ -279,6 +281,24 @@ static void off_and_on(void)
 	power_up();
 }
 
+/* As they are sold, with our file for the bootloader on it if there is one. Returns the
+ * directory for applications. */
+static uint32_t card(const uint8_t *update, uint32_t size)
+{
+	sd_format(80000, 2048, true, 1);
+	sd_power_up();
+	fat.scattered = true;
+	if (update) {
+		sd_put(0, "GRIDNET BIN", update, size);
+	}
+	return sd_directory("APPS       ");
+}
+
+static void sd_text(uint32_t directory, const char *name, const char *text)
+{
+	sd_put(directory, name, text, (uint32_t)strlen(text));
+}
+
 static void use(void)
 {
 	uint64_t slept, from;
@@ -341,8 +361,9 @@ static void use(void)
 	press('C');
 	run(3000);
 	assert(!panel_shows("HELLO"));
-	sd_format();
-	sd_put("SHOP    FTH",
+	const uint32_t apps = card(NULL, 0);
+
+	sd_text(apps, "SHOP    FTH",
 	       ": TITLE\n  30 1 S\" \342\225\224\342\225\220\342\225\220\342\225\220 CORNER SHOP \342\225\220\342\225\220\342\225\220\342\225\227\" WRITE ;\n"
 	       ": ORDERS S\" ORDERS\" ;\n"
 	       ": ADD DUP LINES SWAP PUT-LINE ;\n"
@@ -352,7 +373,7 @@ static void use(void)
 	       ": MAIN PAGE TITLE SHOW BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;\n"
 	       "MAIN\n");
 	/* It fills the memory chip, reads it back, and then never stops. */
-	sd_put("MEMORY  FTH",
+	sd_text(apps, "MEMORY  FTH",
 	       "VARIABLE M 10000 ALLOT\n"
 	       ": RUN 10000 0 DO I 7 * M I + ! LOOP\n"
 	       "  0 10000 0 DO M I + @ I 7 * = IF 1 + THEN LOOP . .\" cells are right\" ;\n"
@@ -556,9 +577,9 @@ static void full(unsigned letters)
 
 static void report_state(void)
 {
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < 5; i++) {
 		if (stack[i].size) {
-			printf("  %-20s %5u of %5u bytes used\n", stack[i].name, stack[i].base + stack[i].size - stack[i].lowest, stack[i].size);
+			printf("  %-22s %5u of %5u bytes used\n", stack[i].name, stack[i].base + stack[i].size - stack[i].lowest, stack[i].size);
 		}
 	}
 	printf("  lost bytes: %lu from the ESP32-C3, %lu from the keyboard; the watchdog bit %lu times\n",
@@ -568,16 +589,146 @@ static void report_state(void)
 	       chip.instructions / 1000000, flash.programs, flash.erases);
 }
 
+static unsigned wait_to_say(const char *text, unsigned most, int at)
+{
+	const uint64_t from = cycles;
+
+	while (!panel_says(text)) {
+		if (cycles - from > most * MS) {
+			for (unsigned y = 0; y < 15; y++) {
+				printf("|%-48s|\n", panel.said[y]);
+			}
+			fail("line %d: \"%s\" is not on the display", at, text);
+		}
+		run(10);
+	}
+	run(100); /* and the rest */
+	return (unsigned)((cycles - from) / MS) - 100;
+}
+#define WAIT_TO_SAY(text, most) wait_to_say(text, most, __LINE__)
+
+static bool installed(const uint8_t *image, uint32_t size)
+{
+	return !memcmp(chip.rom + BOOT_SIZE, image, size);
+}
+
+static void update(unsigned cuts)
+{
+	static uint8_t first[ROM_SIZE], newer[ROM_SIZE], older[ROM_SIZE], strange[ROM_SIZE], damaged[ROM_SIZE];
+	const uint32_t size = read_file(firmware, "gridnet.bin", first, ROM_SIZE);
+	uint64_t from;
+	unsigned long erased;
+
+	assert(read_file(firmware, "newer.bin", newer, ROM_SIZE) == size && read_file(firmware, "older.bin", older, ROM_SIZE) == size &&
+	       read_file(firmware, "strange.bin", strange, ROM_SIZE) == size);
+	memcpy(damaged, newer, size);
+	damaged[rnd(size)] ^= (uint8_t)(1 << rnd(8));
+
+	WAIT_FOR("Welcome.", 5000);
+	write_text("1.3.7.12");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("GRIDNET  01.03.07.12", 5000);
+	press(GN_KEY_ESCAPE);
+	arrives(ayse, GN_MSG, 2, true, 0, "This has to stay.");
+	WAIT_FOR("This has to stay.", 5000);
+	run(1000);
+	off_and_on();
+	costs("a start without a card", WAIT_FOR("This has to stay.", 5000));
+	card(NULL, 0);
+	off_and_on();
+	costs("a start with a card without an update", WAIT_FOR("This has to stay.", 5000));
+
+	/* What it must not take, and does not even begin with. */
+	card(older, size);
+	off_and_on();
+	WAIT_FOR("This has to stay.", 5000);
+	card(first, size);
+	off_and_on();
+	WAIT_FOR("This has to stay.", 5000);
+	card(damaged, size);
+	off_and_on();
+	costs("noticing that an update is damaged", WAIT_TO_SAY("damaged or not genuine", 5000));
+	shot("damaged");
+	WAIT_FOR("This has to stay.", 8000);
+	card(strange, size);
+	off_and_on();
+	WAIT_TO_SAY("damaged or not genuine", 5000);
+	WAIT_FOR("This has to stay.", 8000);
+	assert(!chip.fmc.erases && installed(first, size));
+
+	card(newer, size);
+	off_and_on();
+	costs("checking an update", WAIT_TO_SAY("Installing version ", 5000));
+	run(2000);
+	shot("installing");
+	costs("installing it", 2000 + WAIT_FOR("This has to stay.", 20000));
+	assert(installed(newer, size));
+	erased = chip.fmc.erases;
+	off_and_on();
+	costs("a start with an update that is there already", WAIT_FOR("This has to stay.", 5000));
+	assert(chip.fmc.erases == erased);
+
+	/* The power fails at any time. */
+	load_firmware(firmware);
+	for (unsigned i = 0; i < cuts; i++) {
+		off_and_on();
+		run(rnd(i % 2 ? 9000 : 2500));
+		if (rnd(2)) { /* while it is erasing or writing */
+			const uint64_t end = cycles + 100 * MS;
+
+			while (cycles >= chip.fmc.busy_until && cycles < end && chip.in_boot) {
+				run_until(cycles + 100);
+			}
+			if (cycles < chip.fmc.busy_until) {
+				run_until(cycles + rnd((uint32_t)(chip.fmc.busy_until - cycles)));
+			}
+		}
+		if (installed(newer, size)) {
+			run(3000);
+			assert(!chip.in_boot);
+			load_firmware(firmware);
+		}
+	}
+	off_and_on();
+	WAIT_FOR("This has to stay.", 20000);
+	assert(installed(newer, size));
+
+	/* The card is pulled out in the middle, and put back. */
+	load_firmware(firmware);
+	off_and_on();
+	WAIT_TO_SAY("Installing version ", 5000);
+	run(2000);
+	sd.there = false;
+	WAIT_TO_SAY("There is no complete firmware.", 5000);
+	shot("no-firmware");
+	run(3000);
+	sd_power_up();
+	sd.there = true;
+	WAIT_FOR("This has to stay.", 20000);
+	assert(installed(newer, size));
+
+	/* A chip with nothing but the bootloader. */
+	memset(chip.rom + BOOT_SIZE, 0xFF, ROM_SIZE - BOOT_SIZE);
+	memset(chip.op, 0, sizeof(chip.op));
+	card(older, size);
+	sd.fails = 30;
+	off_and_on();
+	from = cycles;
+	WAIT_FOR("This has to stay.", 20000);
+	assert(installed(older, size) && cycles > from);
+	run(1000);
+	printf("  the power failed %u times in between\n", cuts);
+}
+
 int main(int argc, char **argv)
 {
-	uint32_t size;
 
 	if (argc < 3) {
-		fprintf(stderr, "run <zephyr.elf> use [<directory>] | cuts <seed> <how many>\n");
+		fprintf(stderr, "run <directory> use [<directory>] | full <letters> | update <seed> <how many> | cuts <seed> <how many>\n");
 		return 2;
 	}
 	firmware = argv[1];
-	size = load_firmware(firmware);
+	load_firmware(firmware);
 	memset(flash.data, 0xFF, sizeof(flash.data));
 	chip.uart[0].out = radio_gets;
 	ds3231_forget();
@@ -591,11 +742,15 @@ int main(int argc, char **argv)
 		cuts((unsigned)atoi(argv[4]));
 		return 0;
 	}
+	if (!strcmp(argv[2], "update") && argc > 4) {
+		state = (uint32_t)atoi(argv[3]) * 7919 + 1;
+		shots = argc > 5 ? argv[5] : NULL;
+		update((unsigned)atoi(argv[4]));
+	}
 	if (!strcmp(argv[2], "full") && argc > 3) {
 		full((unsigned)atoi(argv[3]));
 	}
 	assert(panel_brightness());
-	printf("  %u bytes of flash\n", size);
 	report_state();
 	return chip.resets_by_dog != 0;
 }

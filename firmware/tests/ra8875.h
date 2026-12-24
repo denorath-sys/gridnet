@@ -25,6 +25,7 @@ static struct {
 	unsigned busy;         /* questions until it is not */
 	bool expanding;
 	unsigned x, y;         /* the next dot of that */
+	char said[15][49];     /* with its own font, twice as large */
 	enum panel_fault fault;
 	unsigned long bytes, transfers, reads;
 	uint32_t random;
@@ -55,6 +56,7 @@ static void panel_restart(void)
 	for (unsigned i = 0; i < sizeof(panel.dot); i++) {
 		panel.dot[i / 800][i % 800] = (uint8_t)panel_random(256);
 	}
+	memset(panel.said, 0, sizeof(panel.said));
 	panel.expanding = false;
 	panel.busy = 0;
 }
@@ -118,6 +120,32 @@ static void panel_expand(uint8_t bits)
 	}
 }
 
+/* A character of its own font, at 32 pixels a row. We do not have its shapes, so ours are
+ * stretched. */
+static void panel_type(uint8_t c)
+{
+	const unsigned x = panel_word(0x2A), y = panel_word(0x2C), column = (x - 16) / 16, row = y / 32;
+	uint8_t rows[19] = {0};
+
+	assert(panel.reg[0x21] == 0 && panel.reg[0x22] == 5 && panel.reg[0x2F] == 0);
+	assert(x >= 16 && x % 16 == 0 && y % 32 == 0 && column < 48 && row < 15 && c >= 0x20 && c < 0x7F);
+	panel.said[row][column] = (char)c;
+	if (c > 0x20) {
+		const uint32_t index = gn_font_index[c - 0x21];
+		const uint8_t *next = gn_font_rows + (index >> 19);
+
+		for (unsigned i = 0; i < 19; i++) {
+			rows[i] = index >> i & 1 ? *next++ : i ? rows[i - 1] : 0;
+		}
+	}
+	for (unsigned i = 0; i < 32 * 16; i++) {
+		panel.dot[y + i / 16][x + i % 16] = panel_colour(rows[i / 16 * 19 / 32] >> (7 - i % 16 / 2) & 1 ? 0x63 : 0x60);
+	}
+	panel.reg[0x2A] = (uint8_t)(x + 16);
+	panel.reg[0x2B] = (uint8_t)((x + 16) >> 8);
+	panel.busy = 1 + panel_random(3);
+}
+
 static void panel_write(void *ctx, bool fast, const uint8_t *data, size_t len)
 {
 	(void)ctx;
@@ -137,6 +165,11 @@ static void panel_write(void *ctx, bool fast, const uint8_t *data, size_t len)
 		return;
 	}
 	assert(data[0] == 0x00);
+	if (panel.selected == 0x02 && panel.reg[0x40] == 0x80) {
+		assert(len == 2);
+		panel_type(data[1]);
+		return;
+	}
 	if (panel.selected == 0x02) {
 		for (size_t i = 1; i < len; i++) {
 			assert(!panel.busy || i == 1);
@@ -159,6 +192,7 @@ static void panel_write(void *ctx, bool fast, const uint8_t *data, size_t len)
 	case 0x8E:
 		assert(data[1] == 0x80 && panel_word(0x14) == 99 && panel_word(0x19) == 479);
 		memset(panel.dot, panel_colour(0x60), sizeof(panel.dot));
+		memset(panel.said, 0, sizeof(panel.said));
 		panel.busy = 1000 + panel_random(1000);
 		break;
 	default:
@@ -249,6 +283,17 @@ static inline void panel_line(unsigned row, char text[81])
 		text[x] = (char)(c ? c : 0x7F);
 	}
 	text[80] = 0;
+}
+
+/* The same for what gn_display_say() has written. */
+static inline bool panel_says(const char *text)
+{
+	for (unsigned y = 0; y < 15; y++) {
+		if (strstr(panel.said[y], text)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static inline bool panel_shows(const char *text)

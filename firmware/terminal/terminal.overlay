@@ -60,6 +60,11 @@
 	pinctrl-names = "default";
 };
 
+/* Behind the bootloader. */
+&flash0 {
+	reg = <0x08005000 0x1B000>;
+};
+
 &spi0 {
 	/* src/spi.c drives it, and sets up its pins, too: PA4 is the loudspeaker's. */
 	cs-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>, <&gpioa 1 GPIO_ACTIVE_LOW>, <&gpioa 2 GPIO_ACTIVE_LOW>;
