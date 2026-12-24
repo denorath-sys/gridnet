@@ -292,6 +292,19 @@ def build() -> Schematic:
     sch.net(esp, "8", "ESP_EN")
     sch.net(en_r, "1", "ESP_EN")
     sch.net(en_r, "2", "+3V3_RF")
+    # EN rises 10 ms after the rail (Espressif's hardware design guidelines ask
+    # for 10k and 1uF), and the MCU can pull it low to restart a module that
+    # hangs. The MCU's pin is an open-drain output, so EN is never driven above
+    # +3V3_RF, and it floats while the MCU itself is in reset. R15 keeps C6's
+    # charge from going through the pin all at once; with R11 it leaves 0.3V on
+    # EN, where the module wants less than 0.8V.
+    en_c = sch.place("Device:C", "C", "1uF", 320, 45, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C6")
+    sch.net(en_c, "1", "ESP_EN")
+    sch.power_pin(en_c, "2", "GND")
+    reset_r = sch.place("Device:R", "R", "1k", 320, 65, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R15")
+    sch.net(mcu, "45", "ESP_RESET")  # PB8
+    sch.net(reset_r, "1", "ESP_RESET")
+    sch.net(reset_r, "2", "ESP_EN")
     boot_r = sch.place("Device:R", "R", "10k", 365, 45, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R12")
     sch.net(esp, "23", "ESP_IO9")
     sch.net(boot_r, "1", "ESP_IO9")
@@ -402,8 +415,8 @@ def build() -> Schematic:
     # unused" instead of "might be a wiring bug".
     # ------------------------------------------------------------------ #
 
-    for p in ("3", "4", "13", "18", "19", "21", "22", "32", "33", "45", "46"):
-        sch.no_connect(mcu, p)  # PC14/PC15/PA3/PB0/PB1/PB10/PB11/PA11/PA12/PB8/PB9
+    for p in ("3", "4", "13", "18", "19", "21", "22", "32", "33", "46"):
+        sch.no_connect(mcu, p)  # PC14/PC15/PA3/PB0/PB1/PB10/PB11/PA11/PA12/PB9
     for p in ("2", "8", "9"):
         sch.no_connect(sdcard, p)  # DAT3/CD, DAT1, SHIELD -- 1-bit SPI mode only
     for p in ("1", "3", "4"):

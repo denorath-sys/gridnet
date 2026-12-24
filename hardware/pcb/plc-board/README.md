@@ -656,6 +656,10 @@ Net plan (high level)
 What's not done yet
 --------------------
 
+- **Two capacitors are missing around `U2`** (found while adding the Main
+  Board's reset line): 1uF from `ESP_EN` to ground, which Espressif advises next
+  to the 10k pull-up `R4`, and an output capacitor for the `+3V3` regulator
+  `U3`, which an AMS1117 needs to be stable.
 - **A conducted-emission measurement.** The coupling network is built and
   its arithmetic checks out, but harmonic suppression is inherently weaker
   in B+C than in the A band — a 95 kHz carrier puts its second harmonic at

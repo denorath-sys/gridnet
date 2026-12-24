@@ -107,7 +107,8 @@ struct gn_screen_callbacks {
 	/* A game packet, or a broadcast there was no room for. */
 	void (*live)(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust trust, const uint8_t *text,
 		     size_t len);
-	/* The other side does not answer, or does again. We go on trying. */
+	/* The other side does not answer, or does again. We go on trying. The
+	 * board can restart it: see "When the ESP32-C3 hangs" in docs/console.md. */
 	void (*silent)(void *ctx, bool silent);
 	/* It speaks another version, so nothing can be asked. */
 	void (*mismatch)(void *ctx, uint8_t version);

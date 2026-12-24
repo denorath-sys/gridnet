@@ -99,6 +99,7 @@ NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
 REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
     "D1": (0.0, 3.3),    # below the LED, clear of both J1's outline and its own
     "U1": (-5.5, 0.6),   # out to the left, clear of J2's outline
+    "C6": (0.0, -2.86),  # above the part: it is turned round, and R15 is below
 }
 
 # Ground pour / stitching geometry
@@ -554,6 +555,10 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "U9": (69.14, 22.73, 0, "ESP32-C3-MINI-1U"),  # ESP32-C3-MINI-1U module
     "R11": (81.91, 22.73, 0, "10k"),         # EN pull-up
     "R12": (86.42, 22.73, 0, "10k"),         # IO9/BOOT pull-up
+    # Beside U9's EN pad (8), so that the long run to the MCU is on the far side
+    # of R15 and noise on it does not reach EN.
+    "C6": (60.75, 24.0, 180, "1uF"),         # EN delay
+    "R15": (60.75, 26.75, 0, "1k"),          # MCU's reset line to EN
     # No antenna connector is placed. J7 (U.FL) and J8 (edge-mount SMA) used to
     # sit at (80, 35.53) and (94, 22.73); the ESP32-C3-MINI-1U's radio never
     # reaches board copper, so neither had anything to carry -- see README.md.

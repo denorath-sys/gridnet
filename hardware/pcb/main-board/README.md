@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 0.8 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 0.9 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -17,6 +17,12 @@ Alongside it, `main-board.kicad_pcb` has every part placed within the
 layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
+
+REV 0.9 lets the MCU restart the ESP32-C3 and adds the delay capacitor its
+`EN` pin was missing. See "The ESP32-C3's reset line". That work also turned
+up two faults that are **not fixed yet and stop this board from being
+built**: the IP5306's ground is not connected, and the supplies have almost
+no capacitors. See "What's not done yet".
 
 REV 0.8 continues the pre-fab review with two findings that the REV 0.7
 pass created the conditions to see, both about things the board *claimed*
@@ -67,6 +73,32 @@ across the sheet); the PCB script places real footprints using each
 part's actual courtyard geometry (measured via `pcbnew`, not guessed) so
 placement is collision-free from the start. `kicad_gen/route.sh` drives
 the whole sequence end to end; see "Regenerating / validating" below.
+
+The ESP32-C3's reset line
+-------------------------
+
+`EN` (`U9` pad 8) had a 10k pull-up (`R11`) and nothing else. Two things
+were wrong with that.
+
+- **The MCU could not restart the module.** If the ESP32-C3 hung, nothing
+  but its own watchdog could bring it back. `PB8` (`U5` pad 45) now reaches
+  `EN` through `R15` (1k).
+- **`EN` rose together with the supply.** Espressif's hardware design
+  guidelines advise 10k and 1uF, so that the supply is stable first. `C6`
+  (1uF) adds that delay.
+
+What the firmware has to do with `PB8`:
+
+- **Open-drain output, always.** Never push-pull: `EN` belongs to
+  `+3V3_RF`, the MCU to `+3V3_MCU`. The pin floats while the MCU is in reset,
+  so the module starts by itself.
+- **Hold it low for at least 10ms.** `C6` empties through `R15` with a time
+  constant of 1ms. `EN` settles at 0.3V (`R15` against `R11`); the module
+  takes anything below a quarter of its supply, 0.8V, as low.
+- After release `EN` needs about 15ms to rise, and then the module boots.
+
+`PB8` was chosen by routing: every free pin was tried, and only `PB8`, `PB9`
+and `PA11` had a way out. `PA11` is a USB pin.
 
 The antenna path never touched the board
 -----------------------------------------
@@ -598,18 +630,20 @@ kicad-cli sch export svg main-board.kicad_sch -o /tmp/render/
 Current ERC result (after the datasheet-verification pin fixes, the
 IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
-connectors): **368 violations, 0 errors.**
+connectors, and adding the reset line): **499 violations, 0 errors.**
+Before the reset line the same installation reported 488; the difference is
+the new parts' share of the first two kinds.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
-- `endpoint_off_grid` (353) — cosmetic, wire/pin endpoints not snapped to
+- `endpoint_off_grid` (361) — cosmetic, wire/pin endpoints not snapped to
   KiCad's visual grid
-- `lib_symbol_issues` (10) — artifact of validating without this
+- `lib_symbol_issues` (132) — artifact of validating without this
   environment's full symbol-library table registered
 - `pin_to_pin` (4) — intentional: each SPI flash/SRAM's `~WP`/`~HOLD` pins
   are tied directly to its own VCC pin (both real, both correct — not a
   wiring bug)
-- `footprint_link_issues` (1) — same cause as `lib_symbol_issues`: this
+- `footprint_link_issues` (2) — same cause as `lib_symbol_issues`: this
   headless environment doesn't have `gridnet_footprints` registered as a
   project footprint library, so ERC can't confirm the link; the footprint
   itself loads and places fine (see "Real ESP32-C3-MINI-1U footprint"
@@ -645,8 +679,13 @@ Current DRC result (routed and poured board): **0 violations, 0
 unconnected items** — clean at every severity, including the
 `drill_out_of_range` warnings that dogged earlier revisions (those
 traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
-away with the real footprint). 46 footprints, 86 nets, 806 tracks, 239
-vias, both GND pours filled (F.Cu 6385mm², B.Cu 6955mm²).
+away with the real footprint). 48 footprints, 87 nets, 819 tracks, 240
+vias, both GND pours filled (F.Cu 6371mm², B.Cu 6945mm²).
+
+REV 0.9's board is the REV 0.8 board plus `C6`, `R15` and the copper of
+`/ESP_RESET` and `/ESP_EN` beside them, minus one stitching via that was in
+the way. `finish_routing.py` found the long run. Every other track, via and
+pad was compared with REV 0.8 and is unchanged.
 
 REV 0.8's board is the REV 0.7 board minus `J7`, `J8` and the three
 `/ANT_RF` tracks, plus 158 stitching vias and a refill. That was done as
@@ -802,6 +841,21 @@ PCB placement notes
 
 What's not done yet
 --------------------
+
+**Before this board can be built** (both found during REV 0.9, both in the
+board since the start):
+
+- **The IP5306 has no ground.** Its only ground is the pad under the package
+  (pin 9 in the schematic), but `U2`'s footprint is a plain SOP-8 without that
+  pad. The 5V supply cannot work. DRC does not notice, because there is no pad
+  that could be unconnected; only `kicad-cli pcb drc --schematic-parity` says
+  "No pad found for pin 9 (GND)". It needs the footprint with the pad, and vias
+  under it for the heat.
+- **The supplies have almost no capacitors.** The whole board has six, and
+  only `C5` is on a supply. Missing are the output capacitors of `U3` and `U4`
+  (the AMS1117 needs one to be stable), a capacitor on the battery side of the
+  IP5306 and at the charger, and one at each supply pin of the MCU, the module,
+  the memories, the clock, the card and the amplifier.
 
 REV 0.8 closed the item that used to head this list — RF layout around
 the antenna path — by establishing that there is no RF net on this board
