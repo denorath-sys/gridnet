@@ -5,6 +5,8 @@ Adapter's PCB" below.)
 The schematic in pictures
 -------------------------
 
+**[As a PDF of four pages](schematic.pdf)**, or:
+
 | | |
 |---|---|
 | [![Mains input and coupling](pictures/schematic-1-mains.png)](pictures/schematic-1-mains.png) | [![Supplies](pictures/schematic-2-supplies.png)](pictures/schematic-2-supplies.png) |

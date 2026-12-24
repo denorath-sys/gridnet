@@ -151,6 +151,9 @@ this, without mains.** Stay here until it works.
 
 ## 6. Before the mains
 
+**Stop: two known faults are still open**, the transformer's insulation and the varistor without a thermal fuse
+([`electrical-safety.md`](electrical-safety.md), "When a part fails"). REV 1.0 of the Adapter does not go further than step 5.
+
 For a person with experience of mains voltage. The board is unplugged, and the case is ready, because the board must never lie open on a table
 with 230 V on it.
 
