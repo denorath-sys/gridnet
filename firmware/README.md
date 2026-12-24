@@ -26,6 +26,7 @@ table.
 | [`src/ui/apps.c`](src/ui/apps.h) | Applications: copying from the card, deleting, running |
 | [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
 | [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
+| [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). The program of its controller is not written |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -45,6 +46,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
 | Screens, address book and running applications, GD32VF103 | 21.5 KB | 1.6 KB |
 | Display, GD32VF103 | 1.6 KB, and 2.2 KB of font | 0.1 KB |
+| Keyboard, GD32VF103 | 0.8 KB | 0.1 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -55,8 +57,8 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 3 KB of flash left for the driver of
-the keyboard.
+is measured in [`size/`](size/): yes, with some 2 KB of flash left for what joins
+all parts.
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -131,6 +133,10 @@ sheet and stops the test if it is written to while busy or before its clock is s
 dots are compared. It also restarts, hangs or disappears. In the test of `src/ui`, the driver
 draws the first part of the screens as well. The stand-in shows what we have understood of the data sheet, no more.
 
+`src/keyboard` is held to a table of all keys, with and without Shift and Fn. Then somebody types
+100,000 letters over a wire that damages one of 1000 bytes: fewer than one letter in 100 may be wrong,
+and after a pause no key may seem to be held.
+
 [`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
 ```bash
@@ -172,7 +178,7 @@ firmware/
 │   ├── console/           ← Between the two processors (exists)
 │   ├── ui/                ← Screens and address book (exist)
 │   ├── display/           ← LCD driver and font (exist)
-│   ├── keyboard/          ← Key matrix, TrackPoint
+│   ├── keyboard/          ← What stands on each key (exists)
 │   ├── forth/             ← Forth VM + sandbox (exists)
 │   ├── archive/           ← The user's messages (exists)
 │   ├── inbox/             ← Received messages, until fetched (exists)

@@ -55,6 +55,7 @@ enum gn_key {
 	GN_KEY_LIGHT,
 	GN_KEY_DARKER,
 	GN_KEY_BRIGHTER,
+	GN_KEY_KEYBOARD, /* the light of the keys; not for gn_ui_key() */
 };
 
 struct gn_ui_host {

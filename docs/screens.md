@@ -5,7 +5,7 @@
 What the user sees and which keys do what. 80 by 25 characters, amber on black by night
 and black on white by day.
 Implemented in [`firmware/src/ui`](../firmware/src/ui/) and tried on a PC. It has not run on
-hardware, and the driver for the keyboard is not written.
+hardware. The keys are in [`keyboard.md`](keyboard.md).
 
 The pictures are made by the code itself, with `make -C firmware/tests screens`. They
 show the dots that the driver sends to the display.
@@ -98,7 +98,7 @@ where in the source text.
 
 **`L`** changes between day and night, **`+`** and **`-`** the brightness in five steps.
 Each of the two has its own brightness, and both are remembered. While one types these
-are letters; for that, the keyboard driver can send them from a combination of keys.
+are letters; the keys M1, M2 and M3 always work.
 
 Amber on black does not dazzle in the dark, but light that falls on the display hides
 it soon. Black on white lasts longest. Dark blue is what is bright by night. These
@@ -123,7 +123,7 @@ PWM output of the RA8875 (jumper J16 of the display closed, J15 open).
 
 ## Rules
 
-- **Letters are commands wherever nothing is being typed.** Every screen names its keys in the last line. The keyboard has 40 keys, so nothing needs a function key.
+- **Letters are commands wherever nothing is being typed.** Every screen names its keys in the last line. Nothing needs a function key.
 - **Esc always goes back**, and never loses anything that was stored.
 - **Whatever is deleted is asked about first.** The question is about the conversation that was chosen, even if a message arrives meanwhile.
 - **Nothing from others reaches the display as a command.** Control characters become spaces, and characters that the display does not have become `?`.

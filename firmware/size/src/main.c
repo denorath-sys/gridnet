@@ -116,6 +116,10 @@ static struct gn_post post;
 static struct gn_ui interface;
 static struct gn_contacts contacts;
 static struct gn_apps apps;
+#ifdef WITH_KEYBOARD
+#include "keyboard.h"
+K_MSGQ_DEFINE(typed, 4, 8, 4);
+#endif
 #ifdef WITH_DISPLAY
 #include "display.h"
 #define LCD(hz) { .bus = D(spi1), .config = { .frequency = hz, .slave = 0, \
@@ -291,7 +295,12 @@ static void mesh_rx(void *a, void *b, void *c)
 		gn_screen_run(&scr, k_uptime_get());
 #ifdef WITH_ARCHIVE
 #ifdef WITH_UI
+#ifdef WITH_KEYBOARD
+		uint32_t key;
+		while (k_msgq_get(&typed, &key, K_NO_WAIT) == 0) gn_ui_key(&interface, key);
+#else
 		if (n) gn_ui_key(&interface, x[0]);
+#endif
 		gn_ui_run(&interface, k_uptime_get());
 #ifdef WITH_DISPLAY
 		if (!n && !gn_display_ok(&display) && gn_display_init(&display, &display_host)) gn_ui_redraw(&interface);
@@ -315,7 +324,19 @@ static void keyboard(void *a, void *b, void *c)
 	uint8_t x;
 	uart_irq_callback_user_data_set(D(usart2), isr, &kbd_rx);
 	uart_irq_rx_enable(D(usart2));
+#ifdef WITH_KEYBOARD
+	static struct gn_keyboard board;
+	gn_keyboard_init(&board);
+	for (;;) {
+		bool any = ring_buf_get(&kbd_rx, &x, 1);
+		uint32_t key = any ? gn_keyboard_push(&board, x, k_uptime_get()) : gn_keyboard_run(&board, k_uptime_get());
+		if (key == GN_KEY_KEYBOARD) gpio_pin_toggle(D(gpiob), 0);
+		else if (key) k_msgq_put(&typed, &key, K_NO_WAIT);
+		if (!any) k_msleep(5);
+	}
+#else
 	for (;;) { if (ring_buf_get(&kbd_rx, &x, 1)) k_msgq_put(&keys, &x, K_NO_WAIT); else k_msleep(5); }
+#endif
 }
 static void background(void *a, void *b, void *c)
 {

@@ -622,7 +622,7 @@ static void people(void)
 		press(GN_KEY_UP);
 	}
 	shot("4-people");
-	press('i');
+	press(0x131); /* the key I of a Turkish keyboard */
 	run(100);
 	MUST_SEE("by radio");
 	shot("5-person");

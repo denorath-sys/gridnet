@@ -1358,7 +1358,8 @@ void gn_ui_key(struct gn_ui *u, uint32_t key)
 		[SELF] = key_self, [PAIR] = key_pair, [CONFLICT] = key_conflict,
 		[APPS] = key_apps,
 	};
-	const uint32_t small = key >= 'A' && key <= 'Z' ? key + 0x20 : key;
+	/* On a Turkish keyboard the key I gives a dotless i. */
+	const uint32_t small = key >= 'A' && key <= 'Z' ? key + 0x20 : key == 0x131 || key == 0x130 ? 'i' : key;
 	const bool here = u->typing && (u->typing != LETTER || u->view == TALK);
 
 	if (u->notice) {
