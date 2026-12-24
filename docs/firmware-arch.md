@@ -317,20 +317,24 @@ releases is not decided.
 ## ESP32-C3 Co-processor
 
 The ESP32-C3 handles Wi-Fi and Bluetooth independently, communicating with GD32VF103 over UART at 115200 baud.
+Its program is in [`firmware/radio`](../firmware/radio/), on ESP-IDF. It is the same for both units, but for what only one of them does.
+**One task does everything**; Wi-Fi and the UART only put what happens into its queue. If it hangs, the watchdog restarts the
+chip after 15 s, and nothing is lost but time.
 
 | Function | Description |
 |---|---|
 | Node | Routing, forwarding, keys, messages: the same code in the Terminal and in the Adapter |
 | Wi-Fi mesh | ESP-NOW. In the Adapter always; in the Terminal while it has no link to its Adapter ([`channels.md`](channels.md) C5) |
 | Wi-Fi link | The Adapter is the access point, the Terminal its client ([`pairing.md`](pairing.md)) |
-| Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support |
+| Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support (does not exist yet) |
 | Main processor | Answers its questions over the UART ([`console.md`](console.md)) |
 
 ## Hardware Abstraction
 
 Everything in `firmware/src` is plain C without hardware. It is given functions that move the pins and bytes.
 For the Terminal's main processor these are in [`firmware/terminal/src`](../firmware/terminal/src/): Zephyr's drivers for
-the UARTs, the flash chip and the SD card, and our own for SPI, the display's pins, the clock chip and the watchdog.
+the UARTs, the flash chip and the SD card, and our own for SPI, the display's pins, the clock chip and the watchdog. For the ESP32-C3 they are in
+[`firmware/radio/main`](../firmware/radio/main/).
 
 ## Power Budget (REV 0.6)
 
@@ -407,7 +411,7 @@ that has been written yet.
 | Message archive | 🔄 Done and tested on a PC, an emulated RV32 and the real LittleFS ([`firmware/src/archive`](../firmware/src/archive/)) |
 | Screens | 🔄 Messages, people, pairing, applications: done and tested on a PC ([`firmware/src/ui`](../firmware/src/ui/)), see [`screens.md`](screens.md) |
 | Forth VM | 🚧 Written and tested on a PC, with all that is needed to run applications |
-| Wi-Fi mesh (ESP32-C3) | 📋 Planned |
+| Wi-Fi mesh and link (ESP32-C3) | 🔄 Written ([`firmware/radio`](../firmware/radio/)). All but the radio's driver runs on emulated chips; no radio has been tried |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
 | Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 31 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |

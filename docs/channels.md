@@ -128,7 +128,8 @@ channel, W1 and W2 cannot both work: two Adapters serving their Terminals on
 channels 6 and 11 cannot peer with each other.
 
 So the Adapter's AP channel is a network-wide constant, not a per-device
-choice.
+choice. **It is channel 6**: allowed everywhere, and not at the edge of the band, where
+some countries want less power.
 
 The cost is real and should be stated: in a dense building every GRIDNET
 Adapter contends on one 2.4 GHz channel, alongside whatever else is there.
@@ -206,8 +207,14 @@ used twice gives away encrypted text ([`threat-model.md`](threat-model.md) D10).
 How the two get to know each other, and what keeps others off the link, is in
 [`pairing.md`](pairing.md).
 
-What tells them apart is the Wi-Fi association being lost, not a message. The
-driver should wait some seconds before it believes it either way.
+**What tells them apart** ([`link.c`](../firmware/src/unit/link.c)) is whether the Adapter answers. The Terminal says two bytes to it every 5 s. The link
+counts as up when it has worked for 3 s, and as down when it has not for 8 s. If the Wi-Fi association is lost, it stops at
+once; an Adapter that stays associated but says nothing for 17 s has hung, and the Terminal leaves it alone for a
+minute. It looks for its Adapters every 10 s.
+
+**On the link** a packet travels without its CRC, directly in an Ethernet frame of type 0x88B5. There is no IP. Terminals
+that share an Adapter do not hear each other, so the Adapter passes what one of them sends to the others at once.
+To the router that is what it takes for granted: that all on one interface hear each other.
 
 **In the simulator**, with radio reaching only the flats beside, above and below:
 

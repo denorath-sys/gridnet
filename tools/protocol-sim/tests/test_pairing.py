@@ -90,7 +90,7 @@ class TerminalUnit:
     def on_result(self, result, link):
         self.results.append(result)
         if link is not None:
-            self.links.append(link)
+            self.links = pairing.add_link(self.links, link)
 
     def receive(self, frame):
         self.radio.receive(frame, self.street.now)
@@ -126,7 +126,8 @@ class Street:
                         unit.receive(frame)
 
     def ask(self, terminal, adapter, take_over=False):
-        terminal.radio.choose(adapter.radio.id, take_over, self.now)
+        terminal.radio.choose(adapter.radio.id, take_over, self.now,
+                              pairing.free_number(terminal.address, terminal.links))
         self.run(8000 if self.loss else 100)
         assert terminal.results[-1] is Result.CODE_WANTED, terminal.results
         return adapter.read_light()
@@ -198,6 +199,15 @@ class TestPairing(PairingCase):
         self.assertNotEqual(two.links[0].passphrase, one.links[0].passphrase)
         self.assertEqual(two.links[0].network, one.links[0].network)
         self.assertEqual(adapter.own.address, Address(1, 1, 1, 130))
+
+    def test_each_adapter_of_a_terminal_has_its_own_address(self):
+        street = Street(self)
+        terminal = street.terminal(1)
+        for number, unit in enumerate((129, 161, 193, 225, 129)):
+            adapter = street.adapter(number + 1)
+            self.assertIs(street.pair(terminal, adapter), Result.PAIRED)
+            self.assertEqual(adapter.own.address, Address(1, 1, 1, unit))
+            self.assertEqual(len({link.address for link in terminal.links}), len(terminal.links))
 
     def test_wrong_code_then_a_new_one(self):
         street = Street(self)

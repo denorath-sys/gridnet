@@ -53,6 +53,9 @@ packets of 251 bytes, or keep them in the modem's configuration instead.
 
 ### Preamble and sync belong to the link
 
+Over Wi-Fi there are neither, and no `CRC16`: a frame holds the packet from `LEN` to the signature,
+because Wi-Fi has a CRC-32 of its own and an ESP-NOW frame ends at 250 bytes. The receiver adds it again.
+
 On the powerline the modem produces them. Its own frame starts with a
 programmable preamble of 2–5 bytes `AA` and a unique word, and adds one length
 byte, so the driver hands it `LEN` to `CRC16` and nothing else. Airtime figures
@@ -130,7 +133,7 @@ the key they saw first and reports the conflict. Nothing resolves it
 automatically; one of the two has to choose another address.
 
 A Terminal and its Adapter are two nodes with two addresses. By convention
-`UNIT` is 1–127 for a Terminal, and the Adapter has the same number plus 128.
+`UNIT` is 1–127 for a Terminal, and its first Adapter has the same number plus 128.
 The Adapter gets its address when the two are paired ([`pairing.md`](pairing.md)).
 
 ## Message Types

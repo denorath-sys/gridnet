@@ -97,9 +97,20 @@ def add_link(links: List[Link], new: Link) -> List[Link]:
     return ([link for link in links if link.key != new.key] + [new])[-MAX_LINKS:]
 
 
-def adapter_address(terminal: Address) -> Address:
+def adapter_address(terminal: Address, number: int = 0) -> Address:
+    """`number`: 0-3, because a Terminal can have several."""
     raw = terminal.to_bytes()
-    return Address.from_bytes(raw[:3] + bytes([raw[3] ^ 0x80]))
+    return Address.from_bytes(raw[:3] + bytes([(raw[3] + 32 * number) % 128 + 128]))
+
+
+def free_number(terminal: Address, links: List[Link]) -> int:
+    """For the next Adapter: one whose address none of the others has. If there
+    is none, that of the oldest, which has to go."""
+    taken = [link.address for link in links]
+    for number in range(4):
+        if adapter_address(terminal, number) not in taken:
+            return number
+    return next(number for number in range(4) if adapter_address(terminal, number) == taken[0])
 
 
 def _frame(kind: int, *parts: bytes) -> bytes:
@@ -235,9 +246,9 @@ class Adapter:
             if claim is None:
                 return
             terminal, own = Address.from_bytes(claim[1:5]), self.own
-            if own is None or claim[0]:
+            if own is None or claim[0] & 1:
                 # Whoever knew the old Wi-Fi key is out.
-                own = Link(adapter_address(terminal), self.key, self._random(WIFI))
+                own = Link(adapter_address(terminal, claim[0] >> 1 & 3), self.key, self._random(WIFI))
             if not self._keep(own, terminal, claim[5:]):
                 return  # it will ask again
             self.own, self.tries = own, self.tries + 1
@@ -274,7 +285,7 @@ class Terminal:
         self._state = None  # or the kind of frame that we wait for
         self._id = self._na = self._nb = self._frame = b""
         self._keys = self._exchange = self._send_at = None
-        self._take_over, self._left = False, 0
+        self._take_over, self._number, self._left = False, 0, 0
 
     def _say(self, wait_for: int, frame: bytes, now: int) -> None:
         self._state, self._frame, self._send_at, self._left = wait_for, frame, now, REPEATS
@@ -284,9 +295,11 @@ class Terminal:
         self.stop()
         self._say(HERE, _frame(SEEK), now)
 
-    def choose(self, adapter_id: bytes, take_over: bool, now: int) -> None:
-        """`take_over`: whoever was paired with it before no longer is."""
+    def choose(self, adapter_id: bytes, take_over: bool, now: int, number: int = 0) -> None:
+        """`take_over`: whoever was paired with it before no longer is.
+        `number`: see free_number()."""
         self.stop()
+        self._number = number
         self._id, self._take_over, self._na = adapter_id, take_over, self._random(NONCE)
         self._say(SHOWING, _frame(ASK, self._id, self._na), now)
 
@@ -330,7 +343,7 @@ class Terminal:
                 self.stop()
                 self._result(Result.WRONG_CODE, None)
                 return
-            claim = bytes([self._take_over]) + self.address.to_bytes() + self.key
+            claim = bytes([self._take_over | self._number << 1]) + self.address.to_bytes() + self.key
             self._say(GRANT, _seal(self._keys[0], 0, _frame(CLAIM, self._nb), claim), now)
         elif kind == GRANT and body[:NONCE] == self._nb:
             grant = _open(self._keys[1], 1, frame, 5 + NONCE)
