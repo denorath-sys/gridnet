@@ -83,8 +83,43 @@ static void every_question(uint8_t *b, int64_t t)
 }
 #endif
 #ifdef WITH_FORTH
-#include "app.h"
+#include "files.h"
 #include "forth.h"
+static struct fs_file_t app_file;
+static struct fs_dirent app_entry;
+static int32_t fsize(void *c, const char *p)
+{
+	int e = fs_stat(p, &app_entry);
+	return e == -ENOENT ? -1 : e ? -2 : (int32_t)app_entry.size;
+}
+static bool fread_at(void *c, const char *p, uint32_t at, uint8_t *d, size_t n)
+{
+	fs_file_t_init(&app_file);
+	if (fs_open(&app_file, p, FS_O_READ)) return false;
+	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_read(&app_file, d, n) == (ssize_t)n;
+	return !fs_close(&app_file) && ok;
+}
+static bool fwrite_at(void *c, const char *p, uint32_t at, const uint8_t *d, size_t n)
+{
+	char dir[GN_FILES_PATH];
+	for (size_t i = 5; p[i]; i++) if (p[i] == '/') { memcpy(dir, p, i); dir[i] = 0; fs_mkdir(dir); }
+	fs_file_t_init(&app_file);
+	if (fs_open(&app_file, p, FS_O_CREATE | FS_O_RDWR)) return false;
+	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_write(&app_file, d, n) == (ssize_t)n;
+	return !fs_close(&app_file) && ok;
+}
+static bool fremove(void *c, const char *p) { int e = fs_unlink(p); return !e || e == -ENOENT; }
+static int32_t fcount(void *c, const char *p)
+{
+	static struct fs_dir_t d;
+	int32_t n = 0;
+	fs_dir_t_init(&d);
+	int e = fs_opendir(&d, p);
+	if (e) return e == -ENOENT ? 0 : -2;
+	while (!(e = fs_readdir(&d, &app_entry)) && app_entry.name[0]) n++;
+	return fs_closedir(&d) || e ? -2 : n;
+}
+static struct gn_files app_files = { { 0, fsize, fread_at, fwrite_at, fremove, fcount }, { "SHOP" }, { { 0 } }, 0, { 0 } };
 static struct gn_forth forth;
 static const struct spi_dt_spec ram = SPI_DT_SPEC_GET(DT_NODELABEL(sram), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
 static bool ram_transfer(uint8_t command, uint32_t addr, uint8_t *data)
@@ -108,7 +143,8 @@ static bool rx(void *c, struct gn_addr *a, uint8_t *d, size_t *n)
 	*n = 0;
 	return d && gn_app_name(&name, (char *)d) && gn_app_unwrap(&name, d, gn_app_wrap(d, &name, d, 1));
 }
-static const struct gn_forth_host forth_host = { 0, ram_read, ram_write, src, out, scr_out, cls, key, tx, rx, true };
+static const struct gn_forth_host forth_host = { 0, ram_read, ram_write, src, out, scr_out, cls, key, tx, rx,
+	&app_files, gn_files_lines, gn_files_get, gn_files_put, gn_files_erase, true };
 static void run_forth(void)
 {
 	gn_forth_init(&forth, &forth_host, 128 * 1024);

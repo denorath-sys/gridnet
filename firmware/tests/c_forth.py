@@ -11,7 +11,7 @@ from forth_vm.gridnet import BROADCAST_ADDR, SandboxViolation, Screen, SentMessa
 from forth_vm.vm import ForthError, StepLimitExceeded  # noqa: E402
 
 DONE, BUSY, WAITING, KEY, MESSAGE, SENDING, FAILED = range(7)
-UNKNOWN_WORD, NO_ROOM, MEMORY, MESSAGE_SIZE = 1, 11, 13, 14
+UNKNOWN_WORD, NO_ROOM, MEMORY, STORAGE, MESSAGE_SIZE = 1, 11, 13, 14, 15
 LINE = 32
 
 pointer, u32, i32, flag, size = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32, ctypes.c_bool, ctypes.c_size_t)
@@ -25,10 +25,80 @@ RECEIVE = ctypes.CFUNCTYPE(flag, pointer, ctypes.POINTER(CAddr), pointer, ctypes
 SEND = ctypes.CFUNCTYPE(flag, pointer, CAddr, pointer, size)
 
 
+SIZE = COUNT = ctypes.CFUNCTYPE(i32, pointer, ctypes.c_char_p)
+FILE_READ = FILE_WRITE = ctypes.CFUNCTYPE(flag, pointer, ctypes.c_char_p, u32, pointer, size)
+REMOVE = ctypes.CFUNCTYPE(flag, pointer, ctypes.c_char_p)
+
+
+class CFiles(ctypes.Structure):
+    _fields_ = [("ctx", pointer), ("size", SIZE), ("read", FILE_READ), ("write", FILE_WRITE), ("remove", REMOVE),
+                ("count", COUNT), ("app", ctypes.c_char * 8),
+                ("known", ctypes.c_char * 8), ("known_lines", i32), ("line", ctypes.c_uint8 * 256)]
+
+
+class PowerCut(Exception):
+    pass
+
+
+class Disk:
+    """The files of a small file system. `cut` is after how many changes power fails;
+    from then on nothing works."""
+
+    def __init__(self):
+        self.files, self.cut = {}, None
+
+    def change(self):
+        if self.cut is not None:
+            self.cut -= 1
+        return self.cut is None or self.cut >= 0
+
+    def dead(self):
+        return self.cut is not None and self.cut < 0
+
+    def attach(self, app):
+        def path(raw):
+            name = raw.decode()
+            assert name.startswith(f"/lfs/apps/{app}/") and name.count("/") == 4 and ".." not in name, name
+            return name
+
+        def size_of(_, raw):
+            return -2 if self.dead() else len(self.files[path(raw)]) if path(raw) in self.files else -1
+
+        def read(_, raw, start, data, length):
+            found = self.files.get(path(raw), b"")[start:start + length]
+            if self.dead() or len(found) < length:
+                return False
+            ctypes.memmove(data, found, length)
+            return True
+
+        def write(_, raw, start, data, length):
+            old = self.files.get(path(raw), b"")
+            assert start <= len(old) and start + length <= 4096
+            if not self.change():
+                return False
+            self.files[path(raw)] = old[:start] + ctypes.string_at(data, length) + old[start + length:]
+            return True
+
+        def remove(_, raw):
+            if not self.change():
+                return False
+            del self.files[path(raw)]
+            return True
+
+        def count(_, raw):
+            assert raw.decode() == f"/lfs/apps/{app}"
+            return -2 if self.dead() else sum(name.startswith(raw.decode() + "/") for name in self.files)
+
+        return CFiles(None, SIZE(size_of), FILE_READ(read), FILE_WRITE(write), REMOVE(remove), COUNT(count),
+                      app.encode())
+
+
 class CHost(ctypes.Structure):
     _fields_ = [("ctx", pointer), ("read", READ), ("write", WRITE), ("source", SOURCE), ("print", PRINT),
                 ("screen", SCREEN), ("clear", CLEAR), ("key", GET_KEY), ("send", SEND),
-                ("receive", RECEIVE), ("may_broadcast", flag)]
+                ("receive", RECEIVE), ("files", pointer),
+                ("lines", pointer), ("get_line", pointer), ("put_line", pointer), ("erase", pointer),
+                ("may_broadcast", flag)]
 
 
 class CPublic(ctypes.Structure):
@@ -69,7 +139,7 @@ def unwrap(payload):
 
 class CForth:
     def __init__(self, address="00.00.00.00", allow_broadcast=False, output=None, step_limit=None, memory=128 * 1024,
-                 steps=1000, refuse=lambda: False):
+                 steps=1000, refuse=lambda: False, app="APP", disk=None):
         self.address, self.step_limit = address, step_limit
         self.inbox = []
         self.screen, self.outbox, self._keyboard, self._output = Screen(), [], [], []
@@ -106,11 +176,15 @@ class CForth:
                 return True
             return bool(self.inbox)
 
+        self.app, self.disk = app, disk or Disk()
+        self._files = self.disk.attach(app)
+        store = [ctypes.cast(getattr(lib, f"gn_files_{name}"), pointer) for name in ("lines", "get", "put", "erase")]
         self._host = CHost(
             None, READ(read), WRITE(write), SOURCE(lambda _: next(self._source, -1)),
             PRINT(lambda _, text, length: self._output.append(ctypes.string_at(text, length))),
             SCREEN(lambda _, x, y, text, length: self.screen.write(x, y, ctypes.string_at(text, length).decode())),
-            CLEAR(lambda _: self.screen.clear()), GET_KEY(key), SEND(send), RECEIVE(receive), allow_broadcast)
+            CLEAR(lambda _: self.screen.clear()), GET_KEY(key), SEND(send), RECEIVE(receive),
+            ctypes.addressof(self._files), *store, allow_broadcast)
         self._memory = ctypes.create_string_buffer(lib.peek_forth_size())
         self._f = ctypes.addressof(self._memory)
         self.public = CPublic.from_buffer(self._memory)
@@ -118,6 +192,17 @@ class CForth:
 
     def feed_keys(self, keys):
         self._keyboard.extend(map(ord, keys))
+
+    @property
+    def files(self):
+        found = {}
+        for name in sorted(self.disk.files):
+            file, part = name.rsplit("/", 1)[1].split(".")
+            data = self.disk.files[name]
+            lines = found.setdefault(file, [])
+            assert len(lines) == 16 * int(part, 16) and len(data) % 256 == 0
+            lines += [data[i + 1:i + 1 + data[i]].decode() for i in range(0, len(data), 256)]
+        return found
 
     def feed_message(self, src, payload):
         self.inbox.append((src, payload))

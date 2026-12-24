@@ -16,7 +16,7 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)
+.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)
 test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)
 
 stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth: %: build/%
@@ -38,6 +38,13 @@ build/libgridnet.so: peek.c $(SOURCES) $(HEADERS) $(addprefix build/pic/,$(LIB_O
 
 build/%: %.c $(SOURCES) $(HEADERS) $(addprefix build/san/,$(LIB_OBJECTS))
 	$(CC) $(CFLAGS) $(SANITIZE) $(filter %.c %.o,$^) -o $@
+
+# Optional: the files of applications on the real LittleFS, with power cuts.
+littlefs:
+	@mkdir -p build
+	$(CC) -std=c99 $(SANITIZE) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -D__ASSERT_ON=1 -I../src/forth -I$(LITTLEFS) littlefs/power.c \
+		../src/forth/files.c ../src/forth/app.c $(LITTLEFS)/lfs.c $(LITTLEFS)/lfs_util.c -o build/littlefs
+	./build/littlefs
 
 # Optional: the same on a bare 32-bit RISC-V under QEMU, built as for the chips.
 # Needs clang, lld and qemu-system-riscv32. The sums the stress programs print

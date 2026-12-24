@@ -220,6 +220,94 @@ class TestReceiving(unittest.TestCase):
             self.assertEqual(vm.stack, [len(text), text])
 
 
+class TestTexts(unittest.TestCase):
+    def run_one(self, text):
+        vm = GridnetVM()
+        vm.run(text)
+        return vm.stack
+
+    def test_join(self):
+        self.assertEqual(self.run_one('S" Total: " 45 >TEXT JOIN S"  TL" JOIN'), ["Total: 45 TL"])
+        self.assertEqual(self.run_one(f'S" {"x" * 200}" S" {"y" * 55}" JOIN LENGTH'), [255])
+        with self.assertRaises(ForthError):
+            self.run_one(f'S" {"x" * 200}" S" {"y" * 56}" JOIN')
+        with self.assertRaises(ForthError):
+            self.run_one('S" a" 5 JOIN')
+
+    def test_part(self):
+        for start, count, found in ((0, 2, "şe"), (1, 1, "e"), (2, 99, "ker"), (9, 1, ""), (0, 0, ""),
+                                    (1, 2147483647, "eker")):
+            self.assertEqual(self.run_one(f'S" şeker" {start} {count} PART'), [found])
+        for wrong in ("-1 1", "0 -1"):
+            with self.assertRaises(ForthError):
+                self.run_one(f'S" abc" {wrong} PART')
+
+    def test_position(self):
+        for text, wanted, found in (("2 şeker", " ", 1), ("şış", "ş", 0), ("ışık", "ık", 2), ("abc", "abcd", -1),
+                                    ("aab", "ab", 1), ("abc", "x", -1)):
+            self.assertEqual(self.run_one(f'S" {text}" S" {wanted}" POSITION'), [found])
+        self.assertEqual(self.run_one('S" " S" " POSITION S" a" S" " POSITION'), [0, 0])
+
+    def test_numbers(self):
+        for text, found in (("45", [45, -1]), ("-7", [-7, -1]), ("+7", [7, -1]), ("2147483647", [2147483647, -1]),
+                            ("-2147483648", [-2147483648, -1]), ("2147483648", [0, 0]), ("", [0, 0]), ("-", [0, 0]),
+                            ("4 ", [0, 0]), ("4a", [0, 0]), ("9" * 30, [0, 0])):
+            self.assertEqual(self.run_one(f'S" {text}" >NUMBER'), found)
+        self.assertEqual(self.run_one("-2147483648 >TEXT 0 >TEXT"), ["-2147483648", "0"])
+
+    def test_first_word_of_an_order(self):
+        self.assertEqual(self.run_one(
+            ': AMOUNT DUP S"  " POSITION 0 SWAP PART >NUMBER DROP ; S" 12 bread" AMOUNT 3 *'), [36])
+
+    def test_typing_a_text(self):
+        vm = GridnetVM()
+        vm.feed_keys("Ayşe\n")
+        vm.run(': ASK S" " BEGIN KEY DUP 10 <> WHILE >CHAR JOIN REPEAT DROP ; ASK')
+        self.assertEqual(vm.stack, ["Ayşe"])
+
+
+class TestFiles(unittest.TestCase):
+    def test_lines(self):
+        vm = GridnetVM()
+        vm.run(': ADD DUP LINES SWAP PUT-LINE ; S" LOG" LINES S" a" S" log" ADD S" b" S" LOG" ADD S" LOG" LINES')
+        self.assertEqual(vm.stack, [0, 2])
+        self.assertEqual(vm.files, {"LOG": ["a", "b"]})
+        vm.run('S" c" 0 S" LOG" PUT-LINE 0 S" LOG" GET-LINE 1 S" LOG" GET-LINE')
+        self.assertEqual(vm.stack[2:], ["c", "b"])
+        vm.run('S" LOG" ERASE S" LOG" LINES S" NONE" ERASE')
+        self.assertEqual(vm.stack[-1], 0)
+
+    def test_errors(self):
+        vm = GridnetVM()
+        vm.run('S" a" 0 S" F" PUT-LINE')
+        for wrong in ('1 S" F" GET-LINE', '-1 S" F" GET-LINE', '0 S" G" GET-LINE', 'S" x" 2 S" F" PUT-LINE',
+                      'S" x" -1 S" F" PUT-LINE', '5 0 S" F" PUT-LINE', "5 LINES"):
+            with self.assertRaises(ForthError):
+                vm.run(wrong)
+        self.assertEqual(vm.files, {"F": ["a"]})
+
+    def test_names_cannot_lead_elsewhere(self):
+        for name in ("../SHOP", "A/B", "A.00", "", "NINECHARS", "Ş", "A B"):
+            for use in ("LINES", "ERASE", "0 SWAP GET-LINE"):
+                with self.assertRaises(ForthError):
+                    GridnetVM().run(f'S" {name}" {use}')
+
+    def test_only_so_much_room(self):
+        vm = GridnetVM()
+        vm.run(': FILL 1009 0 DO S" x" I S" A" PUT-LINE LOOP ; FILL S" y" 0 S" B" PUT-LINE'.replace("1009", "1008"))
+        with self.assertRaises(ForthError):
+            vm.run('S" z" 0 S" C" PUT-LINE')
+        vm.run('S" y" 1 S" B" PUT-LINE S" y" 1007 S" A" PUT-LINE S" B" ERASE S" z" 0 S" C" PUT-LINE')
+        self.assertEqual(vm.files["C"], ["z"])
+
+    def test_writing_all_the_time_has_to_wait(self):
+        vm = GridnetVM()
+        vm.run(': WEAR 1000 0 DO S" x" 0 S" A" PUT-LINE LOOP ; WEAR')
+        self.assertEqual(vm.now, 0)
+        vm.run('S" x" 0 S" A" PUT-LINE S" A" ERASE')
+        self.assertEqual(vm.now, 10)
+
+
 class TestCornerShopIntegration(unittest.TestCase):
     """End-to-end: the actual top-level README's corner-shop idea, adapted to
     use real KEY?/KEY (the README's one-liner `KEY? SEND-MSG` was

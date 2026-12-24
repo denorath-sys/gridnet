@@ -21,6 +21,9 @@ struct gn_app_name {
 
 /* From "SHOP", or from "shop.fth" up to the point. 1 to 8 of A-Z, 0-9 and -. */
 bool gn_app_name(struct gn_app_name *name, const char *file);
+/* The same from exactly these bytes, without any point. Files of applications have
+ * such names too. */
+bool gn_app_name_from(struct gn_app_name *name, const uint8_t *text, size_t len);
 /* Put the name before the `len` bytes at `text`; `out` has room for both. */
 size_t gn_app_wrap(uint8_t *out, const struct gn_app_name *name, const uint8_t *text, size_t len);
 /* False if there is no name in front that an application can have. The text is what

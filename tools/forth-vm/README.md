@@ -29,7 +29,7 @@ Five examples in `run_demo.py`: `factorial`, `fizzbuzz`, `fibonacci` (core
 VM — recursion, `DO`/`LOOP`, `IF`/`ELSE`), `corner-shop` (a single `ORDER`
 call — draws the menu, sends nothing), and `corner-shop-loop` (the actual
 `BEGIN ORDER 1000 WAIT AGAIN` main loop from the top-level README, now
-genuinely running — see "GRIDNET words" below). 87 unit tests across
+genuinely running — see "GRIDNET words" below). 98 unit tests across
 `tests/test_vm.py` (core) and `tests/test_gridnet.py` (GRIDNET words) cover
 the tokenizer, every word group, error paths, and the sandbox rules.
 
@@ -73,11 +73,22 @@ intentionally-infinite app.
 | `GET-MSG` | `( -- text addr )` | the oldest one and who sent it, e.g. `01.03.07.12`, ready for `SEND-MSG`; errors if there is none (the firmware waits for one, as `KEY` does) |
 | `LENGTH` | `( text -- n )` | in characters |
 | `CHAR-AT` | `( text i -- c )` | character number `i`, from 0. Gets back a number that was sent |
+| `JOIN` | `( a b -- text )` | one behind the other, 255 bytes at most |
+| `PART` | `( text start count -- text )` | in characters, as many as there are |
+| `POSITION` | `( text wanted -- i )` | where it is in there, `-1` if it is not |
+| `>TEXT` | `( n -- text )` | `45` as `"45"` |
+| `>CHAR` | `( c -- text )` | a key as text: `KEY >CHAR JOIN` |
+| `>NUMBER` | `( text -- n flag )` | `0 0` if it is not a number that fits |
+| `LINES` | `( file -- n )` | lines in a file, 0 if there is none |
+| `GET-LINE` | `( n file -- text )` | line `n`, from 0 |
+| `PUT-LINE` | `( text n file -- )` | changes line `n`, or adds one if `n` is `LINES` |
+| `ERASE` | `( file -- )` | the whole file |
 
 A host feeds keystrokes with `vm.feed_keys("12")` (simulating a user typing),
 messages with `vm.feed_message("01.03.07.12", b"2 bread")`, and reads what an app tried to send via `vm.outbox` (a list of
 `SentMessage(src, dst, payload, timestamp)`) — there's no real network
-underneath, this validates the VM/sandbox side only.
+underneath, this validates the VM/sandbox side only. Files are lists of lines in
+`vm.files`.
 
 ### Sandbox rules enforced (`docs/firmware-arch.md` / `docs/protocol.md`)
 
@@ -88,7 +99,7 @@ underneath, this validates the VM/sandbox side only.
 | Max message size — 206 bytes, 134 for a broadcast | `SandboxViolation` in `SEND-MSG` |
 | Broadcast requires explicit permission | `SandboxViolation` unless `GridnetVM(allow_broadcast=True)` |
 | Screen limited to 80×25 | `Screen.write()` clips out-of-bounds writes rather than erroring |
-| Filesystem isolation per app | **not implemented** — this prototype has no file words at all yet, so there's nothing to isolate; adding fake file access just to sandbox it would test a feature that doesn't exist |
+| Files: each app its own, 64 parts of 16 lines, 1000 writes at once and one every 5 s after that | a name of 1 to 8 letters, digits and `-` is all an app can say; `PUT-LINE` and `ERASE` wait, by the virtual clock |
 
 `SandboxViolation` is a subclass of `ForthError`, so a host can tell "the
 app tried to do something the sandbox forbids" apart from "the app has a

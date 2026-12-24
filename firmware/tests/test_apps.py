@@ -14,14 +14,13 @@ from gridnet_sim.simulator import Simulator
 from test_forth import CORNER_SHOP
 
 SHOP = """
-VARIABLE ROW
-: TAKE ( an order, show it and confirm it )
-  GET-MSG SWAP OVER
-  0 ROW @ ROT WRITE
-  14 ROW @ ROT WRITE
-  S" Thank you" SWAP SEND-MSG
-  ROW @ 1 + ROW ! ;
-: MAIN BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;
+: ORDERS S" ORDERS" ;
+: ADD ( text file -- ) DUP LINES SWAP PUT-LINE ;
+: SHOW ORDERS LINES 0 DO 0 I I ORDERS GET-LINE WRITE LOOP ;
+: TAKE
+  GET-MSG DUP S"  wants " JOIN ROT JOIN ORDERS ADD
+  SHOW S" Thank you" SWAP SEND-MSG ;
+: MAIN SHOW BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;
 MAIN
 """
 
@@ -56,7 +55,12 @@ class Applications(unittest.TestCase):
                 seen[name] = len(drop.inbox)
             sim.run(sim.now + 5)
         screen = homes["shop"][1].screen.render().splitlines()
-        self.assertEqual(sorted(screen[:3]), ["01.03.07.11   1", "01.03.07.11   2", "01.03.07.12   2"])
+        self.assertEqual(sorted(screen[:3]), ["01.03.07.11 wants 1", "01.03.07.11 wants 2",
+                                              "01.03.07.12 wants 2"])
+        again = CForth("01.03.07.99", step_limit=300, disk=homes["shop"][1].disk)  # after a power cut
+        with self.assertRaises(StepLimitExceeded):
+            again.run(SHOP)
+        self.assertEqual(again.screen.render().splitlines(), homes["shop"][1].screen.render().splitlines())
         for name, count in (("buyer", 2), ("other", 1)):
             homes[name][1].run(": READ BEGIN MSG? WHILE GET-MSG . . CR REPEAT ; READ")
             self.assertEqual(homes[name][1].output, "01.03.07.99Thank you\n" * count)

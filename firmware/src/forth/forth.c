@@ -3,7 +3,7 @@
  * The memory, from the bottom: the broadcast address as a string, then whatever
  * is compiled, in order: names, code and strings. From the top down: variables,
  * 5 bytes each, number 0 at the very top. Above them is an eighth of the memory for
- * the texts of messages, each in lines of its own. When it is full, those that are
+ * texts from messages, from files and put together, each in lines of its own. When it is full, those that are
  * neither on the stack nor in a variable make room.
  *
  * A name, at a multiple of 4 (numbers are little-endian):
@@ -75,7 +75,17 @@ enum {
 	HAS_MESSAGE,
 	LENGTH,
 	CHAR_AT,
-	WORDS,
+	JOIN,
+	PART,
+	POSITION,
+	TO_TEXT,
+	TO_CHARACTER,
+	TO_NUMBER,
+	LINES,
+	GET_LINE,
+	PUT_LINE,
+	ERASE,
+	WORDS, /* at most 64, for `replaced` */
 	/* Instructions, with what follows them. */
 	RETURN = 0x80,
 	BYTE,        /* a number (1), signed */
@@ -94,7 +104,8 @@ static const char names[WORDS][10] = {
 	"DO", "LOOP", ";", "+", "-", "*", "/", "MOD", "=", "<>", "<", ">", "<=", ">=", "AND", "OR", "XOR",
 	"INVERT", "NEGATE", "DUP", "DROP", "SWAP", "OVER", "ROT", "@", "!", "ALLOT", "I", ".", "EMIT", "CR",
 	"WRITE", "PAGE", "KEY", "KEY?", "BROADCAST", "WAIT", "SEND-MSG",
-	"GET-MSG", "MSG?", "LENGTH", "CHAR-AT",
+	"GET-MSG", "MSG?", "LENGTH", "CHAR-AT", "JOIN", "PART", "POSITION", ">TEXT", ">CHAR", ">NUMBER",
+	"LINES", "GET-LINE", "PUT-LINE", "ERASE",
 };
 
 enum { UNDEFINED, WORD, VALUE }; /* what a name is */
@@ -255,7 +266,7 @@ static uint32_t pop_string(struct gn_forth *f)
 	return (uint32_t)v;
 }
 
-/* --- Texts of messages --------------------------------------------------- */
+/* --- Texts from elsewhere ------------------------------------------------ */
 
 static uint32_t lines_of(size_t len)
 {
@@ -307,13 +318,25 @@ static uint32_t find_room(const struct gn_forth *f, uint32_t count)
 	return 0;
 }
 
-/* The caller has made sure that there is room. */
+/* So that the next push_text() of that many lines in all cannot fail. */
+static void make_room(struct gn_forth *f, uint32_t lines)
+{
+	if (f->error || find_room(f, lines)) {
+		return;
+	}
+	collect(f);
+	if (!find_room(f, lines)) {
+		fail(f, GN_FORTH_NO_ROOM);
+	}
+}
+
 static void push_text(struct gn_forth *f, const uint8_t *text, size_t len)
 {
-	uint32_t a = find_room(f, lines_of(len));
+	uint32_t a;
 
-	if (!a) {
-		fail(f, GN_FORTH_NO_ROOM);
+	make_room(f, lines_of(len));
+	a = find_room(f, lines_of(len));
+	if (f->error) {
 		return;
 	}
 	use(f, (a - f->texts) / GN_FORTH_LINE, lines_of(len));
@@ -568,13 +591,30 @@ static int32_t decode(const uint8_t *text, size_t len, size_t *size)
 	return (int32_t)c;
 }
 
+enum { DIGITS = 11 };
+
+/* Written to the end of `digits`; returns where it begins. */
+static size_t format(int32_t v, uint8_t digits[DIGITS])
+{
+	uint32_t u = v < 0 ? 0u - (uint32_t)v : (uint32_t)v;
+	size_t i = DIGITS;
+
+	do {
+		digits[--i] = (uint8_t)('0' + u % 10);
+		u /= 10;
+	} while (u);
+	if (v < 0) {
+		digits[--i] = '-';
+	}
+	return i;
+}
+
 static void print(struct gn_forth *f)
 {
 	bool is_string;
 	int32_t v = pop(f, &is_string);
-	uint32_t u = v < 0 ? 0u - (uint32_t)v : (uint32_t)v;
-	uint8_t digits[11];
-	size_t len, i = sizeof(digits);
+	uint8_t digits[DIGITS];
+	size_t len, i;
 
 	if (f->error) {
 		return;
@@ -586,13 +626,7 @@ static void print(struct gn_forth *f)
 		}
 		return;
 	}
-	do {
-		digits[--i] = (uint8_t)('0' + u % 10);
-		u /= 10;
-	} while (u);
-	if (v < 0) {
-		digits[--i] = '-';
-	}
+	i = format(v, digits);
 	f->host.print(f->host.ctx, digits + i, sizeof(digits) - i);
 }
 
@@ -697,12 +731,25 @@ static void send(struct gn_forth *f)
 	f->sent_at[f->sent++] = f->now;
 }
 
+/* f->text, from outside. */
+static void push_foreign(struct gn_forth *f, size_t len)
+{
+	size_t size;
+
+	for (size_t i = 0; i < len; i += size) {
+		if (decode(f->text + i, len - i, &size) == '?') {
+			f->text[i] = '?';
+		}
+	}
+	push_text(f, f->text, len);
+}
+
 /* ( -- text address ) */
 static void get_message(struct gn_forth *f)
 {
 	struct gn_addr from;
 	uint8_t address[4 * GN_ADDR_SIZE];
-	size_t len = 0, n = 0, size;
+	size_t len = 0, n = 0;
 
 	if (!f->host.receive(f->host.ctx, &from, NULL, &len)) {
 		f->blocked = GET_MESSAGE;
@@ -714,21 +761,11 @@ static void get_message(struct gn_forth *f)
 		fail(f, GN_FORTH_OVERFLOW);
 		return;
 	}
-	if (!find_room(f, lines_of(GN_FORTH_STRING_MAX) + 1)) {
-		collect(f);
-		if (!find_room(f, lines_of(GN_FORTH_STRING_MAX) + 1)) {
-			fail(f, GN_FORTH_NO_ROOM);
-		}
-	}
+	make_room(f, lines_of(GN_FORTH_STRING_MAX) + 1);
 	if (f->error || !f->host.receive(f->host.ctx, &from, f->text, &len)) {
 		return;
 	}
-	for (size_t i = 0; i < len; i += size) {
-		if (decode(f->text + i, len - i, &size) == '?') {
-			f->text[i] = '?';
-		}
-	}
-	push_text(f, f->text, len);
+	push_foreign(f, len);
 	for (size_t i = 0; i < GN_ADDR_SIZE; i++) { /* 01.03.07.12 */
 		uint8_t b = from.b[i];
 
@@ -763,6 +800,158 @@ static void look_into(struct gn_forth *f, bool for_one)
 		fail(f, GN_FORTH_BAD_VALUE);
 	}
 	push(f, count, false);
+}
+
+/* ( text text -- text ) */
+static void join(struct gn_forth *f)
+{
+	uint32_t second = pop_string(f), first = pop_string(f);
+	size_t len = f->error ? 0 : fetch(f, first), more = f->error ? 0 : get(f, second, 1);
+
+	if (len + more > GN_FORTH_STRING_MAX) {
+		fail(f, GN_FORTH_TOO_LONG);
+	}
+	if (f->error) {
+		return;
+	}
+	for (size_t i = 0; i < more; i++) {
+		f->text[len + i] = *at(f, second + 1 + (uint32_t)i, false);
+	}
+	push_text(f, f->text, len + more);
+}
+
+/* ( text start count -- text ), in characters; as many as there are */
+static void part(struct gn_forth *f)
+{
+	int32_t count = pop_number(f), start = pop_number(f);
+	uint32_t string = pop_string(f);
+	size_t len, size, from = 0, to;
+
+	if (count < 0 || start < 0) {
+		fail(f, GN_FORTH_BAD_VALUE);
+	}
+	if (f->error) {
+		return;
+	}
+	len = fetch(f, string);
+	for (; from < len && start; from += size, start--) {
+		decode(f->text + from, len - from, &size);
+	}
+	for (to = from; to < len && count; to += size, count--) {
+		decode(f->text + to, len - to, &size);
+	}
+	push_text(f, f->text + from, to - from);
+}
+
+/* ( text wanted -- index ), -1 if it is not in there */
+static void position(struct gn_forth *f)
+{
+	uint32_t wanted = pop_string(f), string = pop_string(f);
+	size_t len = f->error ? 0 : fetch(f, string), n = f->error ? 0 : get(f, wanted, 1), size;
+	int32_t index = 0;
+
+	for (size_t i = 0; i + n <= len; i += size, index++) {
+		size_t k = 0;
+
+		while (k < n && f->text[i + k] == *at(f, wanted + 1 + (uint32_t)k, false)) {
+			k++;
+		}
+		if (k == n) {
+			push(f, index, false);
+			return;
+		}
+		decode(f->text + i, len - i, &size);
+	}
+	push(f, -1, false);
+}
+
+static bool to_number(const uint8_t *text, size_t len, int32_t *v, bool *large)
+{
+	bool minus = len && *text == '-';
+	uint32_t u = 0;
+	size_t i = len && (minus || *text == '+');
+
+	*v = 0;
+	*large = false;
+	if (i == len) {
+		return false;
+	}
+	for (; i < len; i++) {
+		if (text[i] < '0' || text[i] > '9') {
+			return false;
+		}
+		*large = *large || u > (0x80000000u - (uint32_t)(text[i] - '0')) / 10;
+		u = u * 10 + (uint32_t)(text[i] - '0');
+	}
+	*large = *large || (u == 0x80000000u && !minus);
+	*v = (int32_t)(minus ? 0u - u : u);
+	return true;
+}
+
+/* The name of a file, from the stack. */
+static struct gn_app_name pop_file(struct gn_forth *f)
+{
+	struct gn_app_name name = {{0}};
+	uint32_t string = pop_string(f);
+
+	if (!f->error && !gn_app_name_from(&name, f->text, fetch(f, string))) {
+		fail(f, GN_FORTH_BAD_VALUE);
+	}
+	return name;
+}
+
+/* False if this has to wait, for the sake of the flash chip. */
+static bool may_store(struct gn_forth *f, unsigned op, uint8_t before)
+{
+	const int64_t most = (int64_t)GN_FORTH_WRITES * GN_FORTH_WRITE_EVERY;
+	int64_t paid = (f->written > f->now ? f->written : f->now) + GN_FORTH_WRITE_EVERY;
+
+	if (paid > f->now + most) {
+		f->wait_until = paid - most;
+		f->depth = before;
+		f->blocked = (uint8_t)op;
+		return false;
+	}
+	f->written = paid;
+	return true;
+}
+
+static void use_file(struct gn_forth *f, unsigned op)
+{
+	uint8_t before = f->depth;
+	struct gn_app_name name = pop_file(f);
+	int32_t line = op == GET_LINE || op == PUT_LINE ? pop_number(f) : 0, lines;
+	uint32_t string = op == PUT_LINE ? pop_string(f) : 0;
+	size_t len = 0;
+
+	if (f->error) {
+		return;
+	}
+	if (op == ERASE) {
+		if (may_store(f, op, before) && !f->host.erase(f->host.files, &name)) {
+			fail(f, GN_FORTH_STORAGE);
+		}
+		return;
+	}
+	lines = f->host.lines(f->host.files, &name);
+	if (lines < 0) {
+		fail(f, GN_FORTH_STORAGE);
+	} else if (op == LINES) {
+		push(f, lines, false);
+	} else if (line < 0 || line >= lines + (op == PUT_LINE)) {
+		fail(f, GN_FORTH_BAD_VALUE);
+	} else if (op == GET_LINE) {
+		if (!f->host.get_line(f->host.files, &name, (uint32_t)line, f->text, &len)) {
+			fail(f, GN_FORTH_STORAGE);
+			return;
+		}
+		push_foreign(f, len);
+	} else if (may_store(f, op, before)) {
+		len = fetch(f, string);
+		if (!f->error && !f->host.put_line(f->host.files, &name, (uint32_t)line, f->text, len)) {
+			fail(f, GN_FORTH_STORAGE);
+		}
+	}
 }
 
 /* The word `op` anew: its address in the dictionary, or 0 if it is as built in. */
@@ -903,6 +1092,44 @@ static void execute(struct gn_forth *f, unsigned op)
 	case LENGTH:
 	case CHAR_AT:
 		look_into(f, op == CHAR_AT);
+		break;
+	case JOIN:
+		join(f);
+		break;
+	case PART:
+		part(f);
+		break;
+	case POSITION:
+		position(f);
+		break;
+	case TO_TEXT: {
+		uint8_t digits[DIGITS];
+		size_t i = format(pop_number(f), digits);
+
+		push_text(f, digits + i, DIGITS - i);
+		break;
+	}
+	case TO_CHARACTER:
+		b = (int32_t)encode(pop_number(f), utf8);
+		if (!b) {
+			fail(f, GN_FORTH_BAD_VALUE);
+		}
+		push_text(f, utf8, (size_t)b);
+		break;
+	case TO_NUMBER: {
+		uint32_t string = pop_string(f);
+		size_t len = f->error ? 0 : fetch(f, string);
+
+		sa = to_number(f->text, len, &a, &sb) && !sb;
+		push(f, sa ? a : 0, false);
+		push(f, -sa, false);
+		break;
+	}
+	case LINES:
+	case GET_LINE:
+	case PUT_LINE:
+	case ERASE:
+		use_file(f, op);
 		break;
 	default:
 		if (op >= PLUS && op < WORDS) {
@@ -1147,26 +1374,12 @@ static enum token read_token(struct gn_forth *f, size_t *len)
 /* Is f->token a number? */
 static bool parse_number(struct gn_forth *f, int32_t *v)
 {
-	const char *p = f->token;
-	bool minus = *p == '-', large = false;
-	uint32_t u = 0;
+	bool large, is_number = to_number((const uint8_t *)f->token, strlen(f->token), v, &large);
 
-	p += minus || *p == '+';
-	if (!*p) {
-		return false;
-	}
-	for (; *p; p++) {
-		if (*p < '0' || *p > '9') {
-			return false;
-		}
-		large = large || u > (0x80000000u - (uint32_t)(*p - '0')) / 10;
-		u = u * 10 + (uint32_t)(*p - '0');
-	}
-	if (large || (u == 0x80000000u && !minus)) {
+	if (large) {
 		fail(f, GN_FORTH_TOO_LONG);
 	}
-	*v = (int32_t)(minus ? 0u - u : u);
-	return true;
+	return is_number;
 }
 
 /* --- Compiler ------------------------------------------------------------ */
@@ -1465,6 +1678,7 @@ const char *gn_forth_error_text(enum gn_forth_error error)
 		"ok", "unknown word", "stack is empty", "stack is full", "nested too deeply",
 		"number or text expected", "value not allowed", "no such variable", "division by zero",
 		"incomplete or misplaced", "too long", "memory is full", "I outside of a loop", "memory fault",
+		"files are full or damaged",
 		"message too long", "may not broadcast",
 	};
 

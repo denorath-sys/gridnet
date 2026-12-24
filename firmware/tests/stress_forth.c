@@ -122,13 +122,52 @@ static bool receive(void *ctx, struct gn_addr *from, uint8_t *data, size_t *len)
 	return true;
 }
 
+static bool file_name(const struct gn_app_name *file)
+{
+	struct gn_app_name name;
+
+	return gn_app_unwrap(&name, file->c, sizeof(file->c));
+}
+
+static int32_t lines(void *ctx, const struct gn_app_name *file)
+{
+	(void)ctx;
+	check(file_name(file), "name of a file");
+	return rnd(20) ? (int32_t)rnd(4) : -1;
+}
+
+static bool get_line(void *ctx, const struct gn_app_name *file, uint32_t line, uint8_t *data, size_t *len)
+{
+	struct gn_addr from;
+
+	check(file_name(file) && line < 4, "line to read");
+	return receive(ctx, &from, data, len) && rnd(20);
+}
+
+static bool put_line(void *ctx, const struct gn_app_name *file, uint32_t line, const uint8_t *data, size_t len)
+{
+	(void)ctx;
+	check(file_name(file) && line < 5 && len <= GN_FORTH_STRING_MAX, "line to write");
+	note(data, len);
+	return rnd(20);
+}
+
+static bool erase(void *ctx, const struct gn_app_name *file)
+{
+	(void)ctx;
+	return file_name(file) && rnd(20);
+}
+
 static const char *const words[] = {
 	":", ":", ":", ";", ";", ";", "A", "A", "B", "C", "DUP", "VARIABLE", "CONSTANT", "IF", "ELSE", "THEN", "BEGIN",
 	"UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP", "+", "-", "*", "/", "MOD", "=", "<>", "<", ">", "AND",
 	"INVERT", "NEGATE", "DROP", "SWAP", "OVER", "ROT", "@", "!", "ALLOT", "I", ".", "EMIT", "CR", "WRITE", "PAGE",
 	"KEY", "KEY?", "BROADCAST", "WAIT", "SEND-MSG", "0", "1", "1", "2", "-1", "7", "100", "2147483647",
 	"-2147483648", "S\" text\"", "S\" 1.2.3.4\"", "S\" \xC4\xB1\xE2\x95\x94\"", ".\" out\"", "( x )", "\\ y\n",
-	"(", "\"", "S\"", "\x80\xBF", "2 0 DO", "3 BEGIN", "GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT", "GET-MSG DROP A !", ": MANY 40 0 DO GET-MSG A ! A 1 + ! LOOP ; MANY",
+	"(", "\"", "S\"", "\x80\xBF", "2 0 DO", "3 BEGIN", "JOIN", "JOIN", "PART", "0 3 PART", "POSITION", ">TEXT", ">CHAR", ">NUMBER", "S\" F\"", "S\" F\"",
+	"S\" F\" LINES", "0 S\" F\" GET-LINE", "S\" x\" 0 S\" F\" PUT-LINE", "S\" F\" ERASE", "LINES", "GET-LINE",
+	"PUT-LINE", "ERASE", ": GROW S\" ab\" 9 0 DO DUP JOIN LOOP ; GROW", ": WEAR 1100 0 DO S\" F\" ERASE LOOP ; WEAR",
+	"GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT", "GET-MSG DROP A !", ": MANY 40 0 DO GET-MSG A ! A 1 + ! LOOP ; MANY",
 	": HOARD 60 0 DO GET-MSG DROP LOOP ; HOARD", "VARIABLE A 5 ALLOT", "S\" hello\" S\" 1.2.3.4\" SEND-MSG", "BROADCAST BROADCAST SEND-MSG", "LONG BROADCAST SEND-MSG",
 	": SENDS 7 0 DO S\" x\" S\" 1.2.3.4\" SEND-MSG LOOP ; SENDS",
 	"S\" 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
@@ -162,7 +201,7 @@ static void write_text(void)
 
 int main(void)
 {
-	struct gn_forth_host host = {0, chip_read, chip_write, source, print, screen, clear, key, transmit, receive, true};
+	struct gn_forth_host host = {0, chip_read, chip_write, source, print, screen, clear, key, transmit, receive, 0, lines, get_line, put_line, erase, true};
 	unsigned count[GN_FORTH_FAILED + 1] = {0}, errors[GN_FORTH_NO_BROADCAST + 1] = {0};
 
 	state = 1;

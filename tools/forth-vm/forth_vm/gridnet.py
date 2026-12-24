@@ -11,9 +11,9 @@ This is where the sandbox rules from those docs are actually enforced:
     Broadcast       Requires explicit permission            SandboxViolation in _do_send
     Screen          Limited to 80x25 character area        Screen.write() clips silently
 
-Filesystem isolation isn't implemented here: this prototype has no file
-words at all yet, so there's nothing to isolate — adding fake file access
-just to sandbox it would test a feature that doesn't otherwise exist.
+Files are lists of lines in `vm.files`; each application has its own. On the
+device they are on the flash chip (firmware/src/forth/files.c), which is what the
+limits are for: how much there can be, and how often it can be written.
 
 WAIT advances a virtual clock (vm.now), not a real one — this is a language
 prototype validated by tests, not a real-time app host, and a virtual clock
@@ -25,9 +25,9 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List, Tuple
+from typing import Deque, Dict, List, Tuple
 
-from .vm import FALSE, MAX_STACK, TRUE, ForthError, ForthVM, character
+from .vm import FALSE, MAX_STACK, MAX_STRING, TRUE, ForthError, ForthVM, character, upper, wrap
 
 SCREEN_WIDTH = 80
 SCREEN_HEIGHT = 25
@@ -39,6 +39,10 @@ MAX_MESSAGE_SIZE = 206
 MAX_BROADCAST_SIZE = 134
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 1.0
+MAX_WRITES = 1000  # to files at once, and in the long run one every so many ms
+WRITE_EVERY = 5000
+LINES_IN_A_PART = 16  # files take up room by that many lines
+MAX_PARTS = 64
 
 
 class SandboxViolation(ForthError):
@@ -117,6 +121,8 @@ class GridnetVM(ForthVM):
         self.inbox: Deque[Tuple[str, bytes]] = deque()
         self._keyboard: Deque[int] = deque()
         self._send_times: List[float] = []
+        self.files: Dict[str, List[str]] = {}
+        self._written = 0
         self._register_gridnet_words()
 
     def feed_keys(self, keys: str) -> None:
@@ -237,3 +243,88 @@ class GridnetVM(ForthVM):
             if not 0 <= index < len(text):
                 raise ForthError(f"no character {index} in a text of {len(text)}")
             vm.push(ord(text[index]))
+
+        def text(vm: "GridnetVM", value: str) -> None:
+            if len(value.encode("utf-8")) > MAX_STRING:
+                raise ForthError(f"text is longer than {MAX_STRING} bytes")
+            vm.push(value)
+
+        @word("JOIN")
+        def _join(vm: "GridnetVM") -> None:
+            second = pop_text(vm)
+            text(vm, pop_text(vm) + second)
+
+        @word("PART")
+        def _part(vm: "GridnetVM") -> None:
+            count, start = vm.pop_number(), vm.pop_number()
+            whole = pop_text(vm)
+            if count < 0 or start < 0:
+                raise ForthError("PART from or of less than nothing")
+            vm.push(whole[start : start + count])
+
+        @word("POSITION")
+        def _position(vm: "GridnetVM") -> None:
+            wanted = pop_text(vm)
+            vm.push(pop_text(vm).find(wanted))
+
+        @word(">TEXT")
+        def _to_text(vm: "GridnetVM") -> None:
+            vm.push(str(vm.pop_number()))
+
+        @word(">CHAR")
+        def _to_char(vm: "GridnetVM") -> None:
+            vm.push(character(vm.pop_number()))
+
+        @word(">NUMBER")
+        def _to_number(vm: "GridnetVM") -> None:
+            digits = pop_text(vm)
+            value = int(digits) if re.fullmatch(r"[+-]?[0-9]+", digits) else None
+            good = value is not None and value == wrap(value)
+            vm.push(value if good else 0)
+            vm.push(TRUE if good else FALSE)
+
+        def pop_file(vm: "GridnetVM") -> str:
+            name = upper(pop_text(vm))
+            if not re.fullmatch(r"[A-Z0-9-]{1,8}", name):
+                raise ForthError(f"{name!r} is no name for a file")
+            return name
+
+        def count_write(vm: "GridnetVM") -> None:
+            """Whoever writes too often has to wait: the flash chip wears out."""
+            now = round(vm.now * 1000)
+            vm._written = max(vm._written, now) + WRITE_EVERY
+            now = max(now, vm._written - MAX_WRITES * WRITE_EVERY)
+            vm.now = max(vm.now, now / 1000)
+
+        @word("LINES")
+        def _lines(vm: "GridnetVM") -> None:
+            vm.push(len(vm.files.get(pop_file(vm), [])))
+
+        @word("GET-LINE")
+        def _get_line(vm: "GridnetVM") -> None:
+            lines, index = vm.files.get(pop_file(vm), []), vm.pop_number()
+            if not 0 <= index < len(lines):
+                raise ForthError(f"no line {index}")
+            vm.push(lines[index])
+
+        @word("PUT-LINE")
+        def _put_line(vm: "GridnetVM") -> None:
+            name, index = pop_file(vm), vm.pop_number()
+            line = pop_text(vm)
+            lines = vm.files.get(name, [])
+            if not 0 <= index <= len(lines):
+                raise ForthError(f"no line {index}, and it is not the next one")
+            count_write(vm)
+            if index == len(lines):
+                parts = sum(-(-len(f) // LINES_IN_A_PART) for f in vm.files.values())
+                if index % LINES_IN_A_PART == 0 and parts >= MAX_PARTS:
+                    raise ForthError("files are full")
+                vm.files[name] = lines + [line]
+            else:
+                lines[index] = line
+
+        @word("ERASE")
+        def _erase(vm: "GridnetVM") -> None:
+            name = pop_file(vm)
+            count_write(vm)
+            vm.files.pop(name, None)

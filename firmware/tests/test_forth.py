@@ -5,7 +5,7 @@ import random
 import unittest
 from unittest import mock
 
-from c_forth import NO_ROOM, CForth, app_name, unwrap, wrap
+from c_forth import NO_ROOM, STORAGE, CForth, Disk, app_name, unwrap, wrap
 
 from forth_vm.gridnet import GridnetVM, SandboxViolation
 from forth_vm.vm import ForthError, ForthVM, StepLimitExceeded
@@ -43,14 +43,15 @@ def outcome(vm, text):
 
 def state(vm):
     return (vm.output, vm.stack, vm.screen.render(), round(vm.now * 1000),
-            [(m.src, dotted(m.dst), m.payload, round(m.timestamp * 1000)) for m in vm.outbox])
+            [(m.src, dotted(m.dst), m.payload, round(m.timestamp * 1000)) for m in vm.outbox], vm.files)
 
 
 NUMBERS = ("0", "1", "2", "3", "7", "-1", "80", "-128", "127", "128", "1000", "65536", "2147483647", "-2147483648")
 STRINGS = ('S" "', 'S" hi"', 'S" ığ╔ ü"', 'S" 1.2.3.4"', 'S" FF.FF.FF.FF"', f'S" {"long " * 30}"', "BROADCAST")
 TWO = ("+", "-", "*", "/", "MOD", "=", "<>", "<", ">", "<=", ">=", "AND", "OR", "XOR")
 OTHER = ("INVERT", "NEGATE", "DUP", "DROP", "SWAP", "OVER", "ROT", "@", "!", "I", ".", "EMIT", "CR", "WRITE", "PAGE",
-         "KEY", "KEY?", "WAIT", "SEND-MSG", "ALLOT", "GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT")
+         "KEY", "KEY?", "WAIT", "SEND-MSG", "ALLOT", "GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT",
+         "JOIN", "PART", "POSITION", ">TEXT", ">CHAR", ">NUMBER", "LINES", "GET-LINE", "PUT-LINE", "ERASE")
 CONTROL = ("IF", "ELSE", "THEN", "BEGIN", "UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP", ";", ":", "VARIABLE",
            "CONSTANT", "(", ")", "\\", "\n", '."', '"', "(x)", "1.5", "+7", "2147483648", "x" * 32, "dup")
 
@@ -71,7 +72,7 @@ class Writer:
 
     def piece(self, depth):
         rng, inner = self.rng, lambda: self.body(depth + 1)
-        kinds = ["print"] * 4 + ["string"] * 2 + ["store", "write", "send", "any", "call", "emit", "stack", "wait"] + ["message"] * 3
+        kinds = ["print"] * 4 + ["string"] * 2 + ["store", "write", "send", "any", "call", "emit", "stack", "wait"] + ["message", "file", "text"] * 3
         kind = rng.choice(kinds + (["if", "ifelse", "do", "until", "while"] if 0 < depth < 4 else []))
         if kind == "print":
             return f"{self.number()} {self.number()} {rng.choice(TWO)} . "
@@ -88,6 +89,20 @@ class Writer:
             return rng.choice(OTHER) if rng.random() < 0.2 else "KEY? IF KEY . THEN" if depth else "KEY? ."
         if kind == "call" and self.words:
             return rng.choice(self.words)
+        if kind == "file":
+            file = rng.choice(('S" A"', 'S" a"', 'S" LOG-2"', 'S" F"') * 5 + ('S" no way"',))
+            line = rng.choice((rng.choice(STRINGS), "7 >TEXT"))
+            return rng.choice((f"{line} {file} DUP LINES SWAP PUT-LINE", f"{line} {file} DUP LINES SWAP PUT-LINE",
+                               f"{file} LINES IF {line} 0 {file} PUT-LINE THEN" if depth else f"{file} LINES .",
+                               f"{file} LINES 0 DO I {file} GET-LINE . LOOP" if depth else f"{file} LINES .",
+                               f"{file} ERASE" if rng.random() < 0.3 else f"{file} LINES .",
+                               f"20 0 DO I >TEXT {file} DUP LINES SWAP PUT-LINE LOOP" if depth else "CR"))
+        if kind == "text":
+            one, two = rng.choice(STRINGS), rng.choice(STRINGS)
+            return rng.choice((f"{one} {two} JOIN .", f"{one} {rng.randint(0, 5)} {rng.randint(0, 9)} PART .",
+                               f"{one} 1 1 PART {one} SWAP POSITION .", f"{one} {two} POSITION .",
+                               f"{self.number()} >TEXT DUP . >NUMBER . .", f"{one} >NUMBER . .",
+                               f"{rng.choice((65, 286, 9731, 128512))} >CHAR {one} JOIN DUP LENGTH . ."))
         if kind == "message":
             use = rng.choice((". .", "SEND-MSG", "DROP DUP LENGTH . .", 'S" 01.02.03.04" = . 1 CHAR-AT .',
                               "SWAP 2 3 ROT WRITE ."))
@@ -202,6 +217,61 @@ class OnlyInC(unittest.TestCase):
             vm.run(": SHOW 60 0 DO T I + @ . CR LOOP ; SHOW")
             self.assertEqual(vm.output.splitlines(), [t[:206] for t in texts[-60:]])
             vm.clear_output()
+
+    def test_a_file_survives_a_power_cut_at_any_moment(self):
+        cuts = 0
+        for seed in range(300):
+            rng = random.Random(seed)
+            disk, model = Disk(), {}
+            for _ in range(40):
+                name, vm = rng.choice("AB"), CForth(disk=disk)
+                lines = model.get(name, [])
+                after = dict(model)
+                if rng.random() < 0.15:
+                    after.pop(name, None)
+                    text = f'S" {name}" ERASE'
+                elif lines and rng.random() < 0.3:
+                    i = rng.randrange(len(lines))
+                    after[name] = lines[:i] + ["new"] + lines[i + 1:]
+                    text = f'S" new" {i} S" {name}" PUT-LINE'
+                else:
+                    count = rng.choice((1, 1, 20, 50))
+                    after[name] = lines + [str(i) for i in range(count)]
+                    text = f': X {count} 0 DO I >TEXT S" {name}" DUP LINES SWAP PUT-LINE LOOP ; X'
+                disk.cut = rng.randrange(6) if rng.random() < 0.3 else None
+                try:
+                    vm.run(text)
+                    model = after
+                except ForthError:
+                    self.assertEqual(vm.public.error, STORAGE)
+                    cuts += 1
+                disk.cut = None
+                found = self.read(disk, "AB")
+                if found != model and "DO" in text:  # so many of the lines as were written
+                    self.assertEqual(found[name], after[name][:len(found[name])])
+                    self.assertGreaterEqual(len(found[name]), len(lines))
+                    model = {**model, name: found[name]}
+                elif found == {k: v for k, v in after.items() if v}:
+                    model = after
+                self.assertEqual(found, {k: v for k, v in model.items() if v})
+        self.assertGreater(cuts, 500)
+
+    def read(self, disk, names):
+        found = {}
+        for name in names:
+            vm = CForth(disk=disk, steps=100000)
+            vm.run(f': X S" {name}" LINES 0 DO I S" {name}" GET-LINE . CR LOOP ; X')
+            if vm.output:
+                found[name] = vm.output.splitlines()
+        return found
+
+    def test_applications_have_their_own_files(self):
+        disk = Disk()
+        shop, chess = CForth(app="SHOP", disk=disk), CForth(app="CHESS-64", disk=disk)
+        shop.run('S" 2 bread" 0 S" ORDERS" PUT-LINE')
+        chess.run('S" ORDERS" LINES . S" e4" 0 S" ORDERS" PUT-LINE S" ORDERS" ERASE')
+        self.assertEqual(chess.output, "0")
+        self.assertEqual(list(disk.files), ["/lfs/apps/SHOP/ORDERS.00"])
 
     def test_too_many_texts_are_an_error_and_not_the_end(self):
         vm = CForth(steps=100000)
