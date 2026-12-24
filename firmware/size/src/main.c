@@ -82,6 +82,34 @@ static void every_question(uint8_t *b, int64_t t)
 	gn_screen_enter(&scr, (char *)b, t);
 }
 #endif
+#ifdef WITH_FORTH
+#include "forth.h"
+static struct gn_forth forth;
+static const struct spi_dt_spec ram = SPI_DT_SPEC_GET(DT_NODELABEL(sram), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
+static bool ram_transfer(uint8_t command, uint32_t addr, uint8_t *data)
+{
+	uint8_t head[4] = { command, addr >> 16, addr >> 8, addr };
+	struct spi_buf b[2] = { { head, 4 }, { data, GN_FORTH_LINE } }, skip[2] = { { NULL, 4 }, { data, GN_FORTH_LINE } };
+	struct spi_buf_set tx = { b, command == 2 ? 2 : 1 }, rx = { skip, 2 };
+	return !(command == 2 ? spi_write_dt(&ram, &tx) : spi_transceive_dt(&ram, &tx, &rx));
+}
+static bool ram_read(void *c, uint32_t a, uint8_t *d) { return ram_transfer(3, a, d); }
+static bool ram_write(void *c, uint32_t a, const uint8_t *d) { return ram_transfer(2, a, (uint8_t *)d); }
+static int src(void *c) { return -1; }
+static void out(void *c, const uint8_t *t, size_t n) { lcd_write(t, n); }
+static void scr_out(void *c, unsigned x, unsigned y, const uint8_t *t, size_t n) { lcd_write(t, n); }
+static void cls(void *c) { lcd_write((const uint8_t *)"", 1); }
+static int32_t key(void *c, bool take) { return take; }
+static bool tx(void *c, struct gn_addr a, const uint8_t *d, size_t n) { lcd_write(d, n); return true; }
+static const struct gn_forth_host forth_host = { 0, ram_read, ram_write, src, out, scr_out, cls, key, tx, true };
+static void run_forth(void)
+{
+	gn_forth_init(&forth, &forth_host, 128 * 1024);
+	if (gn_forth_run(&forth, k_uptime_get(), 1000) == GN_FORTH_FAILED)
+		lcd_write((const uint8_t *)gn_forth_error_text(forth.error), 1);
+	gn_forth_stop(&forth);
+}
+#endif
 static void mesh_rx(void *a, void *b, void *c)
 {
 	uint8_t x[32];
@@ -134,6 +162,9 @@ static void ui(void *a, void *b, void *c)
 	for (;;) {
 		k_msgq_get(&keys, x, K_FOREVER);
 		lcd_write(x, 1);
+#ifdef WITH_FORTH
+		run_forth();
+#endif
 #ifdef CONFIG_FILE_SYSTEM_LITTLEFS
 		files("/lfs/a", x, sizeof x);
 #endif

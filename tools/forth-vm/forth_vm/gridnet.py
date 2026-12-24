@@ -7,7 +7,7 @@ This is where the sandbox rules from those docs are actually enforced:
     Rule            Description                          Enforced by
     Address lock    App cannot change source address      no word sets vm.address at all
     Rate limit      Max 5 packets/second per app           SandboxViolation in _do_send
-    Message size    Max 256 bytes per message              SandboxViolation in _do_send
+    Message size    Max 214 bytes per message              SandboxViolation in _do_send
     Broadcast       Requires explicit permission            SandboxViolation in _do_send
     Screen          Limited to 80x25 character area        Screen.write() clips silently
 
@@ -22,11 +22,12 @@ makes the rate-limit window exact and instant to test (no real sleep()).
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List, Union
+from typing import Deque, List
 
-from .vm import FALSE, TRUE, ForthError, ForthVM
+from .vm import FALSE, TRUE, ForthError, ForthVM, character
 
 SCREEN_WIDTH = 80
 SCREEN_HEIGHT = 25
@@ -50,7 +51,7 @@ class SandboxViolation(ForthError):
 class SentMessage:
     src: str
     dst: str
-    payload: Union[str, int]
+    payload: bytes
     timestamp: float
 
 
@@ -106,17 +107,21 @@ class GridnetVM(ForthVM):
 
     def _do_send(self, payload, dst) -> None:
         # A string is the general case (menu text, order details, ...); a
-        # bare int is accepted too and treated as a single raw byte — e.g.
-        # KEY's result sent directly, matching how real firmware would just
-        # ship the keycode byte without round-tripping it through text.
+        # bare int is accepted too and treated as one character — e.g.
+        # KEY's result sent directly: that character, in UTF-8.
         if isinstance(payload, str):
-            size = len(payload.encode("utf-8"))
+            payload = payload.encode("utf-8")
         elif isinstance(payload, int):
-            size = 1
+            payload = character(payload).encode("utf-8")
         else:
             raise SandboxViolation(
                 f"SEND-MSG payload must be a string or int, got {type(payload).__name__}"
             )
+        if not isinstance(dst, str) or dst != BROADCAST_ADDR and not (
+            re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", dst) and all(int(p) < 256 for p in dst.split("."))
+        ):
+            raise ForthError(f"SEND-MSG: {dst!r} is not an address")
+        size = len(payload)
         limit = MAX_BROADCAST_SIZE if dst == BROADCAST_ADDR else MAX_MESSAGE_SIZE
         if size > limit:
             raise SandboxViolation(f"message is {size} bytes, sandbox max is {limit}")
@@ -143,8 +148,8 @@ class GridnetVM(ForthVM):
         @word("WRITE")
         def _write(vm: "GridnetVM") -> None:
             s = vm.pop()
-            y = vm.pop()
-            x = vm.pop()
+            y = vm.pop_number()
+            x = vm.pop_number()
             if not isinstance(s, str):
                 raise ForthError('WRITE expects a string on top of stack (did you mean S" ..."?)')
             vm.screen.write(x, y, s)
@@ -169,7 +174,9 @@ class GridnetVM(ForthVM):
 
         @word("WAIT")
         def _wait(vm: "GridnetVM") -> None:
-            ms = vm.pop()
+            ms = vm.pop_number()
+            if ms < 0:
+                raise ForthError("WAIT for less than nothing")
             vm.now += ms / 1000.0
 
         @word("SEND-MSG")

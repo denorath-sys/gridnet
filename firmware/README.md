@@ -17,6 +17,7 @@ table.
 | [`src/console`](src/console/wire.h) | What the two processors of a Terminal say to each other, both sides ([`docs/console.md`](../docs/console.md)) |
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
 | [`src/inbox/inbox.c`](src/inbox/inbox.h) | Received messages, until the Terminal has fetched them |
+| [`src/forth/forth.c`](src/forth/forth.h) | The Forth in which users write applications, and its sandbox ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Forth VM") |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -32,6 +33,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Pairing | 5.4 KB | 0.4 KB |
 | Console, ESP32-C3 | 5.8 KB | 1.3 KB |
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
+| Forth, GD32VF103 | 8.0 KB | 1.9 KB, and 128 KB in the SPI RAM |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -42,7 +44,7 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 30 KB of flash left for the user
+is measured in [`size/`](size/): yes, with some 28 KB of flash left for the user
 interface.
 
 **What wears out the flash is limited.** A peer's record is written at most once
@@ -94,19 +96,24 @@ or after it. In the whole networks, the nodes keep everything in it, received
 messages too, and are rebooted from it. `src/inbox` is also held to the
 simulator's inbox directly, with random messages, fetches and reboots.
 
+`src/forth` has to pass the prototype's own tests, and 1500 sets of random programs
+and 4000 of random words must print, draw, send and fail the same in both. In the
+stress test the memory chip also returns wrong data, and still nothing outside of
+the VM may be touched.
+
 ```bash
 make -j4 -C firmware/tests rv32
 ```
 
 This is optional and needs clang, lld and `qemu-system-riscv32`. It runs the
 stress programs on an emulated 32-bit RISC-V, where they must arrive at the same
-result as on the PC, and counts what the cryptography costs
+result as on the PC, and counts what the cryptography and Forth cost
 ([`docs/threat-model.md`](../docs/threat-model.md) D5).
 
 Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
 and `src/channel/` will implement, and [`tools/forth-vm/`](../tools/forth-vm/) validates the Forth
-VM that `src/forth/` will implement. Neither is a substitute for real
+VM that `src/forth/` implements. Neither is a substitute for real
 firmware — see their own READMEs for what's actually been tested.
 
 ## Planned Structure
@@ -133,7 +140,7 @@ firmware/
 │   ├── console/           ← Between the two processors (exists)
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
-│   ├── forth/             ← Forth VM + sandbox
+│   ├── forth/             ← Forth VM + sandbox (exists)
 │   ├── inbox/             ← Received messages, until fetched (exists)
 │   ├── storage/           ← The node's own log (exists), LittleFS + microSD
 │   └── channel/           ← Automatic channel switching

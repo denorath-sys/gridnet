@@ -51,6 +51,59 @@ class TestArithmetic(unittest.TestCase):
         self.assertEqual(run("5 NEGATE ."), "-5")
 
 
+    def test_numbers_are_32_bits_wide(self):
+        self.assertEqual(run("2147483647 1 + ."), "-2147483648")
+        self.assertEqual(run("-2147483648 -1 / ."), "-2147483648")
+        self.assertEqual(run("65536 65536 * ."), "0")
+        with self.assertRaises(ForthError):
+            run("2147483648")
+
+    def test_division_by_zero_is_an_error(self):
+        for word in ("/", "MOD"):
+            with self.assertRaises(ForthError):
+                run(f"1 0 {word}")
+
+    def test_strings_are_not_numbers(self):
+        for src in ('S" a" 1 +', 'S" a" @', 'S" a" EMIT', '1 S" a" <', 'S" a" NEGATE'):
+            with self.assertRaises(ForthError):
+                run(src)
+
+    def test_no_fractions(self):
+        with self.assertRaisesRegex(ForthError, r"\? 1\.5"):
+            run("1.5")
+
+
+class TestLimits(unittest.TestCase):
+    def test_stack(self):
+        run("1 " * 64)
+        with self.assertRaises(ForthError):
+            run("1 " * 65)
+
+    def test_calls(self):
+        src = ": DOWN DUP IF 1 - DOWN THEN ; "
+        self.assertEqual(run(src + "63 DOWN ."), "0")
+        with self.assertRaises(ForthError):
+            run(src + "64 DOWN .")
+
+    def test_nesting(self):
+        src = ": X " + "1 IF " * 16 + "7 . " + "THEN " * 16 + "; X"
+        self.assertEqual(run(src), "7")
+        with self.assertRaises(ForthError):
+            run(": X " + "1 IF " * 17 + "THEN " * 17 + ";")
+
+    def test_loops(self):
+        src = ": X DUP IF 1 0 DO 1 - X LOOP THEN ; "
+        self.assertEqual(run(src + "16 X ."), "0")
+        with self.assertRaises(ForthError):
+            run(src + "17 X .")
+
+    def test_long_names_and_strings(self):
+        run(f': {"N" * 31} ; {"N" * 31} S" {"x" * 255}"')
+        for src in (f': {"N" * 32} ;', f'S" {"x" * 256}"'):
+            with self.assertRaises(ForthError):
+                run(src)
+
+
 class TestComparisonAndLogic(unittest.TestCase):
     def test_equality_uses_ans_forth_booleans(self):
         self.assertEqual(run("5 5 = ."), "-1")  # TRUE is -1
@@ -155,6 +208,32 @@ class TestDefinitions(unittest.TestCase):
     def test_multiple_variables_have_independent_storage(self):
         src = "VARIABLE X  VARIABLE Y  1 X !  2 Y !  X @ .  Y @ ."
         self.assertEqual(run(src), "12")
+
+    def test_allot_makes_an_array(self):
+        src = "VARIABLE A 9 ALLOT VARIABLE B 7 B ! : FILL 10 0 DO I I * A I + ! LOOP ; FILL A 9 + @ . B @ ."
+        self.assertEqual(run(src), "817")
+
+    def test_only_variables_can_be_read_and_written(self):
+        for src in ("0 @", "VARIABLE A -1 @", "VARIABLE A 5 1 !", "-1 ALLOT"):
+            with self.assertRaises(ForthError):
+                run(src)
+
+    def test_a_variable_can_hold_a_string(self):
+        self.assertEqual(run('VARIABLE A S" hi" A ! A @ . A @ S" hi" = .'), "hi-1")
+
+    def test_a_word_can_be_used_before_it_is_defined(self):
+        self.assertEqual(run(": A B ; : B 5 . ; A"), "5")
+
+    def test_built_in_words_can_be_defined_anew(self):
+        self.assertEqual(run(": T 1 2 + . ; T : + * ; T"), "32")
+
+    def test_a_failed_definition_leaves_the_old_one(self):
+        vm = ForthVM()
+        vm.run(": A 1 . ;")
+        with self.assertRaises(ForthError):
+            vm.run(": A 2 . THEN ;")
+        vm.run("A")
+        self.assertEqual(vm.output, "1")
 
     def test_constant(self):
         self.assertEqual(run("42 CONSTANT ANSWER ANSWER ."), "42")

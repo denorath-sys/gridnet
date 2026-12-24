@@ -1,0 +1,133 @@
+"""firmware/src/forth with the interface of the prototype's GridnetVM."""
+
+import ctypes
+import sys
+
+from test_against_simulator import HERE, CAddr, lib
+
+sys.path.insert(0, str(HERE.parents[1] / "tools" / "forth-vm"))
+
+from forth_vm.gridnet import BROADCAST_ADDR, SandboxViolation, Screen, SentMessage  # noqa: E402
+from forth_vm.vm import ForthError, StepLimitExceeded  # noqa: E402
+
+DONE, BUSY, WAITING, KEY, SENDING, FAILED = range(6)
+UNKNOWN_WORD, NO_ROOM, MEMORY, MESSAGE_SIZE = 1, 11, 13, 14
+LINE = 32
+
+pointer, u32, i32, flag, size = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32, ctypes.c_bool, ctypes.c_size_t)
+READ = WRITE = ctypes.CFUNCTYPE(flag, pointer, u32, pointer)
+SOURCE = ctypes.CFUNCTYPE(ctypes.c_int, pointer)
+PRINT = ctypes.CFUNCTYPE(None, pointer, pointer, size)
+SCREEN = ctypes.CFUNCTYPE(None, pointer, ctypes.c_uint, ctypes.c_uint, pointer, size)
+CLEAR = ctypes.CFUNCTYPE(None, pointer)
+GET_KEY = ctypes.CFUNCTYPE(i32, pointer, flag)
+SEND = ctypes.CFUNCTYPE(flag, pointer, CAddr, pointer, size)
+
+
+class CHost(ctypes.Structure):
+    _fields_ = [("ctx", pointer), ("read", READ), ("write", WRITE), ("source", SOURCE), ("print", PRINT),
+                ("screen", SCREEN), ("clear", CLEAR), ("key", GET_KEY), ("send", SEND), ("may_broadcast", flag)]
+
+
+class CPublic(ctypes.Structure):
+    _fields_ = [("error", ctypes.c_int), ("line", u32), ("token", ctypes.c_char * 32), ("wait_until", ctypes.c_int64)]
+
+
+for name, result, arguments in (
+    ("peek_forth_size", size, []),
+    ("peek_forth_depth", size, [pointer]),
+    ("peek_forth_stack", ctypes.c_int, [pointer, size, ctypes.POINTER(i32), ctypes.c_char_p]),
+    ("gn_forth_init", None, [pointer, ctypes.POINTER(CHost), u32]),
+    ("gn_forth_run", ctypes.c_int, [pointer, ctypes.c_int64, ctypes.c_uint]),
+    ("gn_forth_stop", None, [pointer]),
+    ("gn_forth_error_text", ctypes.c_char_p, [ctypes.c_int]),
+):
+    function = getattr(lib, name)
+    function.restype, function.argtypes = result, arguments
+
+
+class CForth:
+    def __init__(self, address="00.00.00.00", allow_broadcast=False, output=None, step_limit=None, memory=128 * 1024,
+                 steps=1000, refuse=lambda: False):
+        self.address, self.step_limit = address, step_limit
+        self.screen, self.outbox, self._keyboard, self._output = Screen(), [], [], []
+        self._ms, self._source, self._steps, self._refuse = 0, iter(b""), steps, refuse
+        self._chip = ctypes.create_string_buffer(b"\xA5" * memory, memory)
+        chip = ctypes.addressof(self._chip)
+
+        def read(_, addr, data):
+            ctypes.memmove(data, chip + addr, LINE)
+            return True
+
+        def write(_, addr, data):
+            ctypes.memmove(chip + addr, data, LINE)
+            return True
+
+        def key(_, take):
+            if not self._keyboard:
+                return -1
+            return self._keyboard.pop(0) if take else self._keyboard[0]
+
+        def send(_, dst, data, length):
+            if self._refuse():
+                return False
+            dst = BROADCAST_ADDR if bytes(dst.b) == b"\xFF" * 4 else ".".join(f"{b:02d}" for b in dst.b)
+            self.outbox.append(SentMessage(self.address, dst, ctypes.string_at(data, length), self.now))
+            return True
+
+        self._host = CHost(
+            None, READ(read), WRITE(write), SOURCE(lambda _: next(self._source, -1)),
+            PRINT(lambda _, text, length: self._output.append(ctypes.string_at(text, length))),
+            SCREEN(lambda _, x, y, text, length: self.screen.write(x, y, ctypes.string_at(text, length).decode())),
+            CLEAR(lambda _: self.screen.clear()), GET_KEY(key), SEND(send), allow_broadcast)
+        self._memory = ctypes.create_string_buffer(lib.peek_forth_size())
+        self._f = ctypes.addressof(self._memory)
+        self.public = CPublic.from_buffer(self._memory)
+        lib.gn_forth_init(self._f, ctypes.byref(self._host), memory)
+
+    def feed_keys(self, keys):
+        self._keyboard.extend(map(ord, keys))
+
+    def run(self, text):
+        # Not the same count as the prototype's: here reading a word is a step too.
+        left = None if self.step_limit is None else 4 * self.step_limit
+        self._source = iter(text.encode())
+        while True:
+            status = lib.gn_forth_run(self._f, self._ms, self._steps)
+            if status == DONE:
+                return
+            if status == FAILED:
+                error, token = self.public.error, self.public.token.decode(errors="replace")
+                text = f"? {token}" if error == UNKNOWN_WORD else lib.gn_forth_error_text(error).decode()
+                assert error != MEMORY
+                raise (SandboxViolation if error >= MESSAGE_SIZE else ForthError)(text)
+            if status == WAITING:
+                self._ms = self.public.wait_until
+            if status == KEY:
+                lib.gn_forth_stop(self._f)
+                raise ForthError("KEY: no input available")
+            if left is not None:
+                left -= self._steps if status == BUSY else 1
+                if left <= 0:
+                    lib.gn_forth_stop(self._f)
+                    raise StepLimitExceeded
+
+    @property
+    def now(self):
+        return self._ms / 1000
+
+    @property
+    def output(self):
+        return b"".join(self._output).decode()
+
+    def clear_output(self):
+        self._output.clear()
+
+    @property
+    def stack(self):
+        found = []
+        for i in range(lib.peek_forth_depth(self._f)):
+            value, text = i32(), ctypes.create_string_buffer(256)
+            length = lib.peek_forth_stack(self._f, i, ctypes.byref(value), text)
+            found.append(value.value if length < 0 else text.raw[:length].decode())
+        return found
