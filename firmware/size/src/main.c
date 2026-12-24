@@ -83,6 +83,7 @@ static void every_question(uint8_t *b, int64_t t)
 }
 #endif
 #ifdef WITH_FORTH
+#include "app.h"
 #include "forth.h"
 static struct gn_forth forth;
 static const struct spi_dt_spec ram = SPI_DT_SPEC_GET(DT_NODELABEL(sram), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
@@ -101,7 +102,13 @@ static void scr_out(void *c, unsigned x, unsigned y, const uint8_t *t, size_t n)
 static void cls(void *c) { lcd_write((const uint8_t *)"", 1); }
 static int32_t key(void *c, bool take) { return take; }
 static bool tx(void *c, struct gn_addr a, const uint8_t *d, size_t n) { lcd_write(d, n); return true; }
-static const struct gn_forth_host forth_host = { 0, ram_read, ram_write, src, out, scr_out, cls, key, tx, true };
+static bool rx(void *c, struct gn_addr *a, uint8_t *d, size_t *n)
+{
+	struct gn_app_name name;
+	*n = 0;
+	return d && gn_app_name(&name, (char *)d) && gn_app_unwrap(&name, d, gn_app_wrap(d, &name, d, 1));
+}
+static const struct gn_forth_host forth_host = { 0, ram_read, ram_write, src, out, scr_out, cls, key, tx, rx, true };
 static void run_forth(void)
 {
 	gn_forth_init(&forth, &forth_host, 128 * 1024);

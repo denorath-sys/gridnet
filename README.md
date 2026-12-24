@@ -170,7 +170,7 @@ READY.
 
 Users write and share applications in a sandboxed Forth. An app has 128 KB of memory for its program and data. Apps are distributed peer-to-peer over the network — like the BBS era.
 
-Security constraints: source address lock, rate limit (5 packets/sec), max 214 bytes/message, filesystem isolation per app.
+Security constraints: source address lock, rate limit (5 packets/sec), max 206 bytes/message, filesystem isolation per app.
 
 Example — local market order system in ~15 lines (run by
 the firmware's own tests, and by the reference VM in [`tools/forth-vm`](tools/forth-vm) — see that directory's
@@ -188,6 +188,20 @@ but non-functional `"` / `KEY? SEND-MSG` you might expect):
   KEY? IF KEY S" 01.03.07.99" SEND-MSG THEN ;
 
 : MAIN BEGIN ORDER 1000 WAIT AGAIN ;
+MAIN
+```
+
+And at the shop, which shows each order and confirms it:
+```forth
+VARIABLE ROW
+: TAKE
+  GET-MSG SWAP OVER
+  0 ROW @ ROT WRITE
+  14 ROW @ ROT WRITE
+  S" Thank you" SWAP SEND-MSG
+  ROW @ 1 + ROW ! ;
+
+: MAIN BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;
 MAIN
 ```
 
@@ -232,7 +246,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Case design (CAD) | 📋 Planned — only target external dimensions exist (see Hardware Overview); no CAD model |
 | Software architecture (Zephyr + Forth VM) | ⚠️ Complete on paper, with one known conflict — [`docs/threat-model.md`](docs/threat-model.md) found that Ed25519's 1–2KB working set does not fit the `ROUTER` task's 2048B stack, which is why the crypto moves to the ESP32-C3 and the node's identity ends up belonging to that module |
 | Electrical safety analysis | ✅ Complete |
-| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 264 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication, encryption and pairing |
+| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 272 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication, encryption and pairing |
 | **PCB fabrication / Hardware prototype** | 🔄 Next step — Main Board has been through two design-review passes and is DRC-clean. RF layout is no longer on its list: there is no RF net on the board (the antenna is a cable assembly from the module's own jack). The stackup is no longer an open decision — it is now `STACKUP` in `build_pcb.py` (1.6mm FR-4, two layers, 1oz copper) and written into the board's own design rules, which turned up that KiCad's manufacturing minimums had been left at zero all along: every "0 violations" this project reported before that had been measured against no process limit at all. The board passes the real rules unchanged. What is left before fab is a return-path review of the SPI/I2C buses and a human eye on the autorouted copper (see [`hardware/pcb/main-board`](hardware/pcb/main-board) "What's not done yet"). Board 1 is placed, four-layer and routed (REV 0.7, DRC-clean). Before it is fabricated it needs a human review of the autorouted analog copper, a part for the ST7580's VSS–GND ferrite (FB1, ≥1.5A), and the mains creepage figure confirmed against the standard; before any EN 50065-1 claim it needs a conducted-emission sweep |
 | Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing, forwarding, signing, encryption, power-cut-safe storage, the inbox, pairing and the link between the two processors in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
 | **Link-budget survey** (rides along with the prototype) | 📋 Blocking four documented decisions — cross-phase attenuation, how much of a real segment hears itself, mesh reach through actual walls, and ESP-NOW throughput for small frames. Every routing and channel figure in this project is arithmetic from datasheet-class assumptions, not evidence. This is now the cheapest thing that would tell us whether the design is right |

@@ -106,13 +106,30 @@ static bool transmit(void *ctx, struct gn_addr dst, const uint8_t *data, size_t 
 	return rnd(4);
 }
 
+static bool receive(void *ctx, struct gn_addr *from, uint8_t *data, size_t *len)
+{
+	(void)ctx;
+	if (!data) {
+		return rnd(4);
+	}
+	for (size_t i = 0; i < GN_ADDR_SIZE; i++) {
+		from->b[i] = (uint8_t)rnd(256);
+	}
+	*len = rnd(3) ? rnd(8) : rnd(GN_FORTH_STRING_MAX + 1);
+	for (size_t i = 0; i < *len; i++) {
+		data[i] = (uint8_t)(rnd(2) ? rnd(256) : 'a');
+	}
+	return true;
+}
+
 static const char *const words[] = {
 	":", ":", ":", ";", ";", ";", "A", "A", "B", "C", "DUP", "VARIABLE", "CONSTANT", "IF", "ELSE", "THEN", "BEGIN",
 	"UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP", "+", "-", "*", "/", "MOD", "=", "<>", "<", ">", "AND",
 	"INVERT", "NEGATE", "DROP", "SWAP", "OVER", "ROT", "@", "!", "ALLOT", "I", ".", "EMIT", "CR", "WRITE", "PAGE",
 	"KEY", "KEY?", "BROADCAST", "WAIT", "SEND-MSG", "0", "1", "1", "2", "-1", "7", "100", "2147483647",
 	"-2147483648", "S\" text\"", "S\" 1.2.3.4\"", "S\" \xC4\xB1\xE2\x95\x94\"", ".\" out\"", "( x )", "\\ y\n",
-	"(", "\"", "S\"", "\x80\xBF", "2 0 DO", "3 BEGIN", "S\" hello\" S\" 1.2.3.4\" SEND-MSG", "BROADCAST BROADCAST SEND-MSG", "LONG BROADCAST SEND-MSG",
+	"(", "\"", "S\"", "\x80\xBF", "2 0 DO", "3 BEGIN", "GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT", "GET-MSG DROP A !", ": MANY 40 0 DO GET-MSG A ! A 1 + ! LOOP ; MANY",
+	": HOARD 60 0 DO GET-MSG DROP LOOP ; HOARD", "VARIABLE A 5 ALLOT", "S\" hello\" S\" 1.2.3.4\" SEND-MSG", "BROADCAST BROADCAST SEND-MSG", "LONG BROADCAST SEND-MSG",
 	": SENDS 7 0 DO S\" x\" S\" 1.2.3.4\" SEND-MSG LOOP ; SENDS",
 	"S\" 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
 	"01234567890123456789012345678901234567890123456789\" CONSTANT LONG",
@@ -145,8 +162,8 @@ static void write_text(void)
 
 int main(void)
 {
-	struct gn_forth_host host = {0, chip_read, chip_write, source, print, screen, clear, key, transmit, true};
-	unsigned count[GN_FORTH_FAILED + 1] = {0}, errors[GN_FORTH_TOO_FAST + 1] = {0};
+	struct gn_forth_host host = {0, chip_read, chip_write, source, print, screen, clear, key, transmit, receive, true};
+	unsigned count[GN_FORTH_FAILED + 1] = {0}, errors[GN_FORTH_NO_BROADCAST + 1] = {0};
 
 	state = 1;
 	for (unsigned round = 0; round < 6000; round++) {
@@ -184,7 +201,7 @@ int main(void)
 		check(count[i], "a status that never came");
 	}
 	printf(", errors:");
-	for (size_t i = 1; i <= GN_FORTH_TOO_FAST; i++) {
+	for (size_t i = 1; i <= GN_FORTH_NO_BROADCAST; i++) {
 		printf(" %u", errors[i]);
 		check(errors[i], "an error that never came");
 	}

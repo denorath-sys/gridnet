@@ -13,7 +13,7 @@ CFLAGS = -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror $(addpr
 # outside its buffers.
 SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth
+TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
 .PHONY: test clean stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)

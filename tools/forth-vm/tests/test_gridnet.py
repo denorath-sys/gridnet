@@ -139,26 +139,85 @@ class TestSendMsgSandbox(unittest.TestCase):
         vm.run('S" hi all" BROADCAST SEND-MSG')
         self.assertEqual(vm.outbox[0].dst, BROADCAST_ADDR)
 
-    def test_rate_limit_enforced_within_the_window(self):
+    def test_too_fast_has_to_wait(self):
         vm = GridnetVM()
-        for _ in range(RATE_LIMIT_MAX):
-            send(vm, "msg", "01.03.07.12")
-        with self.assertRaises(SandboxViolation):
-            send(vm, "one too many", "01.03.07.12")
-        self.assertEqual(len(vm.outbox), RATE_LIMIT_MAX)
+        vm.run(': MANY 12 0 DO I S" 01.03.07.12" SEND-MSG 10 WAIT LOOP ; MANY')
+        self.assertEqual([m.payload[0] for m in vm.outbox], list(range(12)))
+        times = [round(m.timestamp * 1000) for m in vm.outbox]
+        self.assertEqual(times, [0, 10, 20, 30, 40, 1000, 1010, 1020, 1030, 1040, 2000, 2010])
 
     def test_rate_limit_window_clears_after_wait(self):
         vm = GridnetVM()
         for _ in range(RATE_LIMIT_MAX):
             send(vm, "msg", "01.03.07.12")
         vm.run("1100 WAIT")
-        send(vm, "after the window", "01.03.07.12")  # should not raise
-        self.assertEqual(len(vm.outbox), RATE_LIMIT_MAX + 1)
+        send(vm, "after the window", "01.03.07.12")
+        self.assertEqual(vm.outbox[-1].timestamp, 1.1)  # at once
 
     def test_wait_word_advances_virtual_clock_not_real_time(self):
         vm = GridnetVM()
         vm.run("1500 WAIT")
         self.assertEqual(vm.now, 1.5)
+
+
+class TestReceiving(unittest.TestCase):
+    def test_text_and_sender(self):
+        vm = GridnetVM()
+        vm.run("MSG? .")
+        vm.feed_message("1.3.7.112", "2 süt".encode())
+        vm.run("MSG? . GET-MSG MSG? .")
+        self.assertEqual(vm.stack, ["2 süt", "01.03.07.112"])
+        self.assertEqual(vm.output, "0-10")
+
+    def test_the_sender_is_an_address_to_answer_to(self):
+        vm = GridnetVM()
+        vm.feed_message("01.03.07.12", b"hi")
+        vm.run('GET-MSG DUP S" 01.03.07.12" = . SEND-MSG')
+        self.assertEqual((vm.outbox[0].dst, vm.outbox[0].payload, vm.output), ("01.03.07.12", b"hi", "-1"))
+
+    def test_none_there(self):
+        vm = GridnetVM()
+        with self.assertRaises(ForthError):
+            vm.run("GET-MSG")
+
+    def test_in_the_order_they_came(self):
+        vm = GridnetVM()
+        for i in range(3):
+            vm.feed_message("01.03.07.12", b"%d" % i)
+        vm.run(": ALL BEGIN MSG? WHILE GET-MSG DROP . REPEAT ; ALL")
+        self.assertEqual(vm.output, "012")
+
+    def test_twenty_that_waited_can_all_be_answered(self):
+        vm = GridnetVM()
+        for i in range(20):
+            vm.feed_message("01.03.07.12", b"order")
+        vm.run(': ALL BEGIN MSG? WHILE GET-MSG SWAP DROP S" thanks" SWAP SEND-MSG REPEAT ; ALL')
+        self.assertEqual(len(vm.outbox), 20)
+        self.assertEqual(vm.now, 3)
+
+    def test_looking_into_a_text(self):
+        vm = GridnetVM()
+        vm.run('S" aş╔" DUP LENGTH . DUP 1 CHAR-AT EMIT DUP 2 CHAR-AT . S" " LENGTH .')
+        self.assertEqual(vm.output, "3ş95560")
+        for wrong in ('S" ab" 2 CHAR-AT', 'S" ab" -1 CHAR-AT', "5 LENGTH", "5 0 CHAR-AT", 'S" a" S" b" CHAR-AT'):
+            with self.assertRaises(ForthError):
+                vm.run(wrong)
+
+    def test_a_number_arrives_as_one_character(self):
+        vm = GridnetVM()
+        vm.run('1000 S" 01.03.07.12" SEND-MSG')
+        vm.feed_message("01.03.07.12", vm.outbox[0].payload)
+        vm.run("GET-MSG DROP 0 CHAR-AT .")
+        self.assertEqual(vm.output, "1000")
+
+    def test_any_bytes_can_arrive(self):
+        for payload, text in ((b"", ""), (b"\xff\x00a", "?\0a"), (b"a\xc4", "a?"), (b"\xc0\x80", "??"),
+                              (b"\xed\xa0\x80", "???"), (b"\xe2\x95x", "??x"), (b"\xf4\x90\x80\x80", "????"),
+                              ("😀".encode(), "😀")):
+            vm = GridnetVM()
+            vm.feed_message("01.03.07.12", payload)
+            vm.run("GET-MSG DROP DUP LENGTH SWAP")
+            self.assertEqual(vm.stack, [len(text), text])
 
 
 class TestCornerShopIntegration(unittest.TestCase):

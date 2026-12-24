@@ -184,7 +184,7 @@ int main(void)
 			 "VARIABLE A 4999 ALLOT VARIABLE N : MARK DUP DUP + BEGIN DUP 5000 < WHILE 1 OVER A + ! OVER + REPEAT DROP DROP ; "
 			 ": X 5000 2 DO A I + @ 0 = IF N @ 1 + N ! I MARK THEN LOOP N @ . ; X"},
 		};
-		static const struct gn_forth_host host = {0, chip_read, chip_write, source, print, 0, 0, 0, 0, false};
+		static const struct gn_forth_host host = {0, chip_read, chip_write, source, print, 0, 0, 0, 0, 0, false};
 
 		for (unsigned i = 0; i < sizeof(programs) / sizeof(programs[0]); i++) {
 			gn_forth_init(&forth, &host, sizeof(chip));

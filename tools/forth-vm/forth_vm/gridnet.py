@@ -6,8 +6,8 @@ This is where the sandbox rules from those docs are actually enforced:
 
     Rule            Description                          Enforced by
     Address lock    App cannot change source address      no word sets vm.address at all
-    Rate limit      Max 5 packets/second per app           SandboxViolation in _do_send
-    Message size    Max 214 bytes per message              SandboxViolation in _do_send
+    Rate limit      Max 5 packets/second per app           SEND-MSG waits
+    Message size    Max 206 bytes per message              SandboxViolation in _do_send
     Broadcast       Requires explicit permission            SandboxViolation in _do_send
     Screen          Limited to 80x25 character area        Screen.write() clips silently
 
@@ -25,25 +25,25 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List
+from typing import Deque, List, Tuple
 
-from .vm import FALSE, TRUE, ForthError, ForthVM, character
+from .vm import FALSE, MAX_STACK, TRUE, ForthError, ForthVM, character
 
 SCREEN_WIDTH = 80
 SCREEN_HEIGHT = 25
 
 BROADCAST_ADDR = "FF.FF.FF.FF"  # matches docs/protocol.md's broadcast address
-# What fits one packet (docs/protocol.md): 230 bytes less a 16-byte tag, or for a
-# broadcast less a signature and the sender's key.
-MAX_MESSAGE_SIZE = 214
+# What fits one packet (docs/protocol.md): 230 bytes less a 16-byte tag and
+# the 8-byte name of the application, or for a broadcast less a signature and the sender's key.
+MAX_MESSAGE_SIZE = 206
 MAX_BROADCAST_SIZE = 134
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 1.0
 
 
 class SandboxViolation(ForthError):
-    """A GRIDNET sandbox rule was violated (rate limit, message size, or an
-    unpermitted BROADCAST) — distinct from a plain ForthError so a host can
+    """A GRIDNET sandbox rule was violated (message size, or an unpermitted
+    BROADCAST) — distinct from a plain ForthError so a host can
     tell "the app misbehaved" from "the app has a language bug"."""
 
 
@@ -53,6 +53,24 @@ class SentMessage:
     dst: str
     payload: bytes
     timestamp: float
+
+
+def readable(data: bytes) -> str:
+    """What a message says. Anybody can send any bytes, so each one that belongs to
+    no character becomes a question mark."""
+    text, i = "", 0
+    while i < len(data):
+        for size in (1, 2, 3, 4):
+            try:
+                text += data[i : i + size].decode("utf-8")
+                i += size
+                break
+            except UnicodeDecodeError:
+                pass
+        else:
+            text += "?"
+            i += 1
+    return text
 
 
 class Screen:
@@ -96,6 +114,7 @@ class GridnetVM(ForthVM):
         self.now = 0.0
         self.screen = Screen()
         self.outbox: List[SentMessage] = []
+        self.inbox: Deque[Tuple[str, bytes]] = deque()
         self._keyboard: Deque[int] = deque()
         self._send_times: List[float] = []
         self._register_gridnet_words()
@@ -104,6 +123,10 @@ class GridnetVM(ForthVM):
         """Host-side API simulating a user typing — queues key codes for
         KEY/KEY? to consume, in order."""
         self._keyboard.extend(ord(ch) for ch in keys)
+
+    def feed_message(self, src: str, payload: bytes) -> None:
+        """Host-side API: a message for this application has arrived."""
+        self.inbox.append((".".join(f"{int(part):02d}" for part in src.split(".")), payload))
 
     def _do_send(self, payload, dst) -> None:
         # A string is the general case (menu text, order details, ...); a
@@ -128,12 +151,10 @@ class GridnetVM(ForthVM):
         if dst == BROADCAST_ADDR and not self.allow_broadcast:
             raise SandboxViolation("BROADCAST requires explicit permission (allow_broadcast)")
 
-        window_start = self.now - RATE_LIMIT_WINDOW
-        self._send_times = [t for t in self._send_times if t > window_start]
-        if len(self._send_times) >= RATE_LIMIT_MAX:
-            raise SandboxViolation(
-                f"rate limit exceeded: max {RATE_LIMIT_MAX} messages per {RATE_LIMIT_WINDOW:.0f}s"
-            )
+        # Too fast is no error, or six messages at once would be enough to end an
+        # application that answers them. It waits.
+        if len(self._send_times) == RATE_LIMIT_MAX:
+            self.now = max(self.now, self._send_times.pop(0) + RATE_LIMIT_WINDOW)
         self._send_times.append(self.now)
         self.outbox.append(SentMessage(src=self.address, dst=dst, payload=payload, timestamp=self.now))
 
@@ -184,3 +205,35 @@ class GridnetVM(ForthVM):
             dst = vm.pop()
             payload = vm.pop()
             vm._do_send(payload, dst)
+
+        @word("GET-MSG")
+        def _get_msg(vm: "GridnetVM") -> None:
+            if not vm.inbox:
+                raise ForthError("GET-MSG: no message available")
+            if len(vm.stack) > MAX_STACK - 2:
+                raise ForthError("stack overflow")
+            src, payload = vm.inbox.popleft()
+            vm.push(readable(payload))
+            vm.push(src)
+
+        @word("MSG?")
+        def _msg_q(vm: "GridnetVM") -> None:
+            vm.push(TRUE if vm.inbox else FALSE)
+
+        def pop_text(vm: "GridnetVM") -> str:
+            text = vm.pop()
+            if not isinstance(text, str):
+                raise ForthError("a number where a text is needed")
+            return text
+
+        @word("LENGTH")
+        def _length(vm: "GridnetVM") -> None:
+            vm.push(len(pop_text(vm)))
+
+        @word("CHAR-AT")
+        def _char_at(vm: "GridnetVM") -> None:
+            index = vm.pop_number()
+            text = pop_text(vm)
+            if not 0 <= index < len(text):
+                raise ForthError(f"no character {index} in a text of {len(text)}")
+            vm.push(ord(text[index]))
