@@ -1,11 +1,12 @@
 # GRIDNET — The Terminal's keyboard
 
-**REV 0.3**
+**REV 0.4**
 
 64 keys. A controller of its own reads them and reports them to the
 GD32VF103, which knows what stands on each key: [`firmware/src/keyboard`](../firmware/src/keyboard/keyboard.h).
 The controller's own program is [`firmware/keyboard-controller`](../firmware/keyboard-controller/main.c). Both are
-tried on a PC, together. **The board that carries the keys does not exist yet, and nothing has run on the chips.**
+tried on a PC, together. The board that carries the keys is drawn: [`hardware/pcb/keyboard-board`](../hardware/pcb/keyboard-board/README.md).
+**None has been made, and nothing has run on the chips.**
 
 ## Layout
 
@@ -97,12 +98,9 @@ What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.
 
 ## Open
 
-- **The line to `J10` pin 4 needs a pull-up** of 10 kΩ on the keyboard's board. It floats while the controller starts.
-- **The board with the keys, diodes, light and controller** is not drawn. The [BOM](../hardware/bom.md) has keys, diodes, lights and controller, but not the board and its small parts.
-- **`J10` on the Main Board is still labelled for the CH552G.** Only the name; the four wires stay as they are.
-- **The case has to be wider.** Twelve columns and four more, 18 mm each, take 288 mm, and the case was planned with 260 mm.
+- **The case has to be wider.** The board is 292 × 85 mm, and the case was planned with 260 mm.
 - **Bluetooth keyboards** come in through the ESP32-C3, which has nothing for them yet.
 
 ---
 
-Last updated: 2026 — REV 0.3
+Last updated: 2026 — REV 0.4

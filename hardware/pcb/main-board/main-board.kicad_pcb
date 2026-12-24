@@ -4393,7 +4393,7 @@
 				)
 			)
 		)
-		(property "Value" "CH552G_KEYBOARD_MCU"
+		(property "Value" "KEYBOARD"
 			(at 0 10 90)
 			(layer "F.Fab")
 			(uuid "cf16634e-33a1-4c39-8e1b-e54701d68da4")
@@ -18967,7 +18967,7 @@
 				)
 			)
 		)
-		(property "Value" "2N7002"
+		(property "Value" "BSS138"
 			(at 0 2.4 0)
 			(layer "F.Fab")
 			(uuid "c94d7f8e-165c-4e9e-bf42-3effd83a916d")

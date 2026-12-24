@@ -129,8 +129,8 @@ speaker, boot pins of the MCU.
 
 To know when building the parts outside this board:
 
-- The keyboard light gets 3.3V through `J11` without a resistor. **The
-  resistors belong on the LED board.**
+- The keyboard light gets 3.3V through `J11` without a resistor. The
+  resistors are on the [keyboard board](../keyboard-board/README.md), one for each LED.
 - The nets are named after the usual STM32 names. In GigaDevice's documents
   `USART1` is `USART0`, `SPI1` is `SPI0`, `SPI2` is `SPI1` and `I2C1` is
   `I2C0`. `USART2` is the exception: it already is GigaDevice's name.
@@ -503,8 +503,9 @@ these carry the same confidence as any normal KiCad design:
   "Design assumptions" below
 - `Battery_Management:MCP73831-2-OT`
 - `Amplifier_Audio:PAM8403D`
-- `Transistor_FET:2N7002` (extends `BSS138` in KiCad's library; flattened
-  into a self-contained copy — see kicad_gen/schematic.py)
+- `Transistor_FET:BSS138`. It was a 2N7002 at first, which may need 2.5V at
+  the gate only to begin to conduct, and `PB5` gives 3.3V. The BSS138 begins
+  at 1.5V at most, in the same package with the same pins
 - All passives (`Device:R`, `Device:C`, `Device:Crystal`), switches
   (`Switch:SW_Push`), the USB-C receptacle, microSD socket, and generic
   pin-header connectors — all real KiCad library parts
@@ -701,7 +702,7 @@ Net plan (high level)
 - **SPI2:** MCU <-> RA8875 display module header (SCK/MISO/MOSI/CS/RESET/
   INT).
 - **USART2:** MCU <-> keyboard-controller header.
-- **Outputs:** KBD_BACKLIGHT_PWM (via 2N7002 low-side switch, drives
+- **Outputs:** KBD_BACKLIGHT_PWM (via BSS138 low-side switch, drives
   external LED array) and AUDIO_PWM (via an RC filter into PAM8403D's
   audio input).
 - Every otherwise-unused MCU/ESP32/RTC/microSD/amplifier pin is explicitly

@@ -143,12 +143,14 @@ checked against the schematic directly.
 |---|---|---|---|---|---|---|
 | 1 | LCD Display + controller | EastRising **ER-TFT050-6-6428** ([buydisplay.com](https://www.buydisplay.com/ips-tft-5-inch-lcd-display-module-with-controller-board-serial-i2c-ra8875)) | 5.0" IPS TFT, 800×480, 256-color (8bpp) mode, RA8875 with its own frame buffer, white backlight, 450 cd/m², 500:1. **Order it with: pin header connection, 4-wire SPI, VDD = 5.0V, no touch panel.** See "The display" below | 1 | $37.31 | $37.31 |
 | 2 | Keyboard controller | WCH CH32V203K8T6 | RISC-V, LQFP32. Why this one: [`docs/keyboard.md`](../docs/keyboard.md). Second choice: STM32G030K6T6 | 1 | $0.99 | $0.99 |
-| 3 | Key switches | Kailh PG1350 | Low-profile mechanical: 44 keys, and 20 in the block on the right | 64 | $0.25 | $16.00 |
+| 3 | Key switches | Kailh PG1350 (Choc V1) | Low-profile mechanical, one for each of the 64 keys and a second one for the space bar | 65 | $0.25 | $16.25 |
 | 4 | Keycaps | — | Low-profile, custom legend: Turkish Q as in [`docs/keyboard.md`](../docs/keyboard.md), 64 pcs | 1 set | $4.80 | $4.80 |
-| 5 | Keyboard backlight | — | Amber SMD LED, 0402, 64 pcs | 64 | $0.03 | $1.92 |
-| 6 | Diodes | 1N4148W | One for each key | 64 | $0.01 | $0.64 |
+| 5 | Keyboard backlight | BrtLed BL-HJC36G-AV-TRB, or another amber one | Amber SMD LED, 0603, 605 nm, at most 0.8 mm high: it stands under the switch | 65 | $0.03 | $1.95 |
+| 6 | Diodes | 1N4148W, SOD-123 | One for each key | 64 | $0.01 | $0.64 |
 | 7 | Speaker | — | 1W, 8Ω, 28mm diameter | 1 | $1.50 | $1.50 |
-| | | | | | **Display & Input Total** | **~$63.16** |
+| 8 | Small parts of the keyboard board | 0603, 0805 | Resistors: 65 × 3.3 kΩ, 2 × 10 kΩ. Capacitors: 4 × 100 nF, 1 × 10 µF | 72 | — | $0.30 |
+| 9 | Headers and cables | 2.54 mm | Headers 1×4, 1×2 and 1×5, and straight cables 1:1 to `J10` and `J11` of the Main Board | 1 set | $0.50 | $0.50 |
+| | | | | | **Display & Input Total** | **~$64.24** |
 
 ### The display
 
@@ -218,16 +220,18 @@ of this file.
 
 ## PCB Manufacturing (JLCPCB, 5 units each)
 
-Two boards, not three. This project has exactly two PCBs — Board 1 (the
-Adapter) and Board 2 (the Terminal). Through REV 0.8 this table also carried a
+Three boards: Board 1 (the Adapter), Board 2 (the Terminal) and the keyboard's
+board, also in the Terminal. Through REV 0.8 this table also carried a
 70×60mm "Adapter Board", which was the same double-count as the section above:
-there is no such board and none is designed.
+there is no such board and none is designed. The price of the keyboard's board is
+an estimate from its size and not an offer.
 
 | Board | Size | Layers | Qty | Cost |
 |---|---|---|---|---|
 | Board 1 — PLC / Power Board | 100×80mm | 4 — see [`hardware/pcb/plc-board/README.md`](pcb/plc-board/README.md) | 5 pcs | ~$20.00 |
 | Board 2 — Main Board | 100×80mm | 2 — 1.6mm FR-4, 1oz copper, per `STACKUP` in `build_pcb.py` | 5 pcs | ~$8.00 |
-| | | | **PCB Total** | **~$28.00** |
+| Keyboard board | 292×85mm | 2 | 5 pcs | ~$30.00 |
+| | | | **PCB Total** | **~$58.00** |
 
 ## Cost Summary
 
@@ -237,17 +241,18 @@ Grouped by the two products this project actually builds.
 |---|---|
 | **Terminal** | |
 | Board 2 — Main Board | ~$13.60 |
-| Display & Input | ~$63.16 |
+| Display & Input | ~$64.24 |
 | Power System | ~$10.70 |
 | Enclosure (clamshell) | ~$21.50 |
 | Board 2 fabrication | ~$8.00 |
-| *Terminal subtotal* | *~$116.96* |
+| Keyboard board fabrication | ~$30.00 |
+| *Terminal subtotal* | *~$148.04* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$21.37 |
 | Non-PCB parts (plug, enclosure) | ~$4.50 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$45.87* |
-| **TOTAL (single prototype, one of each)** | **~$162.83** |
+| **TOTAL (single prototype, one of each)** | **~$193.91** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -257,7 +262,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it is **~$162.83**, without the board that carries the keys, which is not drawn yet.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, and the board that carries the keys makes it **~$193.91**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

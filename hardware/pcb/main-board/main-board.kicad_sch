@@ -5454,7 +5454,7 @@
   		)
   		(embedded_fonts no)
   	)
-  (symbol "Transistor_FET:2N7002"
+  (symbol "Transistor_FET:BSS138"
   		(property "Reference" "Q"
   			(at 5.08 1.905 0)
   			(effects
@@ -5464,7 +5464,7 @@
   				(justify left)
   			)
   		)
-  		(property "Value" "2N7002"
+  		(property "Value" "BSS138"
   			(at 5.08 0 0)
   			(effects
   				(font
@@ -5484,7 +5484,7 @@
   				(hide yes)
   			)
   		)
-  		(property "Datasheet" "https://www.onsemi.com/pub/Collateral/NDS7002A-D.PDF"
+  		(property "Datasheet" "https://www.onsemi.com/pub/Collateral/BSS138-D.PDF"
   			(at 5.08 -3.81 0)
   			(effects
   				(font
@@ -5494,7 +5494,7 @@
   				(hide yes)
   			)
   		)
-  		(property "Description" "0.115A Id, 60V Vds, N-Channel MOSFET, SOT-23"
+  		(property "Description" "50V Vds, 0.22A Id, N-Channel MOSFET, SOT-23"
   			(at 0 0 0)
   			(effects
   				(font
@@ -5503,7 +5503,7 @@
   				(hide yes)
   			)
   		)
-  		(property "ki_keywords" "N-Channel Switching MOSFET"
+  		(property "ki_keywords" "N-Channel MOSFET"
   			(at 0 0 0)
   			(effects
   				(font
@@ -5521,7 +5521,7 @@
   				(hide yes)
   			)
   		)
-  	(symbol "2N7002_0_1"
+  	(symbol "BSS138_0_1"
   			(polyline
   				(pts
   					(xy 0.254 1.905) (xy 0.254 -1.905)
@@ -5688,7 +5688,7 @@
   				)
   			)
   		)
-  (symbol "2N7002_1_1"
+  (symbol "BSS138_1_1"
   			(pin input line
   				(at -5.08 0 0)
   				(length 2.54)
@@ -9902,7 +9902,7 @@
 			(at 415 67.38 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "CH552G_KEYBOARD_MCU"
+		(property "Value" "KEYBOARD"
 			(at 415 64.84 0)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -9947,7 +9947,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Transistor_FET:2N7002")
+		(lib_id "Transistor_FET:BSS138")
 		(at 445 90 0)
 		(unit 1)
 		(exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
@@ -9956,7 +9956,7 @@
 			(at 445 82.38 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "2N7002"
+		(property "Value" "BSS138"
 			(at 445 79.84 0)
 			(effects (font (size 1.27 1.27)))
 		)

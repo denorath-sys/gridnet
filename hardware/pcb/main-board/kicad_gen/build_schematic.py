@@ -377,7 +377,7 @@ def build() -> Schematic:
     sch.net(mcu, "21", "USART2_TX")  # PB10
     sch.net(mcu, "22", "USART2_RX")  # PB11
     kbd_conn = sch.place(
-        "Connector_Generic:Conn_01x04", "J", "CH552G_KEYBOARD_MCU", 415, 75,
+        "Connector_Generic:Conn_01x04", "J", "KEYBOARD", 415, 75,
         footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         ref="J10",
     )
@@ -388,7 +388,7 @@ def build() -> Schematic:
 
     sch.net(mcu, "41", "KBD_BACKLIGHT_PWM")  # PB5
     # Keyboard-backlight LED-array low-side switch
-    kbl_fet = sch.place("Transistor_FET:2N7002", "Q", "2N7002", 445, 90, ref="Q1")
+    kbl_fet = sch.place("Transistor_FET:BSS138", "Q", "BSS138", 445, 90, ref="Q1")
     sch.net(kbl_fet, "1", "KBD_BACKLIGHT_PWM")  # gate
     sch.power_pin(kbl_fet, "2", "GND")  # source
     kbl_conn = sch.place(
