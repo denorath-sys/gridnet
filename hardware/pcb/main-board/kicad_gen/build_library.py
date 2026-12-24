@@ -221,10 +221,10 @@ def main() -> None:
 
     parts.append(
         build_symbol(
-            name="GD32VF103CCT6",
+            name="GD32VF103CBT6",
             reference="U",
             footprint="Package_QFP:LQFP-48_7x7mm_P0.5mm",
-            description="GigaDevice RISC-V MCU, LQFP48, 256KB Flash/32KB RAM -- pinout verified against the real GD32VF103 datasheet (Rev1.6) Figure 2-4 'GD32VF103Cx LQFP48 pinouts', which matches the STM32F103C8/CB-compatible arrangement pin-for-pin",
+            description="GigaDevice RISC-V MCU, LQFP48, 128KB Flash/32KB RAM -- pinout verified against the real GD32VF103 datasheet (Rev1.6) Figure 2-4 'GD32VF103Cx LQFP48 pinouts', which matches the STM32F103C8/CB-compatible arrangement pin-for-pin",
             datasheet="https://www.gd32mcu.com/data/documents/datasheet/GD32VF103_Datasheet_Rev1.6.pdf",
             verified=True,
             pins=[
@@ -261,10 +261,10 @@ def main() -> None:
                 Pin("31", "PA10", "bidi", "right"),
                 Pin("32", "PA11", "bidi", "right"),
                 Pin("33", "PA12", "bidi", "right"),
-                Pin("34", "PA13/SWDIO", "bidi", "right"),
+                Pin("34", "PA13/JTMS", "bidi", "right"),
                 Pin("35", "VSS_2", "pwr", "right"),
                 Pin("36", "VDD_2", "pwr", "right"),
-                Pin("37", "PA14/SWCLK", "bidi", "right"),
+                Pin("37", "PA14/JTCK", "bidi", "right"),
                 Pin("38", "PA15", "bidi", "right"),
                 Pin("39", "PB3", "bidi", "right"),
                 Pin("40", "PB4", "bidi", "right"),
