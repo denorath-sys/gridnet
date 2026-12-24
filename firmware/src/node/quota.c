@@ -40,7 +40,7 @@ bool gn_quota_acquaintance(struct gn_quotas *q, struct gn_addr whose, enum gn_in
 			   uint32_t airtime, int64_t now)
 {
 	const struct allowance *a = broadcast ? &broadcast_any : &relay_known;
-	const uint8_t kind = (uint8_t)(iface + (broadcast ? 2 : 0));
+	const uint8_t kind = (uint8_t)(iface + (broadcast ? GN_INTERFACES : 0));
 	size_t slot = 0;
 	int64_t full_at = 0;
 

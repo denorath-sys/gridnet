@@ -27,7 +27,8 @@
 
 #include "../protocol/packet.h"
 
-enum gn_interface { GN_PLC, GN_MESH, GN_INTERFACES };
+/* The last is between a Terminal and its own Adapter (docs/channels.md C5). */
+enum gn_interface { GN_PLC, GN_MESH, GN_LINK, GN_INTERFACES };
 
 #define GN_COST_INFINITY 64
 #define GN_ROUTE_ENTRY_SIZE 5 /* 4-byte address, 1-byte cost */
@@ -90,6 +91,7 @@ struct gn_router_interface {
 	int64_t flush_at;    /* GN_NEVER if none is scheduled, as below */
 	int64_t announce_at;
 	uint8_t hop_cost;    /* 0 if not attached */
+	bool is_down;
 };
 
 struct gn_router {
@@ -112,6 +114,10 @@ struct gn_path {
 
 void gn_router_init(struct gn_router *r, struct gn_addr address, const struct gn_router_callbacks *cb, int64_t now);
 void gn_router_attach(struct gn_router *r, enum gn_interface iface, uint8_t hop_cost, int64_t now);
+
+/* The link is gone, or back. Nobody is heard on one that is gone, and nothing is
+ * said there. It is up after attaching. */
+void gn_router_switch(struct gn_router *r, enum gn_interface iface, bool up, int64_t now);
 
 /* Do what is due, and when to come back at the latest. The latter changes with
  * every call to the functions below. */

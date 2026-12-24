@@ -73,9 +73,9 @@ static int64_t jittered(struct gn_router *r, int64_t interval)
 	return interval + r->cb.random(r->cb.ctx, (uint32_t)JITTER(interval));
 }
 
-static bool attached(const struct gn_router *r, int i)
+static bool is_up(const struct gn_router *r, int i)
 {
-	return r->iface[i].hop_cost != 0;
+	return r->iface[i].hop_cost != 0 && !r->iface[i].is_down;
 }
 
 static void say(struct gn_router *r, int i, enum gn_type type, const uint8_t *payload, size_t len, int64_t now)
@@ -95,15 +95,30 @@ static void say_unreachable(struct gn_router *r, int i, struct gn_addr addr, int
 
 /* ------------------------------- the table -------------------------------- */
 
+/* The flags it has on any interface. */
+static uint8_t flags(const struct gn_destination *d)
+{
+	uint8_t all = 0;
+
+	for (int i = 0; i < GN_INTERFACES; i++) {
+		all |= d->on[i].flags;
+	}
+	return all;
+}
+
 static bool live(const struct gn_destination *d)
 {
-	return d->route_cost != 0 || ((d->on[GN_PLC].flags | d->on[GN_MESH].flags) & NEIGHBOUR);
+	return d->route_cost != 0 || (flags(d) & NEIGHBOUR);
 }
 
 static bool in_use(const struct gn_destination *d)
 {
-	return d->route_cost != 0 || d->on[GN_PLC].flags || d->on[GN_MESH].flags || d->on[GN_PLC].advertised ||
-	       d->on[GN_MESH].advertised;
+	for (int i = 0; i < GN_INTERFACES; i++) {
+		if (d->on[i].flags || d->on[i].advertised) {
+			return true;
+		}
+	}
+	return d->route_cost != 0;
 }
 
 static struct gn_destination *find(const struct gn_router *r, struct gn_addr addr)
@@ -153,7 +168,7 @@ static struct gn_destination *find_or_add(struct gn_router *r, struct gn_addr ad
 			slot = d;
 			break;
 		}
-		if (live(d) || ((d->on[GN_PLC].flags | d->on[GN_MESH].flags) & PENDING)) {
+		if (live(d) || (flags(d) & PENDING)) {
 			continue;
 		}
 		if (!slot || time_left(d, now) < time_left(slot, now) ||
@@ -252,7 +267,7 @@ static void schedule_flush(struct gn_router *r, int i, int64_t now)
 static void changed(struct gn_router *r, struct gn_destination *d, int64_t now)
 {
 	for (int i = 0; i < GN_INTERFACES; i++) {
-		if (attached(r, i)) {
+		if (is_up(r, i)) {
 			d->on[i].flags |= PENDING;
 			schedule_flush(r, i, now);
 		}
@@ -267,8 +282,9 @@ static bool routed(const struct gn_router *r, const struct gn_destination *d, co
 static void clear_route(struct gn_destination *d)
 {
 	d->route_cost = 0;
-	d->on[GN_PLC].flags &= (uint8_t)~ROUTE;
-	d->on[GN_MESH].flags &= (uint8_t)~ROUTE;
+	for (int i = 0; i < GN_INTERFACES; i++) {
+		d->on[i].flags &= (uint8_t)~ROUTE;
+	}
 }
 
 static void unlearn(struct gn_router *r, struct gn_destination *d, const struct gn_destination *via, int i,
@@ -312,7 +328,7 @@ void gn_router_received(struct gn_router *r, const struct gn_packet *pkt, enum g
 	struct gn_destination *d;
 
 	/* A relayed packet names its originator, not whoever transmitted it. */
-	if (pkt->relayed) {
+	if (pkt->relayed || !is_up(r, iface)) {
 		return;
 	}
 	d = find(r, pkt->src);
@@ -475,7 +491,7 @@ void gn_router_query(struct gn_router *r, struct gn_addr addr, int64_t now)
 	}
 	note(r->queries, addr, now);
 	for (int i = 0; i < GN_INTERFACES; i++) {
-		if (attached(r, i)) {
+		if (is_up(r, i)) {
 			say_unreachable(r, i, addr, now);
 		}
 	}
@@ -483,7 +499,7 @@ void gn_router_query(struct gn_router *r, struct gn_addr addr, int64_t now)
 
 void gn_router_refuse(struct gn_router *r, struct gn_addr addr, enum gn_interface iface, int64_t now)
 {
-	if (!long_enough_ago(r->refusals, addr, REFUSAL_INTERVAL, now) || !r->cb.may_refuse(r->cb.ctx)) {
+	if (!is_up(r, iface) || !long_enough_ago(r->refusals, addr, REFUSAL_INTERVAL, now) || !r->cb.may_refuse(r->cb.ctx)) {
 		return;
 	}
 	note(r->refusals, addr, now);
@@ -581,6 +597,9 @@ static bool advertise(struct gn_router *r, int i, int64_t now)
 static void flush(struct gn_router *r, int i, int64_t now)
 {
 	r->iface[i].flush_at = GN_NEVER;
+	if (!is_up(r, i)) {
+		return;
+	}
 	for (size_t n = 0; n < GN_MAX_DESTINATIONS; n++) {
 		struct gn_link *on = &r->dest[n].on[i];
 
@@ -597,6 +616,10 @@ static void flush(struct gn_router *r, int i, int64_t now)
 /* The full table (R4), for whoever missed a triggered update. */
 static void sync(struct gn_router *r, int i, int64_t now)
 {
+	r->iface[i].sync_at = now + jittered(r, SYNC_INTERVAL);
+	if (!is_up(r, i)) {
+		return;
+	}
 	for (size_t n = 0; n < GN_MAX_DESTINATIONS; n++) {
 		struct gn_destination *d = &r->dest[n];
 		struct gn_link *on = &d->on[i];
@@ -612,17 +635,16 @@ static void sync(struct gn_router *r, int i, int64_t now)
 		on->flags &= (uint8_t)~PENDING;
 	}
 	advertise(r, i, now);
-	r->iface[i].sync_at = now + jittered(r, SYNC_INTERVAL);
 }
 
 /* R2: only a node that has said nothing of its own for a whole interval has to
  * announce itself. */
 static void beacon(struct gn_router *r, int i, int64_t now)
 {
-	if (now - r->iface[i].last_transmit >= BEACON_INTERVAL) {
+	if (is_up(r, i) && now - r->iface[i].last_transmit >= BEACON_INTERVAL) {
 		say(r, i, GN_BEACON, NULL, 0, now);
 	}
-	r->iface[i].beacon_at = r->iface[i].last_transmit + jittered(r, BEACON_INTERVAL);
+	r->iface[i].beacon_at = (is_up(r, i) ? r->iface[i].last_transmit : now) + jittered(r, BEACON_INTERVAL);
 }
 
 static void expire(struct gn_asked *asked, uint16_t interval, int64_t now)
@@ -683,6 +705,37 @@ void gn_router_attach(struct gn_router *r, enum gn_interface iface, uint8_t hop_
 	r->iface[iface].sync_at = now + r->cb.random(r->cb.ctx, (uint32_t)SYNC_INTERVAL);
 }
 
+void gn_router_switch(struct gn_router *r, enum gn_interface iface, bool up, int64_t now)
+{
+	struct gn_router_interface *f = &r->iface[iface];
+
+	if (up != f->is_down) {
+		return;
+	}
+	f->is_down = !up;
+	for (size_t n = 0; n < GN_MAX_DESTINATIONS; n++) {
+		struct gn_destination *d = &r->dest[n];
+
+		if (up) {
+			if (live(d)) {
+				d->on[iface].flags |= PENDING;
+			}
+			continue;
+		}
+		if (d->on[iface].flags & NEIGHBOUR) {
+			forget_neighbour(r, d, iface, now);
+		}
+		d->on[iface].advertised = 0;
+		d->on[iface].flags &= ROUTE; /* until its neighbour's turn */
+	}
+	if (up) {
+		schedule_flush(r, iface, now);
+		if (f->announce_at == GN_NEVER) {
+			f->announce_at = now + r->cb.random(r->cb.ctx, (uint32_t)TRIGGER_DELAY_MIN);
+		}
+	}
+}
+
 int64_t gn_router_next(const struct gn_router *r)
 {
 	int64_t next = r->sweep_at;
@@ -711,7 +764,9 @@ void gn_router_run(struct gn_router *r, int64_t now)
 
 			if (due == f->announce_at) {
 				f->announce_at = GN_NEVER;
-				say(r, i, GN_BEACON, NULL, 0, now);
+				if (is_up(r, i)) {
+					say(r, i, GN_BEACON, NULL, 0, now);
+				}
 			}
 			if (due == f->beacon_at) {
 				beacon(r, i, now);
@@ -739,10 +794,11 @@ bool gn_router_path(const struct gn_router *r, struct gn_addr addr, int64_t now,
 			*path = (struct gn_path){best, addr, (enum gn_interface)i};
 		}
 	}
-	if (d && d->route_cost && (!best || d->route_cost < best)) {
-		best = d->route_cost;
-		*path = (struct gn_path){best, r->dest[d->route_via].addr,
-					 (d->on[GN_PLC].flags & ROUTE) ? GN_PLC : GN_MESH};
+	for (int i = 0; d && i < GN_INTERFACES; i++) {
+		if ((d->on[i].flags & ROUTE) && (!best || d->route_cost < best)) {
+			best = d->route_cost;
+			*path = (struct gn_path){best, r->dest[d->route_via].addr, (enum gn_interface)i};
+		}
 	}
 	return best != 0;
 }

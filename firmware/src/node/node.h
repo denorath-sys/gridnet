@@ -191,11 +191,12 @@ struct gn_question { /* an IDENT_REQ to send, unless somebody else asks first */
 };
 
 struct gn_relay { /* a packet to be repeated */
-	int64_t due[GN_INTERFACES]; /* GN_NEVER once done; free when both are */
+	int64_t due[GN_INTERFACES]; /* GN_NEVER once done; free when all are */
 	uint64_t name;
 	enum gn_trust trust;
 	struct gn_addr src;
 	bool broadcast;
+	int8_t came_by; /* interface, of a flood */
 	uint8_t len;
 	uint8_t data[GN_PACKET_MAX];
 };
@@ -223,7 +224,8 @@ struct gn_node {
 	int64_t save_at;
 	uint32_t seq;
 	uint32_t seq_reserved;
-	uint8_t attached;  /* bit per interface */
+	uint8_t attached;  /* bit per interface, up or not */
+	uint8_t up;        /* bit per interface */
 	uint8_t announced; /* bit per interface: our key has gone out on it */
 	bool introduced;
 	bool muted; /* store_seq() failed */
@@ -249,6 +251,11 @@ struct gn_node {
 
 void gn_node_init(struct gn_node *n, const struct gn_node_config *cfg, int64_t now);
 void gn_node_attach(struct gn_node *n, enum gn_interface iface, uint8_t hop_cost, int64_t now);
+
+/* The link is gone, or back; attached ones start as up. A Terminal has GN_LINK
+ * up or GN_MESH, not both: while its Adapter answers, that one does the work
+ * (docs/channels.md C5). */
+void gn_node_switch(struct gn_node *n, enum gn_interface iface, bool up, int64_t now);
 
 /* A message that store() kept and settled() has not erased. Oldest first. */
 bool gn_node_resume(struct gn_node *n, const struct gn_message *msg, int64_t now);

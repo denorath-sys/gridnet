@@ -51,7 +51,7 @@ static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data,
 	struct gn_packet pkt;
 
 	(void)ctx;
-	assert(len <= sizeof(copy) && (n->attached >> iface & 1));
+	assert(len <= sizeof(copy) && (n->up >> iface & 1));
 	memcpy(copy, data, len);
 	for (size_t i = 0; i < len; i++) {
 		sum = (sum ^ data[i]) * 16777619u;
@@ -254,7 +254,7 @@ static void receive(int64_t now)
 	static const uint8_t types[] = {1, 1, 1, 2, 2, 2, 3, 4, 5, 6, 7, 0x10, 0x11, 0x12, 0x20};
 	uint8_t payload[GN_PAYLOAD_MAX], signature[GN_SIGNATURE_SIZE] = {(uint8_t)rnd(256)}, out[GN_PACKET_MAX];
 	const bool is_signed = rnd(2);
-	const enum gn_interface iface = (n->attached & 2) && rnd(2) ? GN_MESH : GN_PLC;
+	const enum gn_interface iface = n->attached & 2 ? (enum gn_interface)rnd(GN_INTERFACES) : GN_PLC;
 	struct gn_packet pkt = {0};
 	uint8_t *exact;
 	int len;
@@ -351,6 +351,7 @@ static void one_round(int round)
 	gn_node_attach(n, GN_PLC, 4, now);
 	if (round % 4) {
 		gn_node_attach(n, GN_MESH, 1, now);
+		gn_node_attach(n, GN_LINK, 1, now);
 	}
 	for (size_t i = 0; i < GN_MAX_OUTBOX; i++) {
 		if (stored[i].len != 255) { /* a reboot */
@@ -371,6 +372,9 @@ static void one_round(int round)
 			full += gn_node_send(n, some_target(), types[rnd(5)], text, rnd(sizeof(text) + 1), rnd(2), &seq,
 					     now) == GN_ERR_OUTBOX_FULL;
 		}
+		if (rnd(100) == 0) {
+			gn_node_switch(n, (enum gn_interface)rnd(GN_INTERFACES), rnd(3), now);
+		}
 		if (rnd(40) == 0) {
 			const bool was_owed = owed;
 
@@ -380,15 +384,31 @@ static void one_round(int round)
 			}
 		}
 		for (int i = 0; i < 8; i++) {
-			(void)gn_node_still_wanted(n, (enum gn_interface)(i % 2), claims[i], now);
+			(void)gn_node_still_wanted(n, (enum gn_interface)(i % GN_INTERFACES), claims[i], now);
 		}
 		check();
 		now += rnd(20) ? rnd(3000) : rnd(round % 5 ? 1500000 : 90000000);
 	}
 }
 
+/* Every allowance of an acquaintance is its own. */
+static void separate_accounts(void)
+{
+	static struct gn_quotas q;
+	const struct gn_addr friend = {{1, 2, 3, 4}};
+
+	for (int i = 0; i < GN_INTERFACES; i++) {
+		assert(gn_quota_acquaintance(&q, friend, (enum gn_interface)i, true, 3000000, 1000));
+		assert(!gn_quota_acquaintance(&q, friend, (enum gn_interface)i, true, 100000, 1000));
+	}
+	for (int i = 0; i < GN_INTERFACES; i++) {
+		assert(gn_quota_acquaintance(&q, friend, (enum gn_interface)i, false, 10000000, 1000));
+	}
+}
+
 int main(void)
 {
+	separate_accounts();
 	n = malloc(sizeof(*n));
 	assert(n);
 	for (int round = 0; round < 30; round++) {

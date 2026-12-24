@@ -32,7 +32,7 @@ MAX_STRANGE_ROUTES = 96  # of those, through neighbours that are strangers
 
 # Every address we remember anything about, on any interface: neighbours,
 # routes, and lost destinations whose poison is still being repeated. The
-# firmware keeps one 28-byte record for each. Strangers can take up at most
+# firmware keeps one 38-byte record for each. Strangers can take up at most
 # 2 x 64 + 96 of them.
 MAX_DESTINATIONS = 256
 MAX_ASKED = 16  # destinations we remember asking for, or refusing, lately
@@ -96,6 +96,7 @@ class Interface:
     wanted: Dict[Address, float] = field(default_factory=dict)  # audible to us, but someone asked -> until
     pending: Set[Address] = field(default_factory=set)  # changed since last advertised
     answers: Set[Address] = field(default_factory=set)  # owed to someone who asked, changed or not
+    up: bool = True
     flush_scheduled: bool = False
     announce_scheduled: bool = False
     last_triggered: float = _NEVER
@@ -148,6 +149,26 @@ class Router:
         # Staggered over a full interval so nodes that boot together do not
         # sync in lockstep forever after.
         self.sim.schedule(self._rng.uniform(0, SYNC_INTERVAL), lambda: self._sync(iface))
+
+    def switch(self, medium: Medium, up: bool) -> None:
+        """The link is gone, or back (docs/channels.md C5). Nobody is heard on
+        one that is gone, and nothing is said there."""
+        iface = self._interface(medium)
+        if up == iface.up:
+            return
+        iface.up = up
+        if up:
+            for addr in set(self.table).union(*(i.neighbours for i in self.interfaces)):
+                iface.pending.add(addr)
+            self._schedule_flush(iface)
+            if not iface.announce_scheduled:
+                iface.announce_scheduled = True
+                self.sim.schedule(self._rng.uniform(0, TRIGGER_DELAY_MIN), lambda: self._answer_for_ourselves(iface))
+            return
+        for addr in list(iface.neighbours):
+            self._forget_neighbour(addr, iface)
+        for memory in (iface.advertised, iface.withdrawn, iface.wanted, iface.pending, iface.answers):
+            memory.clear()
 
     # ------------------------------------------------------------------ #
     # What is reachable
@@ -221,9 +242,9 @@ class Router:
         nothing about who is in earshot. Only for packets with a verified
         signature that are not replays: otherwise anyone could conjure up
         neighbours, and signing beacons would achieve nothing."""
-        if pkt.relayed:
-            return
         iface = self._interface(medium)
+        if pkt.relayed or not iface.up:
+            return
         new = not self._audible(pkt.src, iface)
         if new and not self._is_acquaintance(pkt.src):
             strangers = sum(not self._is_acquaintance(a) for a in iface.neighbours)
@@ -336,11 +357,14 @@ class Router:
         self._note(self._last_query, addr)
         self.sim.log(f"{self.address}: asking for a route to {addr}")
         for iface in self.interfaces:
-            self._send(iface.medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
+            if iface.up:
+                self._send(iface.medium, MessageType.ROUTE, pack_route_entries([(addr, COST_INFINITY)]))
 
     def refuse(self, addr: Address, medium: Medium) -> None:
         """Someone on `medium` handed us a packet for a place we cannot reach:
         they missed the poison. Say it again."""
+        if not self._interface(medium).up:
+            return
         if self.sim.now - self._last_refusal.get(addr, _NEVER) < TRIGGER_MIN_INTERVAL or not self._may_refuse():
             return
         self._note(self._last_refusal, addr)
@@ -387,8 +411,9 @@ class Router:
 
     def _changed(self, addr: Address) -> None:
         for iface in self.interfaces:
-            iface.pending.add(addr)
-            self._schedule_flush(iface)
+            if iface.up:
+                iface.pending.add(addr)
+                self._schedule_flush(iface)
 
     def _schedule_flush(self, iface: Interface) -> None:
         if iface.flush_scheduled:
@@ -404,6 +429,8 @@ class Router:
     def _flush(self, iface: Interface) -> None:
         """Triggered update (R4): only what actually changed for this medium."""
         iface.flush_scheduled = False
+        if not iface.up:
+            return
         entries = self._entries(iface, iface.pending | iface.answers, force=iface.answers)
         iface.pending, iface.answers = set(), set()
         if entries:
@@ -414,6 +441,9 @@ class Router:
         """Full table (R4), for whoever missed a triggered update. Nothing to
         say means nothing sent, which on an ordinary segment is every time."""
         now = self.sim.now
+        self.sim.schedule(self._jittered(SYNC_INTERVAL), lambda: self._sync(iface))
+        if not iface.up:
+            return
         known = set(self.table).union(*(i.neighbours for i in self.interfaces))
         entries = self._entries(iface, known | set(iface.advertised), force=known)
         for addr, until in list(iface.withdrawn.items()):
@@ -423,7 +453,6 @@ class Router:
                 entries.setdefault(addr, COST_INFINITY)
         iface.pending.clear()
         self._advertise(iface, entries)
-        self.sim.schedule(self._jittered(SYNC_INTERVAL), lambda: self._sync(iface))
 
     def _entries(self, iface: Interface, addrs: Iterable[Address], force: Set[Address]) -> Dict[Address, int]:
         """Entries to send for `addrs`, updating what we have told this medium.
@@ -454,14 +483,15 @@ class Router:
 
     def _answer_for_ourselves(self, iface: Interface) -> None:
         iface.announce_scheduled = False
-        self._announce(iface)
+        if iface.up:
+            self._announce(iface)
 
     def _beacon(self, iface: Interface) -> None:
         """R2: only a node that has said nothing of its own for a whole
         interval has to announce itself."""
-        if self.sim.now - iface.last_transmit >= BEACON_INTERVAL:
+        if iface.up and self.sim.now - iface.last_transmit >= BEACON_INTERVAL:
             self._announce(iface)
-        due = iface.last_transmit + self._jittered(BEACON_INTERVAL)
+        due = (iface.last_transmit if iface.up else self.sim.now) + self._jittered(BEACON_INTERVAL)
         self.sim.schedule(due - self.sim.now, lambda: self._beacon(iface))
 
     def random_delay(self, window: float) -> float:

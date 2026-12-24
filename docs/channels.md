@@ -1,6 +1,6 @@
 # GRIDNET — The Two Channels
 
-**REV 0.1**
+**REV 0.2**
 
 [`protocol.md`](protocol.md) ranks the channels: powerline first, Wi-Fi mesh
 second, the mesh used when "line damaged or PLC failed". The README frames
@@ -13,8 +13,8 @@ powerline; it is the only thing that joins anything the powerline cannot.
 This document works out what each channel actually reaches, and what the
 routing layer should do with two interfaces instead of a ranked pair.
 
-C3 and C4 are implemented in [`tools/protocol-sim`](../tools/protocol-sim/),
-not in firmware. Running them showed that "a path that stops working simply
+C3 to C5 are implemented in [`tools/protocol-sim`](../tools/protocol-sim/) and in
+C in [`firmware/src`](../firmware/src/), which has not run on hardware. Running them showed that "a path that stops working simply
 stops being advertised" is too slow by itself: a neighbour takes about 1000 s
 to go stale. A failed delivery now drops the path at the first retry
 ([`routing.md`](routing.md) R8).
@@ -32,8 +32,8 @@ Both arrows say "WiFi" and they are not the same thing.
 **W1 — the tether.** A Terminal reaching its *own* Adapter. The Adapter is
 an access point; the Terminal associates with it. This is a private
 point-to-point link to the node's own modem, conceptually a cable that
-happens to be radio. It carries no one else's traffic and it is not a
-network interface for routing purposes.
+happens to be radio. It carries no one else's traffic. Since REV 0.2 it is an
+interface to the router all the same, because both ends are nodes (C5).
 
 **W2 — the mesh.** A node reaching *other people's* nodes over ESP-NOW.
 This is a genuine second routing interface, and it is the one the README
@@ -105,16 +105,20 @@ and the expensive one is the default.
 
 ## Decisions
 
-### C1 — The mesh belongs to the Adapter, not the Terminal
+### C1 — With mains, the mesh is the Adapter's work
 
-Both units have an ESP32-C3. The mesh should run on the Adapter's:
+Both units have an ESP32-C3. While the Adapter has power, the mesh should run
+on its one:
 
 - **Its position is fixed and known.** It is in a wall socket. The Terminal is carried around, closed, and switched off.
 - **Its radio is already an AP and already powered** for W1.
 - **It is present when the Terminal is not**, which matters for a network whose store-and-forward relays traffic for seven days.
 
-The Terminal reaches the mesh through its own Adapter over W1 either way, so
-this costs the Terminal nothing.
+The Terminal reaches the mesh through its own Adapter over W1, so this costs
+the Terminal nothing. **Without mains none of the three holds.** The Adapter has
+no battery. REV 0.1 stopped here, and so everybody who had not plugged in a cable
+was cut off, with a charged battery and a working radio in their hands. That is
+C5.
 
 ### C2 — All Adapters use one fixed Wi-Fi channel
 
@@ -166,6 +170,8 @@ Valid costs are 0–63, which allows fifteen PLC hops or sixty-three mesh
 hops before the loop-prevention cap bites. This supersedes
 [`routing.md`](routing.md)'s hop cap of 15 and poison value of 16.
 
+**The link between a Terminal and its Adapter costs 1 as well.**
+
 **4:1 is deliberately conservative**, and not derived from the ~200×
 throughput ratio. Metric ratios that large would send traffic down
 arbitrarily long mesh chains, where each extra hop adds latency, another
@@ -175,6 +181,48 @@ the mesh in the case that actually matters — a neighbour on another phase,
 one mesh hop away — without chasing it across a building. It should be
 retuned once mesh reach and ESP-NOW throughput have been measured.
 
+### C5 — The Terminal is a node of its own (REV 0.2)
+
+**The Terminal has to carry on alone when the lights go out.** So everything that
+belongs to a person is in the Terminal: the address, the private key, the
+messages sent and received. The Adapter is a second, separate node, with an
+address and a key of its own, that forwards for others and joins the wire to the
+radio.
+
+They must not share a key. Each would count its packets by itself, and a number
+used twice gives away encrypted text ([`threat-model.md`](threat-model.md) D10).
+
+| Interface | Adapter | Terminal, link up | Terminal, link down |
+|---|---|---|---|
+| `PLC` | yes | – | – |
+| `MESH` | yes | off | **on** |
+| `LINK`, to the other of the pair | yes | yes | – |
+
+- **Link up: the Adapter works, the Terminal rests.** Its only neighbour is its Adapter, which advertises it on the wire and on the mesh like anything heard on another interface. The Terminal forwards nothing, and its radio can sleep between the access point's beacons.
+- **Link down: the Terminal turns the mesh on** and forwards for others like an Adapter does. To the rest of the network a node has gone silent and another can be heard. There is nothing to hand over and nothing to agree on, because the Terminal was a whole node all along.
+- **The link comes back**, with mains or with the USB-C cable: the mesh goes off again. During an outage the cable is needed for the powerline only, for reaching places that radio does not.
+- **Away from home** is the same as an outage.
+
+What tells them apart is the Wi-Fi association being lost, not a message. The
+driver should wait some seconds before it believes it either way.
+
+**In the simulator**, with radio reaching only the flats beside, above and below:
+
+| 36 flats, no mains, no cable | Delivered |
+|---|---|
+| The REV 0.1 design | nothing: the Terminals do not mesh |
+| The same, if the Terminals had meshed | only to flats at most 2 away |
+| C5, with [`routing.md`](routing.md) R10 | all 144 messages there a minute after the last was sent, also with 15% of receptions lost |
+
+With 60 flats it was 180 of 180, and in seven hours the radio channel was in use
+for one minute.
+
+**What it costs.** A Terminal that is switched off receives nothing: the sender
+keeps the message and tries for seven days. With the link down the radio has to
+listen all the time, so standby drops from weeks to under three days
+([`firmware-arch.md`](firmware-arch.md), "Power Budget"). And the mesh in an
+outage is as dense as there are Terminals switched on.
+
 ## What this does not settle
 
 **Nothing here is measured.** Cross-phase attenuation, mesh reach through
@@ -182,18 +230,9 @@ real walls, and ESP-NOW's effective throughput for small frames are all
 taken from general knowledge and datasheet-class reasoning. All three want
 the same prototype survey that [`routing.md`](routing.md) already asks for.
 
-**Which processor forwards.** C1 puts the mesh on the Adapter, whose only
-processor is an ESP32-C3. [`firmware-arch.md`](firmware-arch.md) has the
-`ROUTER` task on the Terminal's GD32VF103. The code runs on either. It takes
-16.9 KB of RAM: little of the ESP32-C3's 400 KB, but with the task stacks and
-the Forth VM 30 of the GD32's 32 KB, before any driver. That speaks for the
-ESP32-C3 in both devices, where the keys are as well.
-
-**The Adapter has no storage for store-and-forward.** C1 puts the mesh on a
-unit whose flash is not allocated for holding a week of messages. If
-Adapters relay while Terminals sleep, either they need that allocation or
-relaying stops when the Terminal does — which weakens the seven-day
-retention promise in exactly the conditions that promise is for.
+**How a Terminal and an Adapter are paired**, and so who may use the link.
+Everything on it is signed or encrypted as anywhere else, but a stranger who
+associates would have their traffic carried as if it were next door.
 
 **Wi-Fi weakens the threat model's physical anchor.**
 [`threat-model.md`](threat-model.md) leans on the fact that transmitting
@@ -208,4 +247,4 @@ within it. Everything beyond that is radio.
 
 ---
 
-Last updated: 2026 — REV 0.1
+Last updated: 2026 — REV 0.2

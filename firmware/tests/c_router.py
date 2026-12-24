@@ -33,6 +33,7 @@ router, packet, path = ctypes.c_void_p, ctypes.POINTER(CPacket), ctypes.POINTER(
 for name, result, arguments in (
     ("init", None, [router, CAddr, ctypes.POINTER(Callbacks), ms]),
     ("attach", None, [router, iface_t, ctypes.c_uint8, ms]),
+    ("switch", None, [router, iface_t, ctypes.c_bool, ms]),
     ("run", None, [router, ms]),
     ("next", ms, [router]),
     ("path", ctypes.c_bool, [router, CAddr, ms, path]),
@@ -91,6 +92,9 @@ class CRouter:
     def attach(self, medium):
         self.media.append(medium)
         lib.gn_router_attach(self._r, len(self.media) - 1, medium.hop_cost, self.clock())
+
+    def switch(self, medium, up):
+        lib.gn_router_switch(self._r, self._index(medium), up, self.clock())
 
     def path_to(self, addr):
         found = CPath()

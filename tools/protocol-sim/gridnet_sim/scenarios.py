@@ -6,6 +6,8 @@ outcome.
 
 from __future__ import annotations
 
+import random
+
 from .address import Address
 from .medium import MESH_HOP_COST, Medium
 from .node import Node
@@ -138,6 +140,36 @@ def scenario_channel_choice():
     return sim, {"a": a, "b": b}
 
 
+def scenario_outage():
+    """Four flats in a row, each with a Terminal and an Adapter. Mains fails, and
+    the Terminals pass a message on from flat to flat by themselves."""
+    sim = Simulator()
+    plc = Medium("plc", 4800, rng=random.Random(1))
+    wifi = Medium("wifi", 250_000, rng=random.Random(2), hop_cost=MESH_HOP_COST)
+    flats = []
+    for i in range(4):
+        link = Medium(f"link {i + 1}", 1_000_000, rng=random.Random(i), hop_cost=MESH_HOP_COST)
+        adapter = Node(sim, Address(1, 1, 1, 129 + i), plc, wifi, link, rng=random.Random(i))
+        terminal = Node(sim, Address(1, 1, 1, 1 + i), None, wifi, link, rng=random.Random(i))
+        terminal.switch(wifi, False)
+        for other in flats[:-1]:  # radio reaches the next flat only
+            for a in (adapter, terminal):
+                for b in other[:2]:
+                    wifi.block(a.id, b.id)
+        flats.append((adapter, terminal, link))
+    sim.run(600)
+    sim.log("--- mains fails ---")
+    for adapter, terminal, link in flats:
+        for medium in (plc, wifi, link):
+            adapter.switch(medium, False)
+        terminal.switch(link, False)
+        terminal.switch(wifi, True)
+    first, last = flats[0][1], flats[-1][1]
+    first.send_message(last.address, b"Is your power out as well?")
+    sim.run(sim.now + 60)
+    return sim, {"first": first, "last": last}
+
+
 SCENARIOS = {
     "basic-exchange": scenario_basic_exchange,
     "multihop-flood": scenario_multihop_flood,
@@ -146,4 +178,5 @@ SCENARIOS = {
     "broadcast": scenario_broadcast,
     "store-and-forward": scenario_store_and_forward,
     "channel-choice": scenario_channel_choice,
+    "outage": scenario_outage,
 }

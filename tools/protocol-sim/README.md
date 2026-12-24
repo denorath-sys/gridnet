@@ -54,9 +54,9 @@ python3 run_demo.py routing
 python3 -m unittest discover -s tests -v
 ```
 
-Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
+Eight scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 156 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`, `outage`. 163 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -305,6 +305,17 @@ its number, then acknowledged. A receiver that cannot store it stays silent, and
 the sender keeps trying. Also new: limits on how many messages are taken, because
 each one wears out the flash. `TestReplay`, `TestMessages`.
 
+### 21. FIXED (design) — without mains only the next two flats could be reached
+
+The Adapter was the node, and it has no battery. Letting the Terminal be one as
+well ([`docs/channels.md`](../../docs/channels.md) C5) was not enough: with radio
+between adjacent flats only, a row of six delivered every message to the next
+flat, those to the second after a while, and none further than that, ever. A route
+learned on the mesh is never advertised on the mesh, and floods were repeated only
+on the *other* interface. With mains the powerline had hidden this. Now everyone
+repeats a flood once on the mesh (R10); `tests/test_outage.py` turns the mains off
+and on again.
+
 ## Assumptions made where the docs didn't specify a value
 
 - **Dedup / relay window**: 15 seconds — how long a node remembers a
@@ -343,6 +354,7 @@ tools/protocol-sim/
     ├── test_ed25519.py
     ├── test_quota.py
     ├── test_sealing.py
+    ├── test_outage.py
     ├── test_packet.py
     ├── test_flooding.py
     ├── test_forwarding.py
