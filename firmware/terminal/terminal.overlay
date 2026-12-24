@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The Main Board (REV 1.1) in terms of the Longan Nano, which has the same chip. What Zephyr does
+ * not drive, src/main.c does: the display, the clock, the watchdog and the single lines. */
+/ {
+	chosen {
+		/delete-property/ zephyr,display;
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+	aliases {
+		/delete-property/ led0;
+		/delete-property/ led1;
+		/delete-property/ led2;
+		/delete-property/ sw0;
+		/delete-property/ pwm-led0;
+		/delete-property/ pwm-led1;
+		/delete-property/ watchdog0;
+	};
+	/delete-node/ leds;
+	/delete-node/ gpio_keys;
+	/delete-node/ pwmleds;
+	/delete-node/ mipi_dbi;
+
+	fstab {
+		compatible = "zephyr,fstab";
+		lfs1: lfs1 {
+			compatible = "zephyr,fstab,littlefs";
+			mount-point = "/lfs";
+			partition = <&storage>;
+			read-size = <16>;
+			prog-size = <16>;
+			cache-size = <256>;
+			lookahead-size = <32>;
+			block-cycles = <512>;
+			no-format; /* see mount() in src/files.c */
+		};
+	};
+};
+
+/delete-node/ &sdhc0;
+&timer1 { status = "disabled"; };
+&adc0 { status = "disabled"; };
+&dac { status = "disabled"; };
+&fwdgt { status = "disabled"; };
+&spi1 { status = "disabled"; };
+
+&pinctrl {
+	usart2_default: usart2_default {
+		group1 {
+			pinmux = <USART2_TX_PB10_NORMP>, <USART2_RX_PB11_NORMP>;
+		};
+	};
+};
+
+/* The keyboard. usart0 is the ESP32-C3. */
+&usart2 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&usart2_default>;
+	pinctrl-names = "default";
+};
+
+&spi0 {
+	/* src/spi.c drives it, and sets up its pins, too: PA4 is the loudspeaker's. */
+	cs-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>, <&gpioa 1 GPIO_ACTIVE_LOW>, <&gpioa 2 GPIO_ACTIVE_LOW>;
+
+	flash: w25q64@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <27000000>;
+		jedec-id = [ef 40 17];
+		size = <67108864>;
+		zephyr,deferred-init; /* it waits for ever if there is none: see files_mount() */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			storage: partition@0 {
+				reg = <0 0x800000>;
+				label = "lfs";
+			};
+		};
+	};
+	sram: sram@1 {
+		compatible = "vnd,spi-device";
+		reg = <1>;
+		spi-max-frequency = <20000000>;
+	};
+	sdhc0: sdhc@2 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <2>;
+		spi-max-frequency = <24000000>;
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+		};
+	};
+};

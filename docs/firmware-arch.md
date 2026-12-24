@@ -8,10 +8,10 @@ GRIDNET firmware runs on the GD32VF103 (RISC-V) processor using Zephyr RTOS. The
 
 | Parameter | Value |
 |---|---|
-| RTOS | Zephyr RTOS v3.x |
+| RTOS | Zephyr 4.1 |
 | Architecture | RISC-V 32-bit (RV32IMAC) |
-| Boot time target | < 500ms |
-| Board definition | Custom GRIDNET BSP (Device Tree) |
+| Boot time | 0.5 s with little stored, 2.9 s with letters from 80 people, both on an emulated board and without the bootloader |
+| Board definition | Zephyr's `longan_nano`, which has the same chip, with [`terminal.overlay`](../firmware/terminal/terminal.overlay) |
 | Filesystem | LittleFS (power-failure safe) |
 
 ## Boot Sequence
@@ -22,15 +22,16 @@ Power on
       → Check microSD for gridnet_update.bin
           Found + valid signature → flash new firmware → delete file → continue
           Not found or invalid    → continue normally
-  → Zephyr kernel init
-  → Device Tree hardware init (GPIO, SPI, I2C, UART)
-  → LittleFS mount
-  → Channel monitor start
-  → UI init → display boot screen
-  → READY
+  → Zephyr kernel init, pins, watchdog
+  → Display: "GRIDNET is starting"
+  → LittleFS mount. Only an empty chip is formatted
+  → Message archive, address book
+  → The screens
 ```
 
-Boot screen (Commodore 64 homage — `64K RAM SYSTEM` is quoted from the C64,
+The bootloader does not exist yet. If the flash chip cannot be read, the display says so and the user decides.
+
+Planned boot screen (Commodore 64 homage — `64K RAM SYSTEM` is quoted from the C64,
 not this device's memory; the GD32VF103CBT6 has 32KB):
 
 ```
@@ -45,21 +46,16 @@ READY.
 
 ## Task Architecture
 
-Tasks listed in priority order (0 = highest):
+**The Terminal's main processor has one task.** [`firmware/terminal`](../firmware/terminal/) handles what
+the two UARTs have collected by interrupt, does what is due, and sleeps until the next thing is or a byte
+arrives. Earlier plans had seven tasks. But the archive, the screens and the applications all need the
+filesystem, which takes too much stack to be used in several, and nothing else there takes long. The longest turn
+of the loop on the emulated board is 1.1 s.
 
-| Task | Priority | Stack | Description |
-|---|---|---|---|
-| CHANNEL_MONITOR | 0 | 512B | V-Sense ISR, automatic channel switching |
-| PLC_RX | 1 | 1024B | ST7580 UART interrupt-driven receive |
-| MESH_RX | 2 | 1024B | ESP32-C3 UART, Wi-Fi packet receive |
-| ROUTER | 3 | 2048B | Routing table, store-and-forward |
-| KEYBOARD | 4 | 512B | Reports of the keyboard controller, which reads the keys ([`keyboard.md`](keyboard.md)) |
-| UI | 5 | 4096B | Forth, LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
-| BACKGROUND | 6 | 1024B | Battery monitor, LEDs |
+A watchdog restarts the processor after 6 to 13 s without a turn or an access to a file.
 
-**The `ROUTER` task does not run on the GD32VF103.** Routing and forwarding take
-19.6 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is more than
-the 32 KB there are. It runs on the ESP32-C3 in both units:
+**Routing and forwarding do not run on the GD32VF103.** They take 19.6 KB of RAM, and the program
+takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 
 | | Its node | Main processor |
 |---|---|---|
@@ -68,11 +64,10 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 
 - The ESP32-C3 has some 400 KB, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB.
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
-- The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
+- What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 2 KB of flash and 11 KB of RAM for
-what joins all parts.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
-screens, the display, the keyboard and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
+**The rest fits the GD32VF103:** 101.1 KB of flash and 18.0 KB of RAM. That leaves 4.9 KB of flash beside
+the bootloader, for which 22 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
 
@@ -169,7 +164,7 @@ their own messages, and no cleaning up is ever needed.
 - **What an application sends is not kept.** If power fails before the ESP32-C3 has it, it is lost.
 - **Power can fail at any moment.** Each message is written once with all that belongs to it, and only then the index that says where the end is. At boot the archive makes up for an index that is one behind.
 - **Space:** 256 bytes for each message, 3 MB if every box is full, of the 8 there are.
-- **Time**, by calculation as for files below: 0.15 s to store a message, 7 ms to read one, 0.5 s to start with every box full. Meanwhile the task does nothing else.
+- **Time**, by calculation as for files below: 0.15 s to store a message, 7 ms to read one. A start with letters from 80 people takes 2.9 s on the emulated board, mostly for finding files, and hardly more if every box is full. Meanwhile the task does nothing else.
 - **RAM:** 2.4 KB.
 
 [`post.c`](../firmware/src/archive/post.h) carries messages between the archive and
@@ -177,13 +172,13 @@ the ESP32-C3 by the rules in [`console.md`](console.md). If the flash chip refus
 to write, it leaves arriving messages where they are, says so, and tries again every
 minute.
 
-All of it belongs in one task, the UI's: LittleFS needs more stack than the 1 KB of
-`MESH_RX`. That one only collects bytes. While a message is being stored, no question
+All of it belongs in one task, the UI's: LittleFS needs much stack. The interrupts
+only collect bytes. While a message is being stored, no question
 is open, so little arrives.
 
 ## Forth VM
 
-A sandboxed Forth runs as part of the UI task:
+A sandboxed Forth runs as part of the one task:
 [`firmware/src/forth`](../firmware/src/forth/). The words are listed in
 [`tools/forth-vm`](../tools/forth-vm/), whose Python prototype it is held to.
 
@@ -200,7 +195,7 @@ and the stacks. So applications can be much larger than the processor's 32 KB.
 | Stack | 64 values, 64 calls, 16 loops |
 | Source text | Read once, a byte at a time, from flash |
 
-An application that loops for ever does not block the UI task: it runs a number of
+An application that loops for ever does not block the others: it runs a number of
 steps at a time, and can be stopped between any two.
 
 **Speed**, on an emulated RISC-V: 200 to 300 instructions for each word, so at 108 MHz
@@ -241,7 +236,7 @@ up to 255 bytes. A file needs no opening and no creating.
 - **Names** are 1 to 8 of `A`–`Z`, `0`–`9` and `-`, so none leads out of the application's own directory.
 - **256 KB for each application** at most, in parts of 16 lines (4 KB).
 - **The flash chip wears out**, so after 1000 writes at once an application gets one every 5 s, and has to wait for it. At that rate, day and night, it takes more than ten years to wear out 1000 free blocks.
-- **Time**, by calculation from what LittleFS does and the flash chip's data sheet: 60 ms to write a line, 3 ms to read one, 0.7 s to erase 800. Writing can take up to 0.4 s, in which the UI task does nothing else.
+- **Time**, by calculation from what LittleFS does and the flash chip's data sheet: 60 ms to write a line, 3 ms to read one, 0.7 s to erase 800. Writing can take up to 0.4 s, in which nothing else is done.
 
 **Texts:** `JOIN`, `PART`, `POSITION`, `>TEXT`, `>CHAR` and `>NUMBER` put them
 together and take them apart ([`tools/forth-vm`](../tools/forth-vm/)).
@@ -335,16 +330,9 @@ The ESP32-C3 handles Wi-Fi and Bluetooth independently, communicating with GD32V
 
 ## Hardware Abstraction
 
-All hardware access goes through Zephyr device drivers defined in the GRIDNET BSP:
-
-```
-boards/riscv/gridnet/
-├── gridnet.dts          ← Device Tree (pin assignments, peripherals)
-├── gridnet_defconfig    ← Kconfig defaults
-├── board.cmake          ← Build system integration
-└── support/
-    └── openocd.cfg      ← Debug probe configuration
-```
+Everything in `firmware/src` is plain C without hardware. It is given functions that move the pins and bytes.
+For the Terminal's main processor these are in [`firmware/terminal/src`](../firmware/terminal/src/): Zephyr's drivers for
+the UARTs, the flash chip and the SD card, and our own for SPI, the display's pins, the clock chip and the watchdog.
 
 ## Power Budget (REV 0.6)
 
@@ -409,7 +397,7 @@ that has been written yet.
 | Component | Status |
 |---|---|
 | Architecture design | ✅ Complete |
-| Zephyr BSP / Device Tree | 📋 Planned — starts after PCB prototype |
+| Main program of the Terminal | 🚧 Runs on an emulated board, not on hardware ([`firmware/terminal`](../firmware/terminal/)) |
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard driver | 🚧 Written and tested on a PC, with the program of the keyboard's own controller ([`keyboard.md`](keyboard.md)) |

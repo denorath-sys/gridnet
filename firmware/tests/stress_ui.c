@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "disk.h"
+#include "esp32.h"
 #include "ra8875.h"
 #include "text.h"
 #include "ui.h"
@@ -35,7 +36,6 @@ static struct gn_ui ui;
 static struct gn_apps apps;
 static uint8_t ram[GN_FORTH_MEMORY_MAX];
 static bool no_card;
-static bool monkeys;
 static uint32_t clock_offset;
 
 static struct {
@@ -52,191 +52,12 @@ static bool panel_on; /* the driver draws too */
 
 /* ------------------------------ the ESP32-C3 ------------------------------ */
 
-static struct {
-	struct gn_addr address;
-	uint8_t news, step, peer_iface;
-	uint32_t id, seq;
-	unsigned mails, outcomes, conflicts, found;
-	struct {
-		uint32_t id, seq;
-		struct gn_addr src;
-		uint8_t type, trust, known, hours, len, text[GN_LETTER_MAX];
-	} mail[64];
-	uint32_t outcome[64];
-	bool deaf; /* it hangs */
-	bool given_up;
-	struct gn_line line;
-} esp;
-
-static uint32_t rnd(uint32_t below)
-{
-	state ^= state << 13;
-	state ^= state >> 17;
-	state ^= state << 5;
-	return state % below;
-}
-
-static const struct gn_addr ayse = {{1, 3, 7, 15}}, mehmet = {{1, 3, 7, 21}}, shop = {{1, 3, 7, 99}},
-			    unknown = {{1, 3, 8, 4}}, all = {{255, 255, 255, 255}};
-
-static void push(void *ctx, const uint8_t *data, size_t len)
+static void radio_sends(void *ctx, const uint8_t *data, size_t len)
 {
 	(void)ctx;
 	while (len--) {
 		gn_screen_push(&link_, *data++, now);
 	}
-}
-
-static uint8_t *put32(uint8_t *p, uint32_t v)
-{
-	for (int i = 3; i >= 0; i--) {
-		*p++ = (uint8_t)(v >> 8 * i);
-	}
-	return p;
-}
-
-static uint8_t *print_of(uint8_t *p, unsigned seed)
-{
-	for (unsigned i = 0; i < 6; i++) {
-		const unsigned n = (seed * 7919 + i * 3571) % 10000;
-
-		*p++ = (uint8_t)(n >> 8);
-		*p++ = (uint8_t)n;
-	}
-	return p;
-}
-
-/* What the frame from the screen side gets for an answer. */
-static void radio_answers(const uint8_t *f, size_t len)
-{
-	static const int8_t strength[] = {-44, -63, -71, -84};
-	uint8_t a[GN_WIRE_MAX + 2] = {f[0] | GN_ANSWER, f[1], GN_OK}, *p = a + 3;
-	const struct gn_addr none = {{0}};
-
-	if (!memcmp(esp.address.b, none.b, 4) && f[0] != GN_HELLO && f[0] != GN_STATUS && f[0] != GN_SET_ADDRESS) {
-		a[2] = GN_NO_ADDRESS;
-		gn_wire_send(a, 3, push, NULL);
-		return;
-	}
-	switch (f[0]) {
-	case GN_HELLO:
-		*p++ = GN_WIRE_VERSION;
-		esp.news = GN_NEWS_MAIL | GN_NEWS_OUTCOME | GN_NEWS_STATUS | (esp.conflicts ? GN_NEWS_CONFLICT : 0);
-		break;
-	case GN_STATUS:
-		memcpy(p, esp.address.b, 4);
-		p += 4;
-		memcpy(p, (const uint8_t[]){0, 0, 2, 6, 2, 1, 0, 0, 1}, 9);
-		p += 9;
-		esp.news &= (uint8_t)~GN_NEWS_STATUS;
-		break;
-	case GN_NEXT:
-		if (!esp.mails) {
-			a[2] = GN_NONE;
-			esp.news &= (uint8_t)~GN_NEWS_MAIL;
-			break;
-		}
-		p = put32(p, esp.mail[0].id);
-		memcpy(p, esp.mail[0].src.b, 4);
-		p = put32(p + 4, esp.mail[0].seq);
-		*p++ = esp.mail[0].type;
-		*p++ = esp.mail[0].trust;
-		*p++ = esp.mail[0].known;
-		*p++ = 0;
-		*p++ = esp.mail[0].hours;
-		memcpy(p, esp.mail[0].text, esp.mail[0].len);
-		p += esp.mail[0].len;
-		break;
-	case GN_REMOVE:
-		if (esp.mails) {
-			memmove(esp.mail, esp.mail + 1, --esp.mails * sizeof(esp.mail[0]));
-		}
-		break;
-	case GN_SEND:
-		assert(len >= 12);
-		if (esp.outcomes == 32) {
-			a[2] = GN_FULL;
-			break;
-		}
-		p = put32(p, ++esp.seq);
-		if (monkeys || f[9] != 21) { /* Mehmet is away */
-			esp.outcome[esp.outcomes++] = esp.seq;
-			esp.news |= GN_NEWS_OUTCOME;
-		}
-		break;
-	case GN_OUTCOME:
-		if (!esp.outcomes) {
-			a[2] = GN_NONE;
-			esp.news &= (uint8_t)~GN_NEWS_OUTCOME;
-			break;
-		}
-		p = put32(p, esp.outcome[0]);
-		*p++ = !esp.given_up;
-		break;
-	case GN_TOLD:
-		if (esp.outcomes) {
-			memmove(esp.outcome, esp.outcome + 1, --esp.outcomes * sizeof(esp.outcome[0]));
-		}
-		break;
-	case GN_PEER:
-		*p++ = f[5] == 4 ? 0 : 2;
-		*p++ = 1;
-		*p++ = 1;
-		*p++ = esp.conflicts && f[5] == 15;
-		if (f[5] != 4) {
-			p = print_of(p, f[5]);
-		}
-		break;
-	case GN_CONFLICT:
-		if (f[2] >= esp.conflicts) {
-			a[2] = GN_NONE;
-			esp.news &= (uint8_t)~GN_NEWS_CONFLICT;
-			break;
-		}
-		memcpy(p, f[2] + 1u == esp.conflicts ? esp.address.b : ayse.b, 4); /* the last is our own */
-		p = print_of(p + 4, f[2] + 1u == esp.conflicts ? 12 : 15);
-		p = print_of(p, 77);
-		memset(p, 9, 32);
-		p += 32;
-		break;
-	case GN_ACCEPT:
-		esp.conflicts -= esp.conflicts > 0;
-		break;
-	case GN_SET_ADDRESS:
-		memcpy(esp.address.b, f + 2, 4);
-		break;
-	case GN_PAIR_SEEK:
-		esp.step = GN_PAIR_SEEKING;
-		esp.found = 0;
-		break;
-	case GN_PAIR_CHOOSE:
-		esp.step = GN_PAIR_CODE;
-		esp.news |= GN_NEWS_PAIRING;
-		break;
-	case GN_PAIR_ENTER:
-		assert(len == 6);
-		esp.step = memcmp(f + 2, "2461", 4) ? GN_PAIR_WRONG : GN_PAIR_DONE;
-		esp.news |= GN_NEWS_PAIRING;
-		break;
-	case GN_PAIR_STOP:
-		esp.step = GN_PAIR_IDLE;
-		break;
-	case GN_PAIR_STATE:
-		*p++ = esp.step;
-		for (uint8_t i = 0; i < esp.found; i++) {
-			memset(p, i + 1, 8);
-			p[8] = i == 1;
-			p[9] = (uint8_t)strength[i];
-			p += 10;
-		}
-		esp.news &= (uint8_t)~GN_NEWS_PAIRING;
-		break;
-	case GN_CALL_ALL:
-		break;
-	default:
-		assert(false);
-	}
-	gn_wire_send(a, a[2] ? 3 : (size_t)(p - a), push, NULL);
 }
 
 static uint8_t asked[GN_WIRE_MAX + 3];
@@ -255,24 +76,12 @@ static void screen_writes(void *ctx, const uint8_t *data, size_t len)
 	}
 }
 
-static void arrives(struct gn_addr from, uint8_t type, uint8_t trust, bool known, uint8_t hours, const char *text)
+static uint32_t rnd(uint32_t below)
 {
-	const unsigned i = esp.mails;
-
-	if (i == 64) {
-		return;
-	}
-	esp.mail[i].id = ++esp.id;
-	esp.mail[i].seq = esp.id;
-	esp.mail[i].src = from;
-	esp.mail[i].type = type;
-	esp.mail[i].trust = trust;
-	esp.mail[i].known = known;
-	esp.mail[i].hours = hours;
-	esp.mail[i].len = (uint8_t)strlen(text);
-	memcpy(esp.mail[i].text, text, strlen(text));
-	esp.mails++;
-	esp.news |= GN_NEWS_MAIL;
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return state % below;
 }
 
 /* ------------------------------ the main side ----------------------------- */
@@ -432,10 +241,8 @@ static void run(int ms)
 			gn_ui_run(&ui, now);
 			gn_post_run(&post, now);
 		}
-		if (now % 1000 == 0 && esp.news && !esp.deaf) {
-			uint8_t news[3 + 2] = {GN_NEWS, 0, esp.news};
-
-			gn_wire_send(news, 3, push, NULL);
+		if (now % 1000 == 0) {
+			radio_news();
 		}
 	}
 	gn_ui_run(&ui, now);
@@ -1041,7 +848,7 @@ static void monkey(unsigned rounds)
 	static const char *const words[] = {"01.03.07.15", "2.1.1.7", "2461", "1234", "May", "2027-02-28 23:59", "9.9.9.9",
 					    "a text with some words in it, and a veryveryveryveryveryveryveryveryverylongone"};
 
-	monkeys = true;
+	esp.all_answer = true;
 	for (unsigned i = 0; i < rounds; i++) {
 		if (rnd(6) == 0) {
 			write_text(words[rnd(sizeof(words) / sizeof(words[0]))]);
@@ -1081,7 +888,7 @@ static void monkey(unsigned rounds)
 			uint8_t restarted[3 + 2] = {GN_NEWS, 0, GN_NEWS_RESTARTED};
 
 			esp.step = 0;
-			gn_wire_send(restarted, 3, push, NULL);
+			gn_wire_send(restarted, 3, radio_sends, NULL);
 		}
 		if (rnd(300) == 0) {
 			disk.broken = false;

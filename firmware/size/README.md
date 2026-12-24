@@ -1,7 +1,11 @@
 # Does it fit the GD32VF103CBT6?
 
-The Terminal's main processor has 128 KB of flash and 32 KB of RAM. Most of its
-firmware does not exist yet, but most of what it will be made of does: Zephyr, its
+**Yes. The finished firmware takes 101.1 KB of flash and 18.0 KB of RAM, and leaves 4.9 KB of flash
+beside the bootloader: [`../terminal`](../terminal/).** What follows was measured before it existed, and
+still tells how much each part takes. It is larger because it reckons with Zephyr's own SPI driver and with four
+tasks instead of one.
+
+The Terminal's main processor has 128 KB of flash and 32 KB of RAM. What its firmware is made of: Zephyr, its
 drivers, the two filesystems, [`src/console`](../src/console/), [`src/forth`](../src/forth/), [`src/archive`](../src/archive/), [`src/ui`](../src/ui/), [`src/display`](../src/display/) and [`src/keyboard`](../src/keyboard/). `measure.sh`
 builds these for the chip and adds them up. The program is not the firmware and
 is not meant to run.
@@ -28,18 +32,18 @@ This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`,
 | Bootloader: signature check and reading FAT | 18.3 KB | not at the same time |
 | **Left** | **5 KB of 128** | **11 KB of 32** |
 
-What is left has to hold what nobody has written yet. These are guesses:
+What was left had to hold what nobody had written yet. These were guesses:
 
 | | Flash | RAM |
 |---|---|---|
 | The bootloader's own SD driver and start-up | 3 KB | |
 | Leaves for what joins all parts | 2 KB | 11 KB |
 
-So it fits, but there is no room for waste.
+So it would fit, but without room for waste.
 
 - **No second copy of the firmware fits.** An update overwrites the old one, so the file must stay on the SD card until all of it is written. After a power cut the bootloader starts over.
 - **The screens did not fit at first:** 3 KB would have been left. `-msave-restore` lets all functions share the code that saves registers. That saves 7.4 KB in the firmware and 0.7 KB in the bootloader, and costs a few cycles in each call.
 - **It is tight.** The firmware only reads the SD card, which saves 4.4 KB; nothing writes to it. Without FAT it would be another 13 KB, and more in the bootloader; but a PC could not read a card with LittleFS.
 - **The bootloader measured here cannot delete the update file** either, as `docs/firmware-arch.md` wants. It would have to be larger, or to see by the version that the file is already installed. This is not decided.
-- **Zephyr's clock driver** wants the DS3231M's interrupt line, which the board does not connect. We need a small one of our own.
-- **Not measured:** how much of the stacks is used. They are those of `docs/firmware-arch.md`.
+- **Zephyr's clock driver** wants the DS3231M's interrupt line, which the board does not connect. So there is a small one of our own.
+- **How much of the stacks is used** was measured with the finished firmware: 1.9 KB of 5.

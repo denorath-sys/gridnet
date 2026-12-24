@@ -1,0 +1,76 @@
+# The Terminal's firmware
+
+The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../src`](../src/) with Zephyr 4.1.
+
+**It has never run on real hardware.** It runs, as the very file that goes into the chip, on an emulator that we wrote from the data sheets. What we have misread there is wrong in both.
+
+| | |
+|---|---|
+| Flash | 101.1 KB of 128. 22 KB are reserved for the bootloader, so 4.9 KB are left |
+| RAM | 18.0 KB of 32, with all stacks |
+
+| File | |
+|---|---|
+| [`../src/machine/machine.c`](../src/machine/machine.h) | What happens when: starting, restarting a silent ESP32-C3, a display or a flash chip that is lost, the time. No hardware in it, so it is tested on a PC |
+| [`../src/machine/clock.c`](../src/machine/clock.h) | The DS3231M, on two pins that it moves itself |
+| [`src/main.c`](src/main.c) | Pins, UARTs, display, watchdog, sleeping |
+| [`src/files.c`](src/files.c) | LittleFS, the SD card, the RAM chip |
+| [`src/spi.c`](src/spi.c) | The two SPI buses |
+| [`terminal.overlay`](terminal.overlay), [`prj.conf`](prj.conf) | What is on which pin, and which parts of Zephyr are in |
+
+## Building
+
+```bash
+firmware/terminal/build.sh /tmp/gridnet
+```
+
+This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`, `ninja-build`,
+`device-tree-compiler`, `gperf` and Python 3, and downloads Zephyr (600 MB). It fails if the result does not
+fit beside the bootloader. The result, `build_terminal/zephyr/zephyr.bin`, starts at the beginning of the
+flash: there is no bootloader yet. When there is one, the firmware has to be linked behind it.
+
+## Trying it without a board
+
+```bash
+firmware/terminal/emulator/run.sh /tmp/gridnet
+```
+
+This builds the firmware and an emulator, and takes about a minute. [`emulator/chip.h`](emulator/chip.h) is the
+processor with its interrupts, timer, watchdog, pins, SPI and UARTs. [`emulator/parts.h`](emulator/parts.h) is the flash
+chip, the RAM chip and an SD card. The display, the clock, the ESP32-C3 and the keyboard are the stand-ins of [`../tests`](../tests/).
+
+- **`use`** pairs, writes, copies an application from the card and runs it, takes the power from the display, loses contact to the flash chip, and lets the program hang.
+- **`full`** gets letters from 80 people, as many as there are boxes for, and starts again with them.
+- **`cuts`** cuts the power 20 times at any moment, also while flash is being written. Every message must be there afterwards, and only once. Four of these run.
+
+What it measured. The times hold as far as the emulator's idea of the chips does:
+
+| | |
+|---|---|
+| The first start, with an empty flash chip | 0.8 s |
+| A start with little stored | 0.5 s |
+| A start with letters from 80 people | 2.9 s. It hardly depends on how many there are from each |
+| A message, from the radio to the display | 0.8 to 1.0 s |
+| Opening a conversation | 80 ms |
+| The display is back after its power was lost | 0.24 s |
+| Nothing to do | asleep 99.9 % of the time |
+| The longest turn of the loop | 1.1 s |
+| The most stack in use | 1.9 of 5 KB |
+| Bytes lost from the two UARTs | none |
+| An endless loop, until the watchdog restarts the processor | 10 s |
+
+## How it works
+
+- **One task does everything.** It handles what the two UARTs have collected, does what is due, and sleeps until the next thing is or a byte arrives.
+- **The watchdog** bites after 6 to 13 s without a turn of the loop or an access to a file.
+- **The ESP32-C3** is asked for its state every 30 s when there is nothing else to ask, or nobody would notice that it hangs. If it is silent it is restarted, then again after 10 s, 20 s, 40 s, up to 11 minutes.
+- **If the flash chip cannot be read** the display says so. Enter tries again; typing `erase` deletes everything on it. A chip is formatted without asking only if it is empty.
+- **Our own SPI driver** replaces Zephyr's. That one took much longer for each short access, and where a chip wants a clock too slow for it, it silently kept that of the chip before. An SD card must not start faster than 400 kHz.
+
+## Open
+
+- **The first start on real hardware**, above all the display, the SD card and the timing of the ESP32-C3's restart.
+- **If power fails during the very first formatting**, the chip is neither empty nor readable. Then the user has to type `erase`, which loses nothing.
+- **The bootloader**, and the firmware's place behind it.
+- **The display stays on.** Nothing puts it to sleep in standby yet, and there is no sound.
+- **`PB9`**, which would let the ESP32-C3 start its loader, is not used yet.

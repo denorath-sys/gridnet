@@ -1,8 +1,8 @@
 # GRIDNET — Firmware
 
-**Status: begun, with the parts that need no hardware.** Drivers and board
-support wait for the prototype — see the top-level README's Project Status
-table.
+**Status: the Terminal's main processor has a complete program, which has only run on
+an emulator** ([`terminal/`](terminal/)). For the ESP32-C3 there are the parts that need no
+hardware. See the top-level README's Project Status table.
 
 | Part | State |
 |---|---|
@@ -28,7 +28,9 @@ table.
 | [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
 | [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). |
 | [`keyboard-controller`](keyboard-controller/main.c) | The program of the CH32V203K8T6 that reads the keys |
-| Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
+| [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip |
+| [`terminal`](terminal/) | That program on Zephyr, with its drivers, and an emulated Main Board to try it on |
+| Everything else below | Not started. In particular, nobody drives a radio, the ST7580 or the ESP32-C3's flash yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -57,9 +59,8 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
-The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 2 KB of flash left for what joins
-all parts.
+The whole program of the GD32VF103 takes 101.1 KB of flash and 18.0 KB of RAM. That leaves
+4.9 KB of flash beside the bootloader ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -142,6 +143,10 @@ and after a pause no key may seem to be held.
 `make -C firmware/keyboard-controller test` runs the finished program on a stand-in for its chip. That
 needs `gcc-riscv64-unknown-elf` and Python 3 with `unicorn`.
 
+`src/machine` is run with stand-ins for everything around it, at random for hours of its time: the
+ESP32-C3 hangs, the display loses power, the flash chip cannot be read, the clock does not answer.
+[`terminal/emulator/run.sh`](terminal/emulator/run.sh) then runs the finished program on an emulated Main Board.
+
 [`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
 ```bash
@@ -164,15 +169,10 @@ firmware — see their own READMEs for what's actually been tested.
 ```
 firmware/
 ├── README.md              ← this file
-├── CMakeLists.txt         ← Zephyr build system
-├── prj.conf               ← Kconfig project configuration
-├── boards/
-│   └── gridnet/           ← Custom Zephyr BSP
-│       ├── gridnet.dts    ← Device Tree
-│       ├── gridnet_defconfig
-│       └── board.cmake
+├── terminal/              ← The Terminal's main program on Zephyr, and an emulator (exist)
+├── size/                  ← How much flash each part takes (exists)
 ├── src/
-│   ├── main.c             ← Entry point, task init
+│   ├── machine/           ← What joins the parts of the Terminal (exists)
 │   ├── protocol/          ← Packet format (exists)
 │   ├── plc/               ← ST7580 driver
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
@@ -200,15 +200,14 @@ firmware/
 ```
 
 `src/auth/` runs on the ESP32-C3: the private key stays there, and verifying a
-signature does not fit the `ROUTER` task's 2KB stack. The reasoning is in
+signature takes RAM the Terminal's main processor does not have to spare. The reasoning is in
 [`docs/threat-model.md`](../docs/threat-model.md), the wire format in
 [`docs/protocol.md`](../docs/protocol.md). Read both before building on it.
 
 ## Build Requirements
 
-- Zephyr RTOS v3.x
-- West (Zephyr build tool)
-- RISC-V GCC toolchain
+- For the tests: a C compiler and Python 3
+- For the Terminal: a RISC-V GCC toolchain. [`terminal/build.sh`](terminal/build.sh) fetches Zephyr 4.1
 - Optional: OpenOCD (JTAG debug)
 
 ## Contributing
