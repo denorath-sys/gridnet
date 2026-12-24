@@ -133,7 +133,7 @@ checked against the schematic directly.
 | 14 | Antenna pigtail | MHF III (W.FL / AMC) plug to SMA | ~100mm, from item 2's on-module jack to item 13. Not U.FL: datasheet section 10.2 specifies the third-generation connector (2.05×1.7×1.40mm, compatible with Hirose W.FL, I-PEX MHF III, Amphenol AMC), and a U.FL/MHF I plug does not mate with it | 1 | $0.60 | $0.60 |
 | 15 | 2.4GHz antenna | — | SMA male, ≤2.33 dBi, 50Ω. The gain ceiling is not a preference: 2.33 dBi is the antenna Espressif certified the module with, and exceeding it puts the product outside the module's existing test reports (datasheet section 10.2). Missing from REV 0.5 entirely — the BOM had the connector and the cable but no antenna | 1 | $1.20 | $1.20 |
 | 16 | Crystal | 8MHz HC49/SMD + 2×20pF load caps | GD32VF103 HSE clock reference | 1 | $0.15 | $0.15 |
-| 17 | Passive components | — | Resistors, capacitors, inductors | — | $1.50 | $1.50 |
+| 17 | Passive components | — | Resistors, capacitors, inductors. Includes `C6` (1uF 0603) and `R15` (1k 0603) of the ESP32-C3's reset line. The capacitors of the supplies are still missing from the board, see [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
 | | | | | | **Board 2 Total** | **~$13.45** |
 
 ## Display & Input

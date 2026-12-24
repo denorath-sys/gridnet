@@ -148,9 +148,17 @@ cryptography, more if it has to erase flash.
 - **The ESP32-C3's receive interrupt has to run from RAM.** Its 128-byte FIFO is full after 11 ms, and erasing a sector takes longer.
 - **ESP-IDF must not log to this UART.**
 
+## When the ESP32-C3 hangs
+
+Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain, low for at least 10 ms ([`hardware/pcb/main-board/README.md`](../hardware/pcb/main-board/README.md)). A restart loses nothing that was confirmed, because the storage survives a power cut at any moment, and the screen side starts again with the next `HELLO`.
+
+- Pull it when the screen side reports silence (`silent()` in `screen.h`).
+- If the silence goes on, wait longer before each further pull. A module that never gets to finish starting is worse than a silent one.
+- Not while new firmware is being written to the ESP32-C3. It is silent then too.
+
 ## Open
 
-- **The GD32VF103 cannot reset the ESP32-C3.** `EN` has only a pull-up on the Main Board. If the ESP32-C3 hangs, its own watchdog has to notice. A line from a spare GPIO would help in the next revision of the board.
+- **The driver for that line** is not written yet. It waits for the board support, like the UART.
 - **Bluetooth keyboards** also come in through the ESP32-C3. There is nothing for them here yet.
 - **Forgetting an Adapter, or an address book entry's key**, is not possible yet.
 
