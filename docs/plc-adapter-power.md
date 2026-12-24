@@ -87,6 +87,10 @@ The ST7580's own integrated power amplifier delivers **14 V p-p**, which is
 4.95 Vrms — ST sized the part to land precisely on the A-band limit. The chip
 already produces the strongest signal the standard permits.
 
+> **Correction, December 2026:** that holds for the A-band only, which GRIDNET does not
+> use. In 95–148.5 kHz the limit for general equipment appears to be 1.26 Vrms, so the
+> amplifier has to be turned down. See [`electrical-safety.md`](electrical-safety.md). The decision below does not change.
+
 **Decision: the 24V injection and the inverter are removed.** Its two
 justifications were powering other adapters, which Finding 1 solves a
 different way, and signal reach, which the ST7580's PA already provides at the

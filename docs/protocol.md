@@ -231,7 +231,7 @@ Earlier revisions specified a 24V "inverter mode" and an inverter master electio
 
 ## Electrical Safety
 
-- **Signal level:** bounded by EN 50065-1. The ST7580's PA delivers 14 V p-p (4.95 Vrms); the adapter adds a hardware current limit as a backstop, set to 500 mA rms by a 270R resistor on `CL`.
+- **Signal level:** bounded by EN 50065-1. The ST7580 can deliver 4.95 Vrms, but the limit for the bands B and C appears to be 1.26 Vrms, so the driver has to turn it down with `TX_GAIN`. See [`electrical-safety.md`](electrical-safety.md).
 - **Nothing is injected onto the wire** — GRIDNET signals, it does not energise.
 - **Frequency:** consumer electronics naturally filter the CENELEC band.
 - **Band allocation:** A-band (9–95 kHz) is for electricity suppliers; general equipment belongs in 95–148.5 kHz. GRIDNET uses B (95–125 kHz) and C (125–140 kHz) — C requires an access protocol, which is the CSMA/CA above. D (140–148.5 kHz) is reserved for alarm and security systems and is not used. The hardware now commits to this: see [`plc-coupling.md`](plc-coupling.md). What remains open is the measurement — harmonic suppression is inherently tighter in B+C than in the A band, and no EN 50065-1 conformance claim is justified before a conducted-emission sweep on a prototype.

@@ -414,7 +414,8 @@ questions themselves wrong, both written up in **docs/plc-adapter-power.md**:
 2. **The 24V injection is outside EN 50065-1.** The A-band limit is
    5 Vrms at 9 kHz falling to 1 Vrms at 95 kHz; 24V is 5–24× over it. The
    ST7580's own PA delivers 14 V p-p — 4.95 Vrms — because ST sized the
-   part to land on that limit.
+   part to land on that limit. (GRIDNET uses the bands B and C, where the limit is lower and the
+   firmware has to turn the amplifier down: `docs/electrical-safety.md`.)
 
 So REV 0.2 does two things. The adapter is now **powered from the
 Terminal's battery** over a detachable USB-C cable, with a supercapacitor
