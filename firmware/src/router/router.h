@@ -127,6 +127,9 @@ int64_t gn_router_next(const struct gn_router *r);
 /* The cheapest known way to `addr`; false if there is none. */
 bool gn_router_path(const struct gn_router *r, struct gn_addr addr, int64_t now, struct gn_path *path);
 
+/* How many are in earshot on `iface`, at most 255. */
+uint8_t gn_router_neighbours(const struct gn_router *r, enum gn_interface iface, int64_t now);
+
 /* R9: CRC-32 of the sorted addresses in earshot on `iface`, ours included. */
 struct gn_addr gn_router_digest(const struct gn_router *r, enum gn_interface iface, int64_t now);
 

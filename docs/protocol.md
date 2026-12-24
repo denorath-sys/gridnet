@@ -122,7 +122,8 @@ Hierarchical 4-byte address — no central registry required:
    01           03            07           12      →  01.03.07.12
 ```
 
-Addresses are self-assigned, and two nodes can pick the same one. Both notice:
+Addresses are self-assigned, and two nodes can pick the same one. A node that
+gets another address introduces itself again. Both notice:
 a joining node broadcasts its key, the node already there finds its address
 signed for by somebody else and answers with its own, and everyone else keeps
 the key they saw first and reports the conflict. Nothing resolves it

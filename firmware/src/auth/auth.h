@@ -128,6 +128,13 @@ const uint8_t *gn_auth_public_key(const struct gn_auth *a);
 /* Every hour of uptime. */
 void gn_auth_tick(struct gn_auth *a);
 
+/* The key we have for `addr`, or NULL. */
+const uint8_t *gn_auth_key(struct gn_auth *a, struct gn_addr addr);
+
+/* The conflicts nobody has decided on, by index, until it returns false. */
+bool gn_auth_conflict(struct gn_auth *a, size_t index, struct gn_addr *addr, const uint8_t **known,
+		      const uint8_t **offered);
+
 /* The user says that `key` is right, the one they were shown. False if there is
  * no such address any more. */
 bool gn_auth_accept(struct gn_auth *a, struct gn_addr addr, const uint8_t key[GN_KEY_SIZE]);

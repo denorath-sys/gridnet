@@ -68,12 +68,7 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 
 - The ESP32-C3 has some 400 KB, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB.
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
-- The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. What the two processors in the Terminal say to each other over the UART is not specified yet.
-
-- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB, so packets would not cross the UART twice to be checked. This is the better one.
-- Make the tables smaller. They are constants in [`node.h`](../firmware/src/node/node.h) and [`router.h`](../firmware/src/router/router.h).
-
-This is not decided. The code is the same either way.
+- The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
 ## Node Storage
 
@@ -118,7 +113,7 @@ reboot it would use numbers a second time, and that gives away encrypted text.
 
 [`firmware/src/inbox`](../firmware/src/inbox/) keeps them here until the Terminal
 has fetched them, so nobody has to be plugged in when a message arrives. The
-Terminal asks for the first one, stores it, and only then has it removed. If the
+Terminal asks for the first one, stores it, and only then has it removed ([`console.md`](console.md)). If the
 cable is pulled in between, it is offered the same number again and can tell.
 Numbers are never used twice.
 
@@ -234,7 +229,7 @@ The ESP32-C3 handles Wi-Fi and Bluetooth independently, communicating with GD32V
 | Wi-Fi mesh | ESP-NOW. In the Adapter always; in the Terminal while it has no link to its Adapter ([`channels.md`](channels.md) C5) |
 | Wi-Fi link | The Adapter is the access point, the Terminal its client ([`pairing.md`](pairing.md)) |
 | Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support |
-| AT command set | Simple UART interface to main MCU |
+| Main processor | Answers its questions over the UART ([`console.md`](console.md)) |
 
 ## Hardware Abstraction
 
@@ -319,6 +314,7 @@ that has been written yet.
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
+| Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
@@ -327,4 +323,4 @@ that has been written yet.
 
 ---
 
-Last updated: 2026 — REV 0.9
+Last updated: 2026 — REV 1.0
