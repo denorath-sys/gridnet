@@ -412,7 +412,7 @@ that has been written yet.
 | Zephyr BSP / Device Tree | 📋 Planned — starts after PCB prototype |
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
-| Keyboard driver | 🚧 The GD32VF103's half is written and tested on a PC ([`keyboard.md`](keyboard.md)); the controller's program is not |
+| Keyboard driver | 🚧 Written and tested on a PC, with the program of the keyboard's own controller ([`keyboard.md`](keyboard.md)) |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |

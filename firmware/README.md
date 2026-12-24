@@ -26,7 +26,8 @@ table.
 | [`src/ui/apps.c`](src/ui/apps.h) | Applications: copying from the card, deleting, running |
 | [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
 | [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
-| [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). The program of its controller is not written |
+| [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). |
+| [`keyboard-controller`](keyboard-controller/main.c) | The program of the CH32V203K8T6 that reads the keys |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -137,6 +138,10 @@ draws the first part of the screens as well. The stand-in shows what we have und
 100,000 letters over a wire that damages one of 1000 bytes: fewer than one letter in 100 may be wrong,
 and after a pause no key may seem to be held.
 
+`keyboard-controller` is tested twice: `stress_scan` lets up to 64 contacts bounce at once, and
+`make -C firmware/keyboard-controller test` runs the finished program on a stand-in for its chip. That
+needs `gcc-riscv64-unknown-elf` and Python 3 with `unicorn`.
+
 [`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
 ```bash
@@ -187,6 +192,7 @@ firmware/
 ├── lib/
 │   └── monocypher/        ← Cryptography (exists)
 ├── tests/                 ← Host tests (exist)
+├── keyboard-controller/   ← For the chip that reads the keys (exists)
 ├── tools/                 ← Makes the font (exists)
 └── bootloader/
     ├── main.c             ← Bootloader (microSD + DFU update)
