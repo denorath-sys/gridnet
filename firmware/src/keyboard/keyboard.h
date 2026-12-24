@@ -14,7 +14,7 @@
 #include "../ui/ui.h"
 
 #define GN_KEYBOARD_BAUD 115200
-#define GN_KEYBOARD_KEYS 64 /* 60, and the four directions of the stick */
+#define GN_KEYBOARD_KEYS 64
 
 /* All private to keyboard.c. */
 struct gn_keyboard {

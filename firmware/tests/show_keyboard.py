@@ -26,8 +26,9 @@ for text, tail in re.findall(r'^\t"(.*?[^\\])"( REST)?,$', table, re.M):
 assert [len(layer) for layer in layers] == [64] * 4
 
 places = [(x, 0, 1) for x in range(12)] + [(x, 1, 1) for x in range(12)] + [(x, 2, 1) for x in range(12)]
-places += [(0, 3, 1.5), (1.5, 3, 1.5), (3, 3, 7), (10, 3, 2)]
+places += [(0, 3, 1.5), (1.5, 3, 1.5), (3, 3, 4), (7, 3, 1)]
 places += [(12.4 + x, -1, 1) for x in range(4)] + [(12.4 + x, y, 1) for y in range(4) for x in range(4)]
+places += [(10, 3, 1), (9, 3, 1), (8, 3, 1), (11, 3, 1)]
 
 image = Image.new("RGB", (int(16.4 * UNIT) + 2 * EDGE, 5 * UNIT + 2 * EDGE), (24, 24, 24))
 draw = ImageDraw.Draw(image)
@@ -47,6 +48,8 @@ for key, (column, row, width) in enumerate(places):
         text(middle, y + 42, {24: "Shift", 37: "Fn", 38: ""}[key], 20, (255, 182, 0))
     elif len(plain) > 1:
         text(middle, y + 42, plain, 18, (230, 230, 230))
+    elif key >= 60:
+        text(middle, y + 42, plain, 34, (230, 230, 230))
     elif plain.isalpha():
         text(x + 12, y + 32, shift, 34, (230, 230, 230), "lm")
     else:

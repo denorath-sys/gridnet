@@ -53,7 +53,7 @@ Tasks listed in priority order (0 = highest):
 | PLC_RX | 1 | 1024B | ST7580 UART interrupt-driven receive |
 | MESH_RX | 2 | 1024B | ESP32-C3 UART, Wi-Fi packet receive |
 | ROUTER | 3 | 2048B | Routing table, store-and-forward |
-| KEYBOARD | 4 | 512B | Reports of the keyboard controller, which reads the keys and the TrackPoint ([`keyboard.md`](keyboard.md)) |
+| KEYBOARD | 4 | 512B | Reports of the keyboard controller, which reads the keys ([`keyboard.md`](keyboard.md)) |
 | UI | 5 | 4096B | Forth, LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
 | BACKGROUND | 6 | 1024B | Battery monitor, LEDs |
 
@@ -369,8 +369,8 @@ exists yet to measure:
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
 | TFT backlight (5", mid brightness) | 150mA |
-| Keyboard backlight (60× amber LED, multiplexed) | 30mA |
-| Misc (RTC, SPI flash/SRAM idle, TrackPoint, µSD idle) | 10mA |
+| Keyboard backlight (64× amber LED, multiplexed) | 30mA |
+| Misc (RTC, SPI flash/SRAM idle, keyboard controller, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |
 
 **Standby** (screen off, connected to the Adapter, which does the network's work)
@@ -412,7 +412,7 @@ that has been written yet.
 | Zephyr BSP / Device Tree | 📋 Planned — starts after PCB prototype |
 | ST7580 PLC driver | 📋 Planned |
 | LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
-| Keyboard / TrackPoint driver | 🚧 The GD32VF103's half is written and tested on a PC ([`keyboard.md`](keyboard.md)); the controller's program is not |
+| Keyboard driver | 🚧 The GD32VF103's half is written and tested on a PC ([`keyboard.md`](keyboard.md)); the controller's program is not |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |

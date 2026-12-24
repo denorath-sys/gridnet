@@ -14,7 +14,7 @@ enum { NONE, SHIFT, FN, UP, DOWN, LEFT, RIGHT, BACKSPACE = 8, TAB, LIGHT, DARKER
 #define SHIFT_KEY 24
 #define FN_KEY 37
 
-/* Row by row from the left; then the block on the right, and the stick. */
+/* Row by row from the left; then the block on the right, and the arrows. */
 static const uint8_t plain[GN_KEYBOARD_KEYS] = {
 	'q', 'w', 'e', 'r', 't', 'y', 'u', 0xFD, 'o', 'p', 0xF0, 0xFC, /* ı ğ ü */
 	'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 0xFE, 'i', ENTER, /* ş */
