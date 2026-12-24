@@ -2,7 +2,7 @@
 
 **Status: the Terminal's main processor ([`terminal/`](terminal/)) and the ESP32-C3 in Terminal and
 Adapter ([`radio/`](radio/)) have complete programs, which have only run on emulators.** The driver for Wi-Fi has not
-run at all, and the one for the powerline modem is missing. See the top-level README's Project Status table.
+run at all, and the one for the powerline modem only against a stand-in made from its manual. See the top-level README's Project Status table.
 
 | Part | State |
 |---|---|
@@ -33,7 +33,8 @@ run at all, and the one for the powerline modem is missing. See the top-level RE
 | [`src/boot`](src/boot/boot.h), [`bootloader`](bootloader/) | Installs signed newer firmware from the microSD card, through power cuts, and starts it |
 | [`src/unit`](src/unit/unit.h) | What joins all of the ESP32-C3's program, and the link between Terminal and Adapter |
 | [`radio`](radio/) | That program on ESP-IDF, for the Terminal and for the Adapter, with the radio's driver, and four emulated chips to try it on |
-| Everything else below | Not started: the ST7580 driver, Bluetooth |
+| [`src/plc/plc.c`](src/plc/plc.h) | The driver of the powerline modem, an ST7580 |
+| Everything else below | Not started: Bluetooth |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -48,6 +49,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Pairing | 5.4 KB | 0.4 KB |
 | Console, ESP32-C3 | 5.8 KB | 1.3 KB |
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
+| Powerline modem, in the Adapter | 2.8 KB | 0.5 KB |
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
 | Screens, address book and running applications, GD32VF103 | 21.5 KB | 1.6 KB |
@@ -153,10 +155,14 @@ ESP32-C3 hangs, the display loses power, the flash chip cannot be read, the cloc
 made by somebody else or exchanged while it is being installed, and with file systems full of nonsense. The power
 fails and the flash refuses to be written. Only a complete genuine firmware may ever be started.
 
-`src/unit` is a street of four homes with a Terminal and an Adapter each, with a stand-in for Wi-Fi. They are paired by
+`src/unit` is a street of four homes with a Terminal and an Adapter each, with stand-ins for Wi-Fi, the powerline and its modems. They are paired by
 reading the light, lose the mains and get it back, share an Adapter and take it from each other. Then power
 fails anywhere, also while flash is being written, Terminals are carried around, and the Wi-Fi driver forgets to answer.
 Every message must arrive once.
+
+`src/plc` talks to an ST7580 that follows ST's manual UM0932 ([`tests/modem.h`](tests/modem.h)): it loses its settings, restarts,
+hangs, gets hot, dies and comes back, and bytes on the wires get lost. Up to eight share a line. Whatever happens, nothing may go out louder
+or on another frequency than it should.
 
 [`radio/emulator/run.sh`](radio/emulator/run.sh) runs the finished programs of the ESP32-C3 on four emulated chips, and
 [`terminal/emulator/run.sh`](terminal/emulator/run.sh) runs the bootloader and the finished program on an emulated Main Board.
@@ -191,7 +197,7 @@ firmware/
 │   ├── unit/              ← What joins the parts of the ESP32-C3, link to the Adapter (exists)
 │   ├── boot/              ← What the bootloader decides, and reading its card (exists)
 │   ├── protocol/          ← Packet format (exists)
-│   ├── plc/               ← ST7580 driver
+│   ├── plc/               ← ST7580 driver (exists)
 │   ├── router/            ← Routing tables (exist)
 │   ├── node/              ← Forwarding, retries, store-and-forward (exist)
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
@@ -226,6 +232,6 @@ signature takes RAM the Terminal's main processor does not have to spare. The re
 
 ## Contributing
 
-If you have experience with Zephyr RTOS, RISC-V, or ST7580 PLC and want to contribute, please open an Issue or see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+If you have experience with Zephyr RTOS or RISC-V and want to contribute, please open an Issue or see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 See [`docs/firmware-arch.md`](../docs/firmware-arch.md) for full architecture documentation.

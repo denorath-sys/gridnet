@@ -34,6 +34,7 @@ for name, result, arguments in (
     ("init", None, [router, CAddr, ctypes.POINTER(Callbacks), ms]),
     ("attach", None, [router, iface_t, ctypes.c_uint8, ms]),
     ("switch", None, [router, iface_t, ctypes.c_bool, ms]),
+    ("leave", None, [router, iface_t, ms]),
     ("run", None, [router, ms]),
     ("next", ms, [router]),
     ("path", ctypes.c_bool, [router, CAddr, ms, path]),
@@ -95,6 +96,9 @@ class CRouter:
 
     def switch(self, medium, up):
         lib.gn_router_switch(self._r, self._index(medium), up, self.clock())
+
+    def leave(self, medium):
+        lib.gn_router_leave(self._r, self._index(medium), self.clock())
 
     def path_to(self, addr):
         found = CPath()

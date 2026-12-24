@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The whole program of the ESP32-C3, in Terminals and Adapters: a street of four homes. They are
- * paired by what an Adapter's light shows, write to each other through the Adapters, lose the
+ * paired by what an Adapter's light shows, write to each other through the Adapters, over Wi-Fi
+ * and over the powerline, lose the
  * mains and go on without them, and get it back. Then everything goes wrong at once. In the end
  * each message must have arrived once. Wi-Fi is a stand-in; ../radio has the real one. */
 #undef NDEBUG
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "modem.h"
 #include "screen.h"
 #include "unit.h"
 
@@ -29,7 +31,7 @@ static uint32_t rnd(uint32_t below)
 	return state % below;
 }
 
-enum kind { MESH, SENT, LINK, FOUND, SCANNED, JOINED, LOST, TO_RADIO, TO_SCREEN };
+enum kind { MESH, SENT, LINK, FOUND, SCANNED, JOINED, LOST, TO_RADIO, TO_SCREEN, FROM_MODEM, TO_MODEM, ON_LINE };
 
 struct event {
 	int64_t at;
@@ -38,8 +40,8 @@ struct event {
 	uint8_t whom, from;
 	uint32_t life; /* of the receiver: nothing outlives a reboot */
 	int8_t strength;
-	uint8_t len;
-	uint8_t data[250];
+	uint16_t len;
+	uint8_t data[260];
 };
 
 struct note {
@@ -60,6 +62,9 @@ static struct device {
 	bool serving, always;
 	bool light;
 	uint32_t light_changes;
+	struct modem modem;
+	int64_t begins, ends; /* what it sends on the powerline */
+	bool collided;
 	/* the main processor */
 	struct gn_screen screen;
 	struct gn_reply last;
@@ -86,7 +91,8 @@ static uint32_t order;
 static uint32_t loss;	   /* percent, on the mesh */
 static bool forgetful;	   /* the Wi-Fi driver sometimes does not answer */
 static bool by_hand = true;
-static unsigned cuts, frames, link_frames;
+static bool apart;	   /* the homes do not hear each other */
+static unsigned cuts, frames, link_frames, line_frames, collisions;
 
 static struct event *add(enum kind kind, unsigned whom, int64_t after)
 {
@@ -155,7 +161,7 @@ static void on_random(void *ctx, uint8_t *out, size_t len)
 /* Who hears whom: the same home, or the next. */
 static bool in_reach(const struct device *a, const struct device *b)
 {
-	return a->home <= b->home + 1 && b->home <= a->home + 1;
+	return a->home == b->home || (!apart && a->home <= b->home + 1 && b->home <= a->home + 1);
 }
 
 static void on_mesh_send(void *ctx, const uint8_t *data, size_t len)
@@ -272,6 +278,79 @@ static void on_light(void *ctx, bool on)
 	assert(!d->light_changes || on != d->light);
 	d->light = on;
 	d->light_changes++;
+}
+
+/* -------------------------------- powerline ------------------------------- */
+
+static uint32_t modem_rnd(void *ctx, uint32_t below) { return (void)ctx, rnd(below); }
+
+static void on_modem_reset(void *ctx, bool on) { modem_reset(&((struct device *)ctx)->modem, on, now); }
+static void on_modem_request(void *ctx, bool on) { modem_request(&((struct device *)ctx)->modem, on, now); }
+static void on_modem_write(void *ctx, const uint8_t *data, size_t len, bool command)
+{
+	struct device *d = ctx;
+	struct event *e;
+
+	if (command) {
+		modem_bytes(&d->modem, data, 1, now);
+		modem_request(&d->modem, false, now);
+		d->modem.byte_at = now + (int64_t)len / 6;
+		data++;
+		len--;
+	}
+	e = add(TO_MODEM, d->me, (int64_t)len / 6 + 1);
+	e->len = (uint16_t)len;
+	memcpy(e->data, data, len);
+}
+
+static void modem_to_host(void *ctx, const uint8_t *data, size_t len)
+{
+	struct event *e = add(FROM_MODEM, ((struct device *)ctx)->me, (int64_t)len / 6 + 1);
+
+	e->len = (uint16_t)len;
+	memcpy(e->data, data, len);
+}
+
+/* All homes are on the same phase. */
+static void modem_on_line(void *ctx, const uint8_t *data, size_t len, int64_t duration)
+{
+	struct device *d = ctx;
+	struct event *e = add(ON_LINE, d->me, duration);
+
+	e->len = (uint16_t)len;
+	memcpy(e->data, data, len);
+	line_frames++;
+	d->begins = now;
+	d->ends = now + duration;
+	d->collided = false;
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		if (&device[i] != d && device[i].ends > now) {
+			d->collided = device[i].collided = true;
+			collisions++;
+		}
+	}
+}
+
+static void line_ends(const struct device *from, const struct event *e)
+{
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		if (&device[i] != from && !from->collided && device[i].ends < from->begins) {
+			modem_heard(&device[i].modem, e->data, e->len);
+		}
+	}
+}
+
+static int64_t run_modem(struct device *d, int64_t next)
+{
+	for (unsigned k = HOMES; k < UNITS; k++) {
+		if (k != d->me && device[k].ends > now && now >= device[k].begins + 7) {
+			modem_hears(&d->modem, device[k].ends);
+		} else if (k != d->me && device[k].ends > now) {
+			next = device[k].begins + 7 < next ? device[k].begins + 7 : next;
+		}
+	}
+	modem_run(&d->modem, now);
+	return modem_next(&d->modem) < next ? modem_next(&d->modem) : next;
 }
 
 /* ---------------------------------- wire ---------------------------------- */
@@ -411,9 +490,18 @@ static void boot(struct device *d, bool powered)
 	const struct gn_unit_host host = {
 		.ctx = d, .flash = {d, SECTORS, on_read, on_erase, on_program}, .random = on_random,
 		.mesh_send = on_mesh_send, .link_send = on_link_send, .write = on_write, .scan = on_scan, .join = on_join,
-		.leave = on_leave, .listen = on_listen, .restart = on_restart, .serve = on_serve, .light = on_light};
+		.leave = on_leave, .listen = on_listen, .restart = on_restart, .serve = on_serve, .light = on_light,
+		.modem_reset = on_modem_reset, .modem_request = on_modem_request, .modem_write = on_modem_write};
 
 	d->life++;
+	if (d->me >= HOMES && !d->powered) {
+		d->modem.ctx = d;
+		d->modem.to_host = modem_to_host;
+		d->modem.on_line = modem_on_line;
+		d->modem.random = modem_rnd;
+		d->modem.dead = false;
+		modem_power(&d->modem, now);
+	}
 	d->powered = true;
 	d->must_restart = false;
 	d->serving = false;
@@ -427,6 +515,8 @@ static void boot(struct device *d, bool powered)
 static void off(struct device *d)
 {
 	d->powered = false;
+	d->modem.dead = true;
+	d->collided = true;
 	d->life++;
 	d->joined = -1;
 	d->serving = false;
@@ -440,6 +530,14 @@ static void handle(struct device *d, const struct event *e)
 	if (e && e->kind == TO_SCREEN) {
 		for (unsigned i = 0; i < e->len; i++) {
 			gn_screen_push(&d->screen, e->data[i], now);
+		}
+		return;
+	}
+	if (e && (e->kind == TO_MODEM || e->kind == ON_LINE)) { /* it goes on although the ESP32-C3 has crashed */
+		if (e->kind == TO_MODEM) {
+			modem_bytes(&d->modem, e->data, e->len, now);
+		} else {
+			line_ends(d, e);
 		}
 		return;
 	}
@@ -473,6 +571,9 @@ static void handle(struct device *d, const struct event *e)
 			break;
 		case LOST:
 			gn_unit_lost(&d->unit, now);
+			break;
+		case FROM_MODEM:
+			gn_unit_modem(&d->unit, e->data, e->len, now);
 			break;
 		case TO_RADIO:
 			gn_unit_bytes(&d->unit, e->data, e->len, now);
@@ -516,6 +617,9 @@ static void run(int64_t until)
 			struct device *d = &device[i];
 
 			handle(d, NULL);
+			if (i >= HOMES) {
+				next = run_modem(d, next);
+			}
 			if (d->powered && gn_unit_next(&d->unit) < next) {
 				next = gn_unit_next(&d->unit);
 			}
@@ -779,7 +883,7 @@ static void ordinary_life(void)
 
 	run(now + 400000); /* until they know of each other */
 	everybody_writes();
-	all_arrive(60000);
+	all_arrive(200000); /* some meet on the powerline, and are repeated after 30 s */
 	assert(device[0].unit.auth.week_hours == 0);
 	for (unsigned i = 0; i < HOMES; i++) { /* the Terminals rest */
 		assert(!device[i].always && status(i)->iface[GN_LINK].neighbours == 1);
@@ -798,8 +902,24 @@ static void ordinary_life(void)
 	for (unsigned i = HOMES; i < UNITS; i++) {
 		boot(&device[i], true);
 	}
-	back = until_links(true, HOMES);
+	run(now + 2000);
+	everybody_writes(); /* so the Adapters hear the Terminals on the mesh, */
+	back = 2000 + until_links(true, HOMES);
 	run(now + 60000);
+	for (unsigned i = HOMES; i < UNITS; i++) { /* and that they have left it */
+		for (unsigned k = 0; k < HOMES; k++) {
+			const struct gn_unit *u = &device[i].unit;
+			struct gn_path path;
+
+			for (unsigned n = 0; n < HOMES; n++) {
+				assert(!gn_router_path(&u->node.router, device[k].unit.auth.address, now, &path) ||
+				       path.iface != GN_MESH ||
+				       memcmp(path.next_hop.b, device[n].unit.auth.address.b, GN_ADDR_SIZE) != 0);
+			}
+		}
+		assert(device[i].unit.node.router.iface[GN_PLC].hop_cost == 4);
+	}
+	all_arrive(400000);
 	everybody_writes();
 	with = all_arrive(400000);
 	printf("unit: 12 messages through the Adapters in %.1f s, without them in %.1f s; %.1f s until the link is given up, "
@@ -845,7 +965,7 @@ static void others(void)
 	assert(linked(2) && device[2].joined == HOMES && !linked(0));
 	/* It has another address than the one this Terminal has at home, and everybody gets to know it. */
 	assert(memcmp(a->unit.auth.address.b, address_of(HOMES + 2).b, 3) == 0 && a->unit.auth.address.b[3] == 3 + 32 + 128);
-	assert(a->unit.node.introduced == false);
+	assert(!a->unit.node.introduced || a->unit.node.announced); /* it does not take the old one for known */
 	run(now + 60000);
 	everybody_writes();
 	all_arrive(400000);
@@ -864,6 +984,68 @@ static void others(void)
 	run(now + 20000);
 	until_links(true, HOMES);
 	assert(memcmp(a->unit.auth.address.b, address_of(HOMES).b, 3) == 0 && a->unit.auth.address.b[3] == 1 + 32 + 128);
+}
+
+/* The homes hear nothing of each other's Wi-Fi: all goes over the powerline. */
+static void powerline(void)
+{
+	int64_t with, first;
+
+	by_hand_now();
+	apart = true;
+	for (unsigned i = 0; i < HOMES; i++) {
+		assert(device[i].home == i && gn_plc_up(&device[HOMES + i].unit.is.adapter.plc, now));
+		if (device[i].joined >= 0 && device[device[i].joined].home != i) {
+			gn_unit_lost(&device[i].unit, now);
+			device[i].joined = -1;
+		}
+	}
+	run(now + 30000);
+	until_links(true, HOMES);
+	everybody_writes(); /* they do not know yet that everything has changed */
+	first = all_arrive(3600000);
+	everybody_writes();
+	everybody_writes();
+	with = all_arrive(300000);
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		assert(!device[i].modem.unasked && !device[i].unit.is.adapter.plc.refused);
+	}
+	/* What the modem has not sent is offered again, and what it has is not. */
+	{
+		struct gn_unit *u = &device[HOMES].unit;
+		struct gn_plc_host *host = &u->is.adapter.plc.host;
+		uint8_t packet[GN_PLC_MAX], again[GN_PLC_MAX];
+		unsigned count;
+		size_t len;
+
+		write_one(0, 1);
+		while (!u->is.adapter.waiting.count || u->is.adapter.plc.sending) {
+			run(now + 1);
+		}
+		count = u->is.adapter.waiting.count;
+		len = host->take(host->ctx, packet);
+		host->done(host->ctx, false);
+		assert(len && u->is.adapter.waiting.count == count);
+		assert(host->take(host->ctx, again) == len && memcmp(packet, again, len) == 0);
+		host->done(host->ctx, true);
+		assert(u->is.adapter.waiting.count == count - 1);
+		all_arrive(300000);
+	}
+	/* One modem dies. The others go on, and its home is reached again when it is back. */
+	device[HOMES + 1].modem.dead = true;
+	write_one(0, 1);
+	write_one(2, 3);
+	from_now_on();
+	run(now + 200000);
+	by_hand_now();
+	assert(received(&device[2].note[device[2].notes - 1]) == 1 && received(&device[0].note[device[0].notes - 1]) == 0);
+	assert(!gn_plc_up(&device[HOMES + 1].unit.is.adapter.plc, now));
+	device[HOMES + 1].modem.dead = false;
+	all_arrive(3600000);
+	printf("unit: over the powerline alone, 12 messages in %.1f s at first, then 24 in %.1f s\n", (double)first / 1000,
+	       (double)with / 1000);
+	apart = false;
+	run(now + 60000);
 }
 
 /* A message to an Adapter is refused, and does not fill anything. */
@@ -890,10 +1072,15 @@ static void chaos(unsigned rounds)
 	from_now_on();
 	loss = 10;
 	forgetful = true;
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		device[i].modem.garbles = 50;
+		device[i].modem.hangs = 200;
+		device[i].modem.forgets = 2;
+	}
 	for (unsigned i = 0; i < rounds; i++) {
 		struct device *d = &device[rnd(UNITS)];
 
-		switch (rnd(9)) {
+		switch (rnd(12)) {
 		case 0:
 		case 1:
 			if (d->powered) {
@@ -927,6 +1114,17 @@ static void chaos(unsigned rounds)
 				}
 			}
 			break;
+		case 7:
+			apart = !apart;
+			break;
+		case 8:
+			d = &device[HOMES + rnd(HOMES)];
+			if (d->powered && rnd(2)) {
+				d->modem.dead = !d->modem.dead;
+			} else if (d->powered) {
+				modem_boot(&d->modem, 1, now);
+			}
+			break;
 		case 6: /* nobody asked */
 			if (d->powered && d->me < HOMES) {
 				add((enum kind)(SCANNED + rnd(3)), d->me, 0);
@@ -952,6 +1150,11 @@ static void chaos(unsigned rounds)
 	loss = 2;
 	forgetful = false;
 	cut_in = 0;
+	apart = false;
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		device[i].modem.garbles = device[i].modem.hangs = device[i].modem.forgets = 0;
+		device[i].modem.dead = !device[i].powered;
+	}
 	for (unsigned i = 0; i < UNITS; i++) {
 		device[i].home = i % HOMES;
 		if (device[i].joined >= 0 && !in_reach(&device[i], &device[device[i].joined])) {
@@ -1130,10 +1333,12 @@ int main(int argc, char **argv)
 	}
 	begin();
 	ordinary_life();
+	powerline();
 	others();
 	chaos(argc > 2 ? (unsigned)atoi(argv[2]) : 400);
 	to_an_adapter();
-	printf("unit: %u messages, %u losses of power while writing, %u frames on the mesh, %u on links, %.1f hours\n", next_what - 1,
-	       cuts, frames, link_frames, (double)now / 3.6e6);
+	printf("unit: %u messages, %u losses of power while writing, %u frames on the mesh, %u on links, "
+	       "%u on the powerline with %u collisions, %.1f hours\n", next_what - 1,
+	       cuts, frames, link_frames, line_frames, collisions, (double)now / 3.6e6);
 	return 0;
 }

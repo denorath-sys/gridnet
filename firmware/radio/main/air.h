@@ -20,7 +20,7 @@ enum happening {
 	SCAN_DONE,
 	LINK_JOINED,
 	LINK_LOST,
-	BYTES, /* data, from the main processor */
+	BYTES, /* data, from the main processor, or in an Adapter from the powerline modem */
 };
 
 struct event {
@@ -44,5 +44,7 @@ void air_leave(void *ctx);
 void air_listen(void *ctx, bool always);
 void air_serve(void *ctx, const char *name, const char *passphrase);
 void air_light(void *ctx, bool on);
+/* The modem's pin has changed: nothing to do, but the emulator cannot see it. */
+void air_pin(char which, bool low);
 
 #endif

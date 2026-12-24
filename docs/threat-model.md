@@ -66,7 +66,7 @@ fallback path should be treated as the more exposed one.
 
 1. **Message integrity and attribution** — that a message from `01.03.07.12` was written by whoever holds `01.03.07.12`.
 2. **Routing correctness** — that traffic reaches its destination rather than an interceptor.
-3. **Availability of the channel** — 2.4–9.6 kbps is scarce; airtime and queue space are exhaustible.
+3. **Availability of the channel** — 4.8 kbps is scarce; airtime and queue space are exhaustible.
 4. **Integrity of distributed code** — Forth applications move peer-to-peer and execute on arrival.
 
 ## Attacks

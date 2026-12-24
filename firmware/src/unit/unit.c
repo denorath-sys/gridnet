@@ -8,6 +8,7 @@
 /* ms */
 #define HOUR (3600 * 1000)
 #define LIGHT_STEP 50
+#define PLC_COST 4 /* docs/channels.md C4 */
 #define PAIRING_TIME 30000 /* after the last word of the main processor about it */
 
 #define U ((struct gn_unit *)ctx)
@@ -18,7 +19,9 @@ static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data,
 {
 	struct gn_unit *u = U;
 
-	if (iface == GN_MESH) {
+	if (iface == GN_PLC) {
+		gn_air_add(&u->is.adapter.waiting, data, len, claim);
+	} else if (iface == GN_MESH) {
 		gn_air_add(&u->mesh, data, len, claim); /* or it is lost, as on the air */
 	} else if (iface == GN_LINK && u->role == GN_TERMINAL) {
 		u->host.link_send(u->host.ctx, NULL, data, len - GN_CRC_SIZE);
@@ -34,6 +37,9 @@ static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data,
 static uint32_t on_airtime(void *ctx, enum gn_interface iface, size_t len)
 {
 	(void)ctx;
+	if (iface == GN_PLC) {
+		return gn_plc_airtime(len);
+	}
 	return iface == GN_LINK ? 200 : 192 + 8 * ((uint32_t)len - GN_CRC_SIZE + 43);
 }
 
@@ -149,6 +155,43 @@ static bool on_keep(void *ctx, const struct gn_pairing_link *own, struct gn_addr
 	return good;
 }
 
+static void on_modem_reset(void *ctx, bool on) { U->host.modem_reset(U->host.ctx, on); }
+static void on_modem_request(void *ctx, bool on) { U->host.modem_request(U->host.ctx, on); }
+static void on_modem_write(void *ctx, const uint8_t *data, size_t len, bool command)
+{
+	U->host.modem_write(U->host.ctx, data, len, command);
+}
+
+static size_t on_take(void *ctx, uint8_t out[GN_PLC_MAX])
+{
+	struct gn_unit *u = U;
+	size_t len;
+	const uint8_t *frame = gn_air_peek(&u->is.adapter.waiting, &u->node, GN_PLC, u->now, &len);
+
+	u->is.adapter.offered = frame != NULL;
+	return frame ? gn_air_unwrap(frame, len, out) : 0;
+}
+
+static void on_done(void *ctx, bool finished)
+{
+	struct gn_unit *u = U;
+
+	if (finished && u->is.adapter.offered) {
+		gn_air_drop(&u->is.adapter.waiting);
+	}
+	u->is.adapter.offered = false;
+}
+
+static void on_heard(void *ctx, const uint8_t *data, size_t len)
+{
+	struct gn_unit *u = U;
+
+	if (u->running) {
+		memcpy(u->packet, data, len); /* at most GN_PLC_MAX, as a packet */
+		gn_node_receive(&u->node, GN_PLC, u->packet, len, u->now);
+	}
+}
+
 /* ---------------------------------- both ---------------------------------- */
 
 #undef U
@@ -186,6 +229,11 @@ static bool start(struct gn_unit *u)
 		.settled = on_settled,
 	};
 	gn_air_clear(&u->mesh);
+	if (u->role == GN_ADAPTER) {
+		gn_air_clear(&u->is.adapter.waiting);
+		u->is.adapter.offered = false;
+		u->is.adapter.on_line = false;
+	}
 	gn_node_init(&u->node, &cfg, u->now);
 	u->linked = false;
 	u->running = memcmp(cfg.address.b, nobody.b, GN_ADDR_SIZE) != 0 &&
@@ -202,6 +250,10 @@ static void run_node(struct gn_unit *u)
 	gn_node_attach(&u->node, GN_MESH, 1, u->now);
 	gn_node_attach(&u->node, GN_LINK, 1, u->now);
 	gn_node_switch(&u->node, GN_LINK, false, u->now);
+	if (u->role == GN_ADAPTER) {
+		gn_node_attach(&u->node, GN_PLC, PLC_COST, u->now);
+		gn_node_switch(&u->node, GN_PLC, false, u->now); /* until the modem works */
+	}
 	gn_storage_resume(&u->storage, &u->node, u->now);
 }
 
@@ -250,6 +302,10 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 		struct gn_pairing_link links[GN_MAX_LINKS];
 		const bool owned = gn_storage_links(&u->storage, links) > 0;
 
+		const struct gn_plc_host modem = {u, on_modem_reset, on_modem_request, on_modem_write, on_take, on_done,
+						  on_heard, on_random};
+
+		gn_plc_init(&u->is.adapter.plc, &modem, now);
 		gn_adapter_init(&u->is.adapter.pairing, gn_auth_public_key(&u->auth), owned ? &links[0] : NULL,
 				&pairing, now);
 		crypto_wipe(links, sizeof(links));
@@ -272,9 +328,11 @@ static void switch_link(struct gn_unit *u, bool up)
 	u->linked = up;
 	if (u->running) {
 		if (u->role == GN_TERMINAL) {
-			gn_node_switch(&u->node, GN_MESH, !up, u->now);
 			if (up) {
 				gn_air_clear(&u->mesh);
+				gn_node_leave(&u->node, GN_MESH, u->now); /* the goodbye goes out nevertheless */
+			} else {
+				gn_node_switch(&u->node, GN_MESH, true, u->now);
 			}
 		}
 		gn_node_switch(&u->node, GN_LINK, up, u->now);
@@ -314,6 +372,12 @@ static void run_adapter(struct gn_unit *u)
 	}
 	u->is.adapter.silent_at = gn_stations_run(&u->is.adapter.stations, u->now);
 	switch_link(u, u->is.adapter.stations.count > 0);
+	if (u->running && gn_plc_up(&u->is.adapter.plc, u->now) != u->is.adapter.on_line) {
+		u->is.adapter.on_line = !u->is.adapter.on_line;
+		gn_node_switch(&u->node, GN_PLC, u->is.adapter.on_line, u->now);
+		gn_air_clear(&u->is.adapter.waiting);
+		u->is.adapter.offered = false;
+	}
 	if (u->now >= u->is.adapter.light_at) {
 		const enum gn_light light = gn_adapter_light(&u->is.adapter.pairing, u->now);
 		const bool lit = light == GN_LIGHT_FREE ? u->linked : light == GN_LIGHT_ON;
@@ -348,6 +412,9 @@ void gn_unit_run(struct gn_unit *u, int64_t now)
 			u->host.mesh_send(u->host.ctx, frame, len);
 		}
 	}
+	if (u->role == GN_ADAPTER) {
+		gn_plc_run(&u->is.adapter.plc, u->is.adapter.waiting.count > 0, now);
+	}
 }
 
 static int64_t earlier(int64_t a, int64_t b)
@@ -370,6 +437,7 @@ int64_t gn_unit_next(const struct gn_unit *u)
 		}
 	} else {
 		at = earlier(at, earlier(u->is.adapter.light_at, u->is.adapter.silent_at));
+		at = earlier(at, gn_plc_next(&u->is.adapter.plc, u->is.adapter.waiting.count > 0));
 	}
 	return at;
 }
@@ -430,6 +498,12 @@ void gn_unit_link(struct gn_unit *u, const uint8_t mac[GN_MAC_SIZE], const uint8
 	if (!hello) {
 		receive(u, GN_LINK, data, len);
 	}
+}
+
+void gn_unit_modem(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now)
+{
+	u->now = now;
+	gn_plc_bytes(&u->is.adapter.plc, data, len, now);
 }
 
 void gn_unit_bytes(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now)

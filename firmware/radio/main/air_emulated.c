@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Espressif's QEMU has no radio. For ../emulator, what goes to it leaves through UART1 instead, to
- * a program on the PC that plays the air. SLIP frames, which begin with a letter for what they
+ * a program on the PC that plays the air. The modem's UART is the other one there, and only its
+ * pins are told of here. SLIP frames, which begin with a letter for what they
  * are. */
 #include <string.h>
 
@@ -140,6 +141,12 @@ void air_listen(void *ctx, bool always)
 	const uint8_t v = always;
 
 	tell('P', &v, 1, NULL, 0);
+}
+void air_pin(char which, bool low)
+{
+	const uint8_t v = low;
+
+	tell(which, &v, 1, NULL, 0);
 }
 void air_light(void *ctx, bool on)
 {

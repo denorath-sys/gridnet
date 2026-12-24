@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Two homes with a Terminal and an Adapter each: four times the real program for the ESP32-C3, in
+/* Two homes with a Terminal and an Adapter each, on one powerline: four times the real program for the ESP32-C3, in
  * Espressif's QEMU, and this on the PC between them. It plays the air, which QEMU does not have,
+ * the modems of the Adapters (../../tests/modem.h) with the powerline,
  * the main processors, with the code they have (../../src/console/screen.c), and the people: they
  * read the light of the Adapter and pull the plug.
  *
@@ -23,6 +24,9 @@
 #include <time.h>
 #include <unistd.h>
 
+/* This PC does not always get to it in time. */
+#define MODEM_TIC 200
+#include "../../tests/modem.h"
 #include "pairing.h"
 #include "screen.h"
 
@@ -47,10 +51,16 @@ static struct unit {
 	uint8_t bytes[256];
 	unsigned replies;
 	uint32_t highest;
+	struct modem modem; /* of an Adapter, whose console it is on */
+	uint8_t said[251]; /* on the powerline, until: */
+	size_t said_len;
+	int64_t begins, ends;
+	bool collided;
 } unit[UNITS];
 
 static const char *qemu, *dir;
-static unsigned on_mesh, on_links;
+static unsigned on_mesh, on_links, on_line, collisions;
+static bool apart; /* no radio reaches from one home to the other */
 static uint16_t least_stack[2] = {UINT16_MAX, UINT16_MAX};
 
 static int64_t now(void)
@@ -164,7 +174,7 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		for (int i = 0; i < UNITS; i++) {
 			const int8_t strength = i % HOMES == u->me % HOMES ? -40 : -65;
 
-			if (i != u->me) {
+			if (i != u->me && (!apart || i % HOMES == u->me % HOMES)) {
 				tell(i, 'm', &strength, 1, f + 1, len - 1);
 			}
 		}
@@ -181,7 +191,7 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		for (int i = HOMES; i < UNITS; i++) {
 			const int8_t strength = i % HOMES == u->me ? -40 : -65;
 
-			if (unit[i].name[0]) {
+			if (unit[i].name[0] && (!apart || i % HOMES == u->me)) {
 				tell(u->me, 'f', &strength, 1, unit[i].name, strlen(unit[i].name) + 1);
 			}
 		}
@@ -214,6 +224,15 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		memcpy(&left, f + 1, 2);
 		least_stack[u->me < HOMES] = left < least_stack[u->me < HOMES] ? left : least_stack[u->me < HOMES];
 		break;
+	case 'R':
+		modem_reset(&u->modem, f[1], now());
+		break;
+	case 'T': /* When it goes up again we may learn too late from here: see pass(). */
+		if (f[1]) {
+			modem_request(&u->modem, false, now());
+			modem_request(&u->modem, true, now());
+		}
+		break;
 	case 'I':
 		u->light = f[1];
 		break;
@@ -221,6 +240,60 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		say("unit %d: frame %02x of %zu bytes?", u->me, f[0], len);
 		break;
 	}
+}
+
+/* -------------------------------- powerline ------------------------------- */
+
+static void to_host(void *ctx, const uint8_t *data, size_t len) { send_all(((struct unit *)ctx)->console, data, len); }
+static uint32_t any(void *ctx, uint32_t below) { return (void)ctx, (uint32_t)rand() % below; }
+
+static void to_line(void *ctx, const uint8_t *data, size_t len, int64_t duration)
+{
+	struct unit *u = ctx;
+
+	on_line++;
+	memcpy(u->said, data, len);
+	u->said_len = len;
+	u->begins = now();
+	u->ends = u->begins + duration;
+	u->collided = false;
+	for (int i = HOMES; i < UNITS; i++) {
+		if (&unit[i] != u && unit[i].ends > u->begins) {
+			unit[i].collided = u->collided = true;
+			collisions++;
+		}
+	}
+}
+
+/* Returns when to come back. */
+static int64_t run_line(int64_t next)
+{
+	for (int i = HOMES; i < UNITS; i++) {
+		struct unit *u = &unit[i];
+
+		for (int k = HOMES; k < UNITS; k++) {
+			struct unit *to = &unit[k];
+
+			if (k == i || !u->ends) {
+				continue;
+			}
+			if (now() >= u->ends) {
+				if (!u->collided && to->ends < u->begins) {
+					modem_heard(&to->modem, u->said, u->said_len);
+				}
+			} else if (now() >= u->begins + 7) {
+				modem_hears(&to->modem, u->ends);
+			}
+		}
+		next = u->ends && u->ends < next ? u->ends : next;
+		if (now() >= u->ends) {
+			u->ends = 0;
+		}
+		modem_run(&u->modem, now());
+		next = modem_next(&u->modem) < next ? modem_next(&u->modem) : next;
+		next = now() + 5 < next && u->ends ? now() + 5 : next;
+	}
+	return next;
 }
 
 /* ----------------------------------- time --------------------------------- */
@@ -241,6 +314,7 @@ static void pass(int ms)
 				next = gn_screen_next(&unit[i].screen) < next ? gn_screen_next(&unit[i].screen) : next;
 			}
 		}
+		next = run_line(next);
 		poll(p, 2 * UNITS, next > now() ? (int)(next - now()) : 0);
 		for (int i = 0; i < UNITS; i++) {
 			struct unit *u = &unit[i];
@@ -248,6 +322,14 @@ static void pass(int ms)
 
 			for (ssize_t k = 0; k < n && i < HOMES; k++) {
 				gn_screen_push(&u->screen, data[k], now());
+			}
+			if (n > 0 && i >= HOMES) {
+				for (ssize_t k = 0; k < n; k++) { /* one by one: there may be something behind a frame */
+					if (data[k] == 2 && !u->modem.in_len) {
+						u->modem.asked = false;
+					}
+					modem_bytes(&u->modem, &data[k], 1, now());
+				}
 			}
 			n = p[2 * i + 1].revents & POLLIN ? read(u->air, data, sizeof(data)) : 0;
 			for (ssize_t k = 0; k < n; k++) {
@@ -306,6 +388,10 @@ static void plug_in(struct unit *u)
 	u->console = accept4(u->listener[0], NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
 	u->air = accept4(u->listener[1], NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
 	assert(u->console >= 0 && u->air >= 0);
+	if (u->me >= HOMES) {
+		u->modem = (struct modem){.ctx = u, .to_host = to_host, .on_line = to_line, .random = any};
+		modem_power(&u->modem, now());
+	}
 }
 
 static void unplug(struct unit *u)
@@ -313,6 +399,8 @@ static void unplug(struct unit *u)
 	kill(u->qemu, SIGKILL);
 	waitpid(u->qemu, NULL, 0);
 	u->qemu = 0;
+	u->modem.dead = true;
+	u->ends = 0;
 	close(u->console);
 	close(u->air);
 	u->console = u->air = -1;
@@ -577,11 +665,14 @@ int main(int argc, char **argv)
 		plug_in(&unit[i]);
 	}
 	until_links(true);
+	apart = true;
+	letters("through the powerline alone", 3, 0);
+	apart = false;
 	letters("while somebody pulls plugs 5 times", 15, 5);
 	for (int i = 0; i < UNITS; i++) {
 		say("%s %d has started %u times", i < HOMES ? "terminal" : "adapter", i % HOMES, unit[i].starts);
 	}
-	say("%u frames on the mesh, %u on links", on_mesh, on_links);
+	say("%u frames on the mesh, %u on links, %u on the powerline with %u collisions", on_mesh, on_links, on_line, collisions);
 	say("of their stacks, %u and %u bytes were never used", least_stack[1], least_stack[0]);
 	assert(least_stack[0] > 2048 && least_stack[1] > 2048);
 	stop_all();

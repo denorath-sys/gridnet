@@ -83,12 +83,12 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 | Adapter's board | ✅ Schematic and four-layer layout done, no design rule errors. Waits for a human look at the analogue copper, a part for one ferrite (`FB1`), and the mains clearances checked against the standard |
 | Keyboard board | ✅ Drawn and routed, KiCad's design rules pass. None made yet |
 | Protocol | ✅ Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
-| Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi: Terminals and Adapters pair and exchange messages on emulated chips |
+| Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
-| Firmware: still missing | 📋 ST7580 driver, Bluetooth |
+| Firmware: still missing | 📋 Bluetooth |
 | Case | 📋 Only the outer size is estimated |
 | Prototype | 📋 **The next step** |
-| Transmit level | 🔄 The limit for the bands in use has to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
+| Transmit level | 🔄 Set to about 0.94 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
 | Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. A prototype has to tell |
 
 The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-arch.md`](docs/firmware-arch.md) and the README of each board.
@@ -116,7 +116,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 
 | | |
 |---|---|
-| **Powerline modem** | ST7580, 95–140 kHz (CENELEC bands B and C) |
+| **Powerline modem** | ST7580 at 110 kHz (CENELEC band B), 4800 bit/s |
 | **Wireless** | ESP32-C3. The Terminal reaches it by Wi-Fi, once [paired](docs/pairing.md) by a code that its light flashes |
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. In a power cut: USB-C from the Terminal |
 | **Protection** | TVS P6KE250CA and MOV S20K275 |
@@ -208,8 +208,8 @@ It needs a C compiler and Python 3; see [`firmware/README.md`](firmware/README.m
 
 GRIDNET puts a low-voltage signal on the mains through a transformer. It does not energise the wire.
 
-- **The signal is small.** For the bands in use, EN 50065-1 appears to allow general equipment 1.26 Vrms. The ST7580 could deliver 4.95 Vrms, so the firmware has to turn it down; the driver that does so is not written yet.
-- **It sits at 95–140 kHz**, some 2000 to 3000 times the grid frequency, where household power supplies filter it out. Smart meters and HomePlug work in the same way.
+- **The signal is small.** For the band in use, EN 50065-1 appears to allow general equipment 1.26 Vrms. The ST7580 could deliver 4.95 Vrms, so the firmware turns it down to about 0.94. That is calculated, not measured yet.
+- **It sits at 110 kHz**, 2200 times the grid frequency, where household power supplies filter it out. Smart meters and HomePlug work in the same way.
 - **Galvanic isolation is what protects the user.** The ST7580 reaches the line only through the coupling transformer, and the HLK-5M05 is an isolated supply. The USB-C cable to the Terminal sits on that isolated secondary, and people touch it while the Adapter is in a wall socket.
 - **Two protection layers**: TVS (P6KE250CA) for transients, MOV (S20K275) for sustained overvoltage.
 
@@ -250,7 +250,7 @@ They are listed here so that nobody has to discover them.
 
 - Someone to **review the boards** before they are made, above all the analogue part around the ST7580
 - Anyone with **field experience in powerline communication**
-- **Firmware developers**: Zephyr on RISC-V, ESP32-C3, the ST7580 driver
+- **Firmware developers**: Zephyr on RISC-V, ESP32-C3
 - People who would **run a node in their building**
 
 Open an [issue](../../issues), or see [`CONTRIBUTING.md`](CONTRIBUTING.md).

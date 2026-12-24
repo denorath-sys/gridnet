@@ -375,6 +375,9 @@ static void one_round(int round)
 		if (rnd(100) == 0) {
 			gn_node_switch(n, (enum gn_interface)rnd(GN_INTERFACES), rnd(3), now);
 		}
+		if (rnd(200) == 0) {
+			gn_node_leave(n, (enum gn_interface)rnd(GN_INTERFACES), now);
+		}
 		if (rnd(40) == 0) {
 			const bool was_owed = owed;
 

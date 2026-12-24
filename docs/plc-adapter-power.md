@@ -263,7 +263,7 @@ Open questions
   recorded in `docs/plc-coupling.md` in case it is ever wanted.
 - ~~**Which CENELEC band to use.**~~ Closed. A-band is not available to this
   project; B (95–125 kHz) and C (125–140 kHz) are, the ST7580 covers them, and
-  `docs/protocol.md` now specifies them throughout. Board 1's coupling network
+  `docs/protocol.md` first specified both, and only B since the driver was written. Board 1's coupling network
   is tuned for that band (`docs/plc-coupling.md`), so the choice is committed
   in hardware rather than only on paper. What is still open is the
   conducted-emission sweep that any EN 50065-1 claim depends on.

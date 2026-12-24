@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Runs the real programs of the ESP32-C3 against each other: see street.c. About three minutes.
+# Runs the real programs of the ESP32-C3 against each other: see street.c. About four minutes.
 #     firmware/radio/emulator/run.sh <the directory of ../build.sh>
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

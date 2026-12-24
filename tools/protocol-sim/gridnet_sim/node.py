@@ -235,6 +235,11 @@ class Node:
         (self._down.discard if up else self._down.add)(medium.name)
         self.router.switch(medium, up)
 
+    def leave(self, medium: Medium) -> None:
+        """We switch it off ourselves, and tell those who are there."""
+        self.router.leave(medium)
+        self._down.add(medium.name)
+
     def attach_wifi(self, medium: Medium) -> None:
         """Attach a WiFi mesh medium after construction — used by scenarios
         that build the PLC segment first and add the mesh afterwards."""

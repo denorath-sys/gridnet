@@ -417,7 +417,7 @@ static void answer(struct gn_router *r, struct gn_destination *d, int i, int64_t
 void gn_router_route(struct gn_router *r, const struct gn_packet *pkt, enum gn_interface iface, int64_t now)
 {
 	struct gn_router_interface *in = &r->iface[iface];
-	const struct gn_destination *via = find(r, pkt->src);
+	struct gn_destination *via = find(r, pkt->src);
 
 	if (!audible(via, iface, now)) {
 		return; /* there was no room for this neighbour, so none for what it knows */
@@ -437,6 +437,10 @@ void gn_router_route(struct gn_router *r, const struct gn_packet *pkt, enum gn_i
 			continue;
 		}
 		d = find(r, addr);
+		if (d == via && cost >= GN_COST_INFINITY) { /* it says goodbye (R11) */
+			forget_neighbour(r, d, iface, now);
+			return;
+		}
 		if (d) {
 			stand_down(r, d, cost, iface, now);
 		}
@@ -733,6 +737,14 @@ void gn_router_switch(struct gn_router *r, enum gn_interface iface, bool up, int
 		if (f->announce_at == GN_NEVER) {
 			f->announce_at = now + r->cb.random(r->cb.ctx, (uint32_t)TRIGGER_DELAY_MIN);
 		}
+	}
+}
+
+void gn_router_leave(struct gn_router *r, enum gn_interface iface, int64_t now)
+{
+	if (is_up(r, iface)) {
+		say_unreachable(r, iface, r->address, now);
+		gn_router_switch(r, iface, false, now);
 	}
 }
 

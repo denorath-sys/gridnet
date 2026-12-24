@@ -170,6 +170,13 @@ class Router:
         for memory in (iface.advertised, iface.withdrawn, iface.wanted, iface.pending, iface.answers):
             memory.clear()
 
+    def leave(self, medium: Medium) -> None:
+        """We switch it off ourselves, so we can say so (R11). Otherwise the
+        others would go on sending there until we are stale."""
+        if self._interface(medium).up:
+            self._send(medium, MessageType.ROUTE, pack_route_entries([(self.address, COST_INFINITY)]))
+            self.switch(medium, False)
+
     # ------------------------------------------------------------------ #
     # What is reachable
     # ------------------------------------------------------------------ #
@@ -271,6 +278,9 @@ class Router:
                     iface.announce_scheduled = True
                     self.sim.schedule(self._rng.uniform(0, TRIGGER_DELAY_MIN), lambda: self._answer_for_ourselves(iface))
                 continue
+            if addr == pkt.src and cost >= COST_INFINITY:  # it says goodbye (R11)
+                self._forget_neighbour(addr, iface)
+                return
             self._stand_down(addr, cost, iface)
             total = cost + medium.hop_cost
             if total < COST_INFINITY:

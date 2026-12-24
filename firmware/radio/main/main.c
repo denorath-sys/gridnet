@@ -28,6 +28,16 @@
 #endif
 
 #define CONSOLE UART_NUM_0
+#ifdef CONFIG_GRIDNET_EMULATED
+#define MODEM UART_NUM_0
+#else
+#define MODEM UART_NUM_1
+#endif
+/* As they are called on the board, where ours is the modem's TXD and RXD (hardware/pcb/plc-board). */
+#define MODEM_TXD GPIO_NUM_4
+#define MODEM_RXD GPIO_NUM_5
+#define MODEM_RESETN GPIO_NUM_6
+#define MODEM_T_REQ GPIO_NUM_7
 #define LIGHT GPIO_NUM_8 /* the Adapter's, on when low */
 #define STACK 10240
 #define LONGEST_WAIT 3000 /* ms: the watchdog wants to hear from us */
@@ -93,8 +103,10 @@ static void on_restart(void *ctx)
 	esp_restart();
 }
 
+/* Whoever is at the other end asks or sends again if something is lost. */
 static void listen_to_uart(void *arg)
 {
+	const uart_port_t port = ROLE == GN_ADAPTER ? MODEM : CONSOLE;
 	static uint8_t data[AIR_FRAME_MAX];
 	uart_event_t e;
 
@@ -103,12 +115,12 @@ static void listen_to_uart(void *arg)
 			continue;
 		}
 		if (e.type == UART_FIFO_OVF || e.type == UART_BUFFER_FULL) {
-			uart_flush_input(CONSOLE); /* the main processor asks again */
+			uart_flush_input(port);
 			xQueueReset(uart_events);
 			continue;
 		}
 		for (;;) {
-			const int len = uart_read_bytes(CONSOLE, data, sizeof(data), 0);
+			const int len = uart_read_bytes(port, data, sizeof(data), 0);
 
 			if (len <= 0) {
 				break;
@@ -118,10 +130,10 @@ static void listen_to_uart(void *arg)
 	}
 }
 
-static void begin_uart(void)
+static void begin_uart(uart_port_t port, int baud, int tx, int rx)
 {
 	const uart_config_t cfg = {
-		.baud_rate = 115200,
+		.baud_rate = baud,
 		.data_bits = UART_DATA_8_BITS,
 		.parity = UART_PARITY_DISABLE,
 		.stop_bits = UART_STOP_BITS_1,
@@ -129,10 +141,10 @@ static void begin_uart(void)
 		.source_clk = UART_SCLK_XTAL,
 	};
 
-	/* With room for what is said to the main processor, so that nobody waits for it. */
-	ESP_ERROR_CHECK(uart_driver_install(CONSOLE, 1024, 2048, 16, &uart_events, ESP_INTR_FLAG_IRAM));
-	ESP_ERROR_CHECK(uart_param_config(CONSOLE, &cfg));
-	ESP_ERROR_CHECK(uart_set_pin(CONSOLE, GPIO_NUM_21, GPIO_NUM_20, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+	/* With room for what we say, so that nobody waits for it. */
+	ESP_ERROR_CHECK(uart_driver_install(port, 1024, 2048, 16, &uart_events, ESP_INTR_FLAG_IRAM));
+	ESP_ERROR_CHECK(uart_param_config(port, &cfg));
+	ESP_ERROR_CHECK(uart_set_pin(port, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 	ESP_ERROR_CHECK(xTaskCreate(listen_to_uart, "uart", 3072, NULL, 12, NULL) == pdPASS ? ESP_OK : ESP_FAIL);
 }
 
@@ -140,6 +152,41 @@ static void on_light(void *ctx, bool on)
 {
 	gpio_set_level(LIGHT, !on);
 	air_light(ctx, on);
+}
+
+/* What makes the modem do something is a low level. */
+static void on_modem_reset(void *ctx, bool on)
+{
+	gpio_set_level(MODEM_RESETN, !on);
+	air_pin('R', on);
+}
+
+static void on_modem_request(void *ctx, bool on)
+{
+	gpio_set_level(MODEM_T_REQ, !on);
+	air_pin('T', on);
+}
+
+static void on_modem_write(void *ctx, const uint8_t *data, size_t len, bool command)
+{
+	if (command) {
+		uart_write_bytes(MODEM, data, 1);
+		uart_wait_tx_done(MODEM, pdMS_TO_TICKS(20)); /* it takes 0.2 */
+		on_modem_request(ctx, false);
+		data++;
+		len--;
+	}
+	uart_write_bytes(MODEM, data, len);
+}
+
+static void begin_modem(void)
+{
+	const gpio_config_t pins = {.pin_bit_mask = 1ull << MODEM_RESETN | 1ull << MODEM_T_REQ, .mode = GPIO_MODE_OUTPUT};
+
+	gpio_set_level(MODEM_RESETN, 0);
+	gpio_set_level(MODEM_T_REQ, 1);
+	ESP_ERROR_CHECK(gpio_config(&pins));
+	begin_uart(MODEM, 57600, MODEM_RXD, MODEM_TXD);
 }
 
 static void begin_light(void)
@@ -178,6 +225,10 @@ static void happened(const struct event *e)
 	case BYTES:
 		gn_unit_bytes(&unit, e->data, e->len, now());
 		break;
+#else
+	case BYTES:
+		gn_unit_modem(&unit, e->data, e->len, now());
+		break;
 #endif
 	default:
 		break;
@@ -200,6 +251,9 @@ static void everything(void *arg)
 		.restart = on_restart,
 		.serve = air_serve,
 		.light = on_light,
+		.modem_reset = on_modem_reset,
+		.modem_request = on_modem_request,
+		.modem_write = on_modem_write,
 	};
 
 	ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
@@ -239,7 +293,9 @@ void app_main(void)
 	/* Before the first random number. */
 	air_begin(ROLE == GN_ADAPTER);
 	if (ROLE == GN_TERMINAL) {
-		begin_uart();
+		begin_uart(CONSOLE, 115200, GPIO_NUM_21, GPIO_NUM_20);
+	} else {
+		begin_modem();
 	}
 	if (xTaskCreate(everything, "gridnet", STACK, NULL, 5, NULL) != pdPASS) {
 		abort();

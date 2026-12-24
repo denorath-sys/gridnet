@@ -10,10 +10,10 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 |---|---|
 | Technology | PLC (Powerline Communication) |
 | Chip | ST7580 (STMicroelectronics) |
-| Standard | CENELEC EN50065, bands B+C (A-band is utility-only, see [`electrical-safety.md`](electrical-safety.md)) |
-| Frequency | 95–140 kHz — the ST7580 covers 9–148 kHz, but Board 1's coupling network is tuned for B+C and changing that means changing four component values ([`plc-coupling.md`](plc-coupling.md)) |
-| Modulation | OFDM / FSK |
-| Typical data rate | 2.4–9.6 kbps |
+| Standard | CENELEC EN50065, band B (A-band is utility-only, see [`electrical-safety.md`](electrical-safety.md)) |
+| Frequency | 110 kHz, some 19 kHz wide. Why not the band C: [`electrical-safety.md`](electrical-safety.md) |
+| Modulation | B-PSK with error correction (`TX_GAIN` 18) |
+| Data rate | 4800 bit/s: 251 bytes take 0.43 s, and 0.05 more to get into the modem and out of it. The figures for airtime in these documents still assume 2400 |
 | Second interface | ESP32-C3 Wi-Fi 2.4GHz mesh — not a fallback, see [`channels.md`](channels.md) |
 
 ## Packet Format
@@ -24,6 +24,7 @@ GRIDNET uses a custom lightweight protocol designed for low-bandwidth, high-late
 ```
 
 - Header and CRC: 21 bytes, 25 on air with preamble and sync
+- **On the powerline** the ST7580 has a preamble, a sync word and a length of its own: it is given `LEN` to `CRC16`, and `AA AA AA 55` is not sent
 - `LEN` to `CRC16` is at most **251 bytes**, so the maximum payload is **230 bytes, or 166 if signed**
 - Multi-byte fields are big-endian
 - `CRC16` is CRC-16/CCITT-FALSE (polynomial `0x1021`, initial value `0xFFFF`, not reflected, no final XOR) over `LEN` up to but not including itself
@@ -161,7 +162,7 @@ The Adapter gets its address when the two are paired ([`pairing.md`](pairing.md)
 - Store-and-forward: if the destination is unreachable, the sender keeps the message for up to 7 days, across reboots. At most 32 messages wait at a time; the next is refused, and the user told
 - Retries: four after 30 s each, then after 1, 2, 4, 8 and from there on every 16 minutes, each plus up to 10% random. A signed packet from the destination, an `ACK` from it or a new route to it starts the schedule over, with the first attempt within 5 s but not less than 30 s after the last
 - Every device forwards for others automatically. A message received twice is acknowledged twice and shown once
-- CSMA/CA collision avoidance: listen before transmit, back off if channel busy
+- On the powerline a station asks its modem before each packet whether the line is free. After anything heard, sent, or found in the way it waits 20 ms and a random part of 0.6 s more; after a silence, a random part of 0.2 s. With eight stations that always have something to send, 81% of packets of 100 bytes get through undamaged, and 53% of the longest
 
 ### ROUTE Packet (since REV 0.7)
 
@@ -234,10 +235,10 @@ Earlier revisions specified a 24V "inverter mode" and an inverter master electio
 
 ## Electrical Safety
 
-- **Signal level:** bounded by EN 50065-1. The ST7580 can deliver 4.95 Vrms, but the limit for the bands B and C appears to be 1.26 Vrms, so the driver has to turn it down with `TX_GAIN`. See [`electrical-safety.md`](electrical-safety.md).
+- **Signal level:** bounded by EN 50065-1. The ST7580 can deliver 4.95 Vrms, but the limit appears to be 1.26 Vrms, so the driver turns it down to about 0.94 with `TX_GAIN`. See [`electrical-safety.md`](electrical-safety.md).
 - **Nothing is injected onto the wire** — GRIDNET signals, it does not energise.
 - **Frequency:** consumer electronics naturally filter the CENELEC band.
-- **Band allocation:** A-band (9–95 kHz) is for electricity suppliers; general equipment belongs in 95–148.5 kHz. GRIDNET uses B (95–125 kHz) and C (125–140 kHz) — C requires an access protocol, which is the CSMA/CA above. D (140–148.5 kHz) is reserved for alarm and security systems and is not used. The hardware now commits to this: see [`plc-coupling.md`](plc-coupling.md). What remains open is the measurement — harmonic suppression is inherently tighter in B+C than in the A band, and no EN 50065-1 conformance claim is justified before a conducted-emission sweep on a prototype.
+- **Band allocation:** A-band (9–95 kHz) is for electricity suppliers; general equipment belongs in 95–148.5 kHz. GRIDNET uses B (95–125 kHz) only: C (125–140 kHz) wants an access protocol that the ST7580 cannot do, and D (140–148.5 kHz) is reserved for alarm and security systems. What remains open is the measurement — harmonic suppression is inherently tighter in B than in the A band, and no EN 50065-1 conformance claim is justified before a conducted-emission sweep on a prototype.
 - **Galvanic isolation:** the ST7580 reaches the line only through the coupling transformer, and the Terminal's USB-C cable sits on the isolated secondary.
 
 ## Forth Application Protocol
@@ -294,4 +295,4 @@ in the simulator only:
 
 ---
 
-Last updated: 2026 — REV 0.13
+Last updated: 2026 — REV 0.14
