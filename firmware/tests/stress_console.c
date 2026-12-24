@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "console.h"
+#include "disk.h"
+#include "post.h"
 #include "screen.h"
 
 #define DEVICES 3
@@ -37,13 +39,6 @@ struct line {
 struct sent {
 	uint32_t what; /* written into the text */
 	unsigned whom;
-	uint32_t seq; /* 0: it has none yet */
-	bool settled, acknowledged;
-};
-
-struct received {
-	uint32_t id, seq, what;
-	struct gn_addr src;
 };
 
 struct device {
@@ -60,17 +55,16 @@ struct device {
 	struct line to_radio, to_screen;
 	/* the main processor */
 	struct gn_screen screen;
+	struct gn_archive archive;
+	struct gn_post post;
 	uint8_t news;
-	uint32_t mail_id; /* stored, to be removed */
-	uint32_t told;	  /* stored, to be confirmed */
 	struct gn_reply last;
 	uint8_t last_bytes[256];
 	unsigned replies, lives, silences;
-	/* in its flash */
+	struct disk disk;
+	/* What the user remembers, to compare with the archive. */
 	struct sent sent[NOTES_MAX];
 	unsigned sent_count;
-	struct received received[NOTES_MAX];
-	unsigned received_count;
 };
 
 static struct device device[DEVICES];
@@ -80,7 +74,7 @@ static uint32_t noise;   /* one byte in so many is hit; 0: none */
 static uint32_t air_loss; /* percent */
 static bool forged; /* the UART carries what nobody sent */
 static bool by_hand;	 /* the test asks, not the program below */
-static unsigned radio_reboots, screen_reboots, cuts, paired;
+static unsigned radio_reboots, screen_reboots, screen_cuts, cuts, paired, checked, troubles;
 static struct {
 	unsigned from;
 	bool pairing;
@@ -347,75 +341,6 @@ static uint32_t what_of(unsigned from, unsigned to, unsigned count)
 	return from << 24 | to << 16 | count / 2;
 }
 
-static uint32_t highest_seq(const struct device *d)
-{
-	uint32_t highest = 0;
-
-	for (unsigned i = 0; i < d->sent_count; i++) {
-		highest = d->sent[i].seq > highest ? d->sent[i].seq : highest;
-	}
-	return highest;
-}
-
-static struct sent *unsent(struct device *d)
-{
-	for (unsigned i = 0; i < d->sent_count; i++) {
-		if (!d->sent[i].seq) {
-			return &d->sent[i];
-		}
-	}
-	return NULL;
-}
-
-/* What docs/console.md tells the main processor to do. */
-static void ask_next(struct device *d)
-{
-	struct sent *m = unsent(d);
-	uint8_t text[40];
-	size_t len;
-
-	if (by_hand || gn_screen_busy(&d->screen)) {
-		return;
-	}
-	if (m) {
-		text_for(text, m->what, &len);
-		assert(gn_screen_send(&d->screen, highest_seq(d), address_of(m->whom), GN_MSG, m->what & 1, text, len,
-				      now));
-	} else if (d->mail_id) {
-		gn_screen_remove(&d->screen, d->mail_id, now);
-	} else if (d->told) {
-		gn_screen_told(&d->screen, d->told, now);
-	} else if (d->news & GN_NEWS_MAIL) {
-		gn_screen_fetch(&d->screen, 0, now);
-	} else if (d->news & GN_NEWS_OUTCOME) {
-		gn_screen_ask(&d->screen, GN_OUTCOME, now);
-	} else if (d->news & GN_NEWS_STATUS) {
-		gn_screen_ask(&d->screen, GN_STATUS, now);
-	} else {
-		d->news = 0;
-	}
-}
-
-static void on_mail(struct device *d, const struct gn_mail *m)
-{
-	struct received r = {m->id, m->seq, 0, m->src};
-	uint8_t text[40];
-	size_t len;
-
-	d->mail_id = m->id;
-	for (unsigned i = 0; i < d->received_count; i++) {
-		if (d->received[i].id == m->id && d->received[i].seq == m->seq) {
-			return; /* we had stored it, but not removed */
-		}
-	}
-	assert(m->type == GN_MSG && m->trust == GN_TRUST_PINNED);
-	r.what = (uint32_t)m->text[0] | (uint32_t)m->text[1] << 8 | (uint32_t)m->text[2] << 16 |
-		 (uint32_t)m->text[3] << 24;
-	text_for(text, r.what, &len);
-	assert(m->len == len && memcmp(text, m->text, len) == 0);
-	d->received[d->received_count++] = r;
-}
-
 static void on_reply(void *ctx, const struct gn_reply *r)
 {
 	struct device *d = ctx;
@@ -430,65 +355,15 @@ static void on_reply(void *ctx, const struct gn_reply *r)
 		memcpy(d->last_bytes, d->screen.line.buf, sizeof(d->screen.line.buf));
 		return;
 	}
-	switch (r->kind) {
-	case GN_SEND:
-		if (r->status == GN_FULL) {
-			d->news |= GN_NEWS_OUTCOME; /* nothing else helps */
-			gn_screen_ask(&d->screen, GN_OUTCOME, now);
-			return;
-		}
-		assert(r->status == GN_OK);
-		for (unsigned i = 0; i < d->sent_count; i++) {
-			assert(d->sent[i].seq != r->is.seq);
-		}
-		unsent(d)->seq = r->is.seq;
-		break;
-	case GN_NEXT:
-		if (r->status == GN_OK) {
-			on_mail(d, &r->is.mail);
-		} else {
-			assert(r->status == GN_NONE);
-			d->news &= (uint8_t)~GN_NEWS_MAIL;
-		}
-		break;
-	case GN_REMOVE:
-		d->mail_id = 0;
-		break;
-	case GN_OUTCOME:
-		if (r->status == GN_OK) {
-			unsigned i = 0;
-
-			while (i < d->sent_count && d->sent[i].seq != r->is.outcome.seq) {
-				i++;
-			}
-			assert(i < d->sent_count);
-			d->sent[i].settled = true;
-			d->sent[i].acknowledged = r->is.outcome.acknowledged;
-			d->told = r->is.outcome.seq;
-			gn_screen_told(&d->screen, d->told, now); /* also while the outbox is full */
-			return;
-		}
-		d->news &= (uint8_t)~GN_NEWS_OUTCOME;
-		break;
-	case GN_TOLD:
-		d->told = 0;
-		break;
-	case GN_STATUS:
-		assert(r->status == GN_OK && memcmp(r->is.status.address.b, address_of(d->me).b, 4) == 0);
-		d->news &= (uint8_t)~GN_NEWS_STATUS;
-		break;
-	default:
-		assert(false);
-	}
-	ask_next(d);
+	assert(gn_post_reply(&d->post, r, now));
 }
 
 static void on_news(void *ctx, uint8_t news)
 {
 	struct device *d = ctx;
 
-	d->news = by_hand ? news : d->news | (news & (GN_NEWS_MAIL | GN_NEWS_OUTCOME | GN_NEWS_STATUS));
-	ask_next(d);
+	d->news = news;
+	gn_post_news(&d->post, news);
 }
 
 static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust trust, const uint8_t *text, size_t len)
@@ -509,15 +384,44 @@ static void on_mismatch(void *ctx, uint8_t version)
 	assert(noise || forged);
 }
 
+static uint32_t on_time(void *ctx)
+{
+	(void)ctx;
+	return (uint32_t)(now / 1000);
+}
+
+static bool on_installed(void *ctx, const struct gn_app_name *app)
+{
+	(void)ctx, (void)app;
+	return true;
+}
+
+static void on_changed(void *ctx, uint8_t box)
+{
+	(void)ctx;
+	assert(box < GN_BOXES || box == GN_NO_BOX);
+}
+
+static void on_trouble(void *ctx, bool trouble)
+{
+	struct device *d = ctx;
+
+	assert(!trouble || d->disk.cut == 0 || d->disk.broken);
+	troubles += trouble;
+}
+
 static void boot_screen(struct device *d)
 {
 	const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
+	const struct gn_post_callbacks post = {d, on_time, on_installed, on_changed, on_trouble};
+	const struct gn_fs fs = disk_fs(&d->disk);
 
 	d->news = 0;
-	d->mail_id = 0;
-	d->told = 0;
+	d->disk.cut = -1;
+	d->disk.broken = false;
+	assert(gn_archive_load(&d->archive, &fs));
 	gn_screen_init(&d->screen, &cb, now);
-	ask_next(d);
+	gn_post_init(&d->post, &d->archive, &d->screen, &post);
 }
 
 /* ---------------------------------- time ---------------------------------- */
@@ -558,6 +462,14 @@ static void run(int64_t until)
 				gn_screen_push(&d->screen, byte, now);
 			}
 			gn_screen_run(&d->screen, now);
+			if (!by_hand) {
+				gn_post_run(&d->post, now);
+				if (d->disk.cut == 0) { /* the power has failed in the middle of storing */
+					screen_cuts++;
+					d->to_screen.from = d->to_screen.to;
+					boot_screen(d);
+				}
+			}
 			quiet = quiet && d->to_radio.from == d->to_radio.to;
 			next = gn_console_next(&d->console) < next ? gn_console_next(&d->console) : next;
 			next = gn_screen_next(&d->screen) < next ? gn_screen_next(&d->screen) : next;
@@ -587,6 +499,7 @@ static const struct gn_reply *answer(struct device *d, bool asked)
 static void power_on(void)
 {
 	for (unsigned i = 0; i < DEVICES; i++) {
+		disk_clear(&device[i].disk);
 		memset(&device[i], 0, sizeof(device[i]));
 		memset(device[i].chip, 0xFF, sizeof(device[i].chip));
 		device[i].me = i;
@@ -616,30 +529,62 @@ static void address_devices(void)
 	       DEVICES - 1);
 }
 
+/* How often `what` is in the archive of `d`, received (or sent and acknowledged). */
+static unsigned in_archive(struct device *d, unsigned peer, uint32_t what, bool own)
+{
+	const uint8_t box = gn_archive_find(&d->archive, address_of(peer));
+	struct gn_letter l;
+	uint8_t text[GN_LETTER_MAX], expected[40];
+	size_t len;
+	unsigned found = 0;
+
+	text_for(expected, what, &len);
+	for (unsigned i = 0; gn_archive_letter(&d->archive, box, i, &l, text); i++) {
+		found += l.state == (own ? GN_LETTER_DELIVERED : GN_LETTER_RECEIVED) && l.len == len &&
+			 !memcmp(text, expected, len);
+		assert(own || l.state != GN_LETTER_RECEIVED || l.trust == GN_TRUST_PINNED);
+	}
+	return found;
+}
+
 /* Messages in all directions while everything goes wrong. */
 static void messages(unsigned count, uint32_t reboots)
 {
-	unsigned written = 0, open = 1;
+	unsigned written = 0, open = 1, whose;
 
 	by_hand = false;
-	for (unsigned i = 0; i < DEVICES; i++) {
-		ask_next(&device[i]);
-	}
 	for (int64_t round = 0; open; round++) {
 		assert(round < 200000);
-		if (written < count && rnd(12) == 0) {
-			struct device *d = &device[rnd(DEVICES)];
+		if (written < count && rnd(12) == 0 && !device[whose = rnd(DEVICES)].disk.broken) {
+			struct device *d = &device[whose];
 			const unsigned whom = (d->me + 1 + rnd(DEVICES - 1)) % DEVICES;
 			unsigned before = 0;
+			uint8_t text[40];
+			size_t len;
 
 			for (unsigned i = 0; i < d->sent_count; i++) {
 				before += d->sent[i].whom == whom;
 			}
-			memset(&d->sent[d->sent_count], 0, sizeof(d->sent[0]));
-			d->sent[d->sent_count].whom = whom;
-			d->sent[d->sent_count++].what = what_of(d->me, whom, before);
-			ask_next(d);
-			written++;
+			text_for(text, what_of(d->me, whom, before), &len);
+			const uint32_t number = d->archive.number;
+			struct gn_letter l;
+			uint8_t stored[GN_LETTER_MAX];
+			bool ok = gn_archive_compose(&d->archive, address_of(whom), text[0] & 1, 0, text, len);
+
+			if (!ok && d->disk.cut == 0) { /* stored or not, the archive says which */
+				screen_cuts++;
+				d->to_screen.from = d->to_screen.to;
+				boot_screen(d);
+				ok = gn_archive_letter(&d->archive, gn_archive_find(&d->archive, address_of(whom)), 0, &l,
+						       stored) &&
+				     l.number > number && l.state == GN_LETTER_UNSENT && l.len == len &&
+				     !memcmp(stored, text, len);
+			}
+			if (ok) {
+				d->sent[d->sent_count].whom = whom;
+				d->sent[d->sent_count++].what = what_of(d->me, whom, before);
+				written++;
+			}
 		}
 		if (reboots && written < count) {
 			struct device *d = &device[rnd(DEVICES)];
@@ -650,6 +595,10 @@ static void messages(unsigned count, uint32_t reboots)
 				screen_reboots++;
 			}
 			if (rnd(reboots) == 0) {
+				d->disk.cut = 1 + rnd(10);
+			}
+			d->disk.broken = d->disk.broken ? rnd(20) : rnd(reboots) == 0;
+			if (rnd(reboots) == 0) {
 				cut_in = 1 + rnd(6);
 			}
 			if (rnd(reboots) == 0) {
@@ -659,18 +608,27 @@ static void messages(unsigned count, uint32_t reboots)
 			}
 		} else {
 			cut_in = 0;
+			for (unsigned i = 0; i < DEVICES; i++) {
+				device[i].disk.cut = -1;
+				device[i].disk.broken = false;
+			}
 		}
 		run(now + (rnd(4) ? rnd(30) : rnd(20000)));
+		for (unsigned i = 0; i < DEVICES; i++) { /* nobody writes while the power is off */
+			if (device[i].disk.cut == 0) {
+				boot_screen(&device[i]);
+			}
+		}
 		open = written < count;
 		for (unsigned i = 0; i < DEVICES; i++) {
-			for (unsigned k = 0; k < device[i].sent_count; k++) {
-				open |= !device[i].sent[k].settled;
+			for (unsigned k = 0; k < GN_BOXES; k++) {
+				open |= device[i].archive.box[k].pending > 0;
 			}
 		}
 	}
-	run(now + 60000);
+	run(now + 120000);
 	for (unsigned i = 0; i < DEVICES; i++) {
-		const struct device *d = &device[i];
+		struct device *d = &device[i];
 
 		assert(d->node.outbox_count == 0 && d->console.outcomes == 0);
 		assert(!(d->console.news & (GN_NEWS_MAIL | GN_NEWS_OUTCOME)));
@@ -682,22 +640,54 @@ static void messages(unsigned count, uint32_t reboots)
 		}
 		/* As many of each text as were sent; they come in pairs. */
 		for (unsigned k = 0; k < d->sent_count; k++) {
-			const struct sent *s = &d->sent[k];
-			const struct device *to = &device[s->whom];
-			unsigned sent = 0, got = 0;
+			const struct sent *m = &d->sent[k];
+			unsigned sent = 0;
 
-			assert(s->acknowledged);
 			for (unsigned j = 0; j < d->sent_count; j++) {
-				sent += d->sent[j].what == s->what;
+				sent += d->sent[j].what == m->what;
 			}
-			for (unsigned j = 0; j < to->received_count; j++) {
-				got += to->received[j].what == s->what;
-			}
-			assert(sent == got);
+			assert(in_archive(d, m->whom, m->what, true) == sent);
+			assert(in_archive(&device[m->whom], i, m->what, false) == sent);
 		}
 	}
-	assert(device[0].sent_count + device[1].sent_count + device[2].sent_count ==
-	       device[0].received_count + device[1].received_count + device[2].received_count);
+	for (unsigned i = 0; i < DEVICES; i++) { /* or the boxes would be full: they hold 128 */
+		checked += device[i].sent_count;
+		device[i].sent_count = 0;
+		disk_clear(&device[i].disk);
+		boot_screen(&device[i]);
+	}
+}
+
+/* Applications: what they send arrives for those they are for, once and in order. */
+static void applications(void)
+{
+	static const struct gn_app_name chess = {"CHESS"};
+	struct device *d = &device[0], *e = &device[1];
+	struct gn_letter l;
+	uint8_t text[GN_LETTER_MAX];
+	const uint8_t box = GN_BOX_CALLS;
+
+	by_hand = false;
+	assert(gn_archive_compose(&e->archive, address_of(0), false, 0, text, 0)); /* now 0 is no stranger to 1 */
+	run(now + 600000);
+	for (uint8_t i = 0; i < 50; i++) {
+		const uint8_t move[] = {'e', i, 0, i / 2};
+
+		assert(gn_post_app_send(&d->post, &chess, address_of(1), move, 4));
+		assert(!gn_post_app_send(&d->post, &chess, address_of(1), move, 4)); /* one at a time */
+		run(now + 3000);
+		assert(!d->post.app.waiting);
+	}
+	run(now + 600000);
+	assert(!gn_post_app_send(&d->post, &chess, address_of(1), text, 207));
+	assert(gn_post_app_send(&d->post, &chess, (struct gn_addr){{255, 255, 255, 255}}, (const uint8_t *)"who?", 4));
+	run(now + 600000);
+	assert(gn_archive_letter(&e->archive, box, 0, &l, text) && l.len == 4 && !memcmp(text, "who?", 4));
+	for (uint8_t i = 0; i < 50; i++) {
+		assert(gn_archive_take(&e->archive, &chess, &l, text) && l.len == 4 && text[1] == i);
+		assert(memcmp(l.who.b, address_of(0).b, 4) == 0);
+	}
+	assert(!gn_archive_has(&e->archive, &chess) && d->node.outbox_count == 0 && d->console.outcomes == 0);
 }
 
 static bool on_keep(void *ctx, const struct gn_pairing_link *own, struct gn_addr whom, const uint8_t *key)
@@ -1052,11 +1042,16 @@ int main(int argc, char **argv)
 	power_on();
 	address_devices();
 	messages(200, 0);
-	messages(600, 40);
-	assert(radio_reboots > 100 && screen_reboots > 100 && cuts > 50);
+	for (int i = 0; i < 4; i++) {
+		messages(150, 40);
+	}
+	air_loss = 0;
+	applications();
+	assert(checked == 800 && radio_reboots > 100 && screen_reboots > 100 && cuts > 50 && screen_cuts > 50 && troubles > 20);
 	noise = 0;
 	air_loss = 0;
 	garbage();
-	printf("stress_console: ok, %u and %u reboots, %u in the middle of writing\n", radio_reboots, screen_reboots, cuts);
+	printf("stress_console: ok, %u and %u reboots, %u and %u in the middle of storing\n", radio_reboots, screen_reboots, cuts,
+	       screen_cuts);
 	return 0;
 }

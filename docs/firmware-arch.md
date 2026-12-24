@@ -55,7 +55,7 @@ Tasks listed in priority order (0 = highest):
 | ROUTER | 3 | 2048B | Routing table, store-and-forward |
 | KEYBOARD | 4 | 512B | Key matrix scan, TrackPoint ADC |
 | UI | 5 | 4096B | Forth, LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
-| BACKGROUND | 6 | 1024B | Archive GC, battery monitor, LEDs |
+| BACKGROUND | 6 | 1024B | Battery monitor, LEDs |
 
 **The `ROUTER` task does not run on the GD32VF103.** Routing and forwarding take
 19.6 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is more than
@@ -70,8 +70,8 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 23 KB of flash and 11 KB of RAM for the
-user interface.** Zephyr, drivers, both filesystems, the console link, Forth
+**The rest fits the GD32VF103, with some 16 KB of flash and 8 KB of RAM for the
+user interface.** Zephyr, drivers, both filesystems, the console link, Forth, the archive
 and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -132,9 +132,7 @@ LittleFS on 8MB SPI Flash:
 
 ```
 /lfs/
-├── messages/
-│   ├── inbox/        ← received messages, once fetched from the node
-│   └── sent/         ← sent messages archive
+├── mail/             ← the message archive, see below
 ├── contacts/         ← address book
 ├── apps/             ← Forth applications (.fth files)
 └── config/           ← user settings
@@ -149,6 +147,38 @@ microSD (if present):
 ├── media/            ← sounds, assets
 └── gridnet_update.bin ← firmware update (checked at boot, deleted after flashing)
 ```
+
+## Message Archive
+
+[`firmware/src/archive`](../firmware/src/archive/) keeps the user's messages on the
+GD32VF103's flash chip. There is a box for each person, with what they wrote and what
+was written to them, one for broadcasts, one for those of strangers, and two for each
+application. A box keeps the last 128. So whoever sends without end only pushes out
+their own messages, and no cleaning up is ever needed.
+
+| | Boxes | When there is no room for a new one |
+|---|---|---|
+| People | 80, at most 24 of them for strangers | The box goes in which nothing has come for the longest time: rather a stranger's, rather one that has been read |
+| Applications | 14: 7 applications, each with one for messages from strangers | The same. So with more than 7 applications that get messages, unread ones can be lost |
+| Broadcasts | 2 | |
+
+- **Whoever the user has written to is no stranger**, nor is an acquaintance of the node.
+- **What has not been sent yet is never pushed out.** Up to 32 messages can wait for that. A box with one that has no outcome yet is not given up either.
+- **An application's messages wait until it takes them**, also while it is not running. If 128 are waiting, new ones are dropped: they were acknowledged, but nobody has read what came before. Those for an application that is not installed are dropped at once, or they would block the ESP32-C3's inbox.
+- **What an application sends is not kept.** If power fails before the ESP32-C3 has it, it is lost.
+- **Power can fail at any moment.** Each message is written once with all that belongs to it, and only then the index that says where the end is. At boot the archive makes up for an index that is one behind.
+- **Space:** 256 bytes for each message, 3 MB if every box is full, of the 8 there are.
+- **Time**, by calculation as for files below: 0.15 s to store a message, 7 ms to read one, 0.5 s to start with every box full. Meanwhile the task does nothing else.
+- **RAM:** 2.4 KB.
+
+[`post.c`](../firmware/src/archive/post.h) carries messages between the archive and
+the ESP32-C3 by the rules in [`console.md`](console.md). If the flash chip refuses
+to write, it leaves arriving messages where they are, says so, and tries again every
+minute.
+
+All of it belongs in one task, the UI's: LittleFS needs more stack than the 1 KB of
+`MESH_RX`. That one only collects bytes. While a message is being stored, no question
+is open, so little arrives.
 
 ## Forth VM
 
@@ -189,9 +219,8 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 
 **For the UI task**, which is not written yet:
 
-- Keep what arrives for each application until it asks, also while it is not running, and limit how much. An application that is not installed must not fill the archive.
+- The message archive keeps what arrives for each application: `gn_archive_has()` and `gn_archive_take()`. `gn_post_app_send()` sends, puts the name before it, and sends a broadcast as an ordinary `BROADCAST`, without the name.
 - A message is gone once the application has taken it. If power fails before it has stored it, it is lost. An application that confirms should store first and confirm then, as the shop in the [README](../README.md) does.
-- Put the application's name before what it sends and take it off what arrives: `gn_app_wrap()` and `gn_app_unwrap()` in [`app.h`](../firmware/src/forth/app.h). Send a broadcast as an ordinary `BROADCAST`, without the name.
 
 **Files** ([`files.c`](../firmware/src/forth/files.c)) are rows of lines, each a text of
 up to 255 bytes. A file needs no opening and no creating.
@@ -383,6 +412,7 @@ that has been written yet.
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
+| Message archive | 🔄 Done and tested on a PC, an emulated RV32 and the real LittleFS ([`firmware/src/archive`](../firmware/src/archive/)); the screens for it are missing |
 | Forth VM | 🚧 Written and tested on a PC; the UI task that runs it is missing |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |

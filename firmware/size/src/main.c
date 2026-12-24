@@ -55,13 +55,90 @@ static void files(const char *path, uint8_t *buf, size_t n)
 static FATFS fat;
 static struct fs_mount_t sd = { .type = FS_FATFS, .fs_data = &fat, .mnt_point = "/SD:" };
 #endif
+#if defined(WITH_FORTH) || defined(WITH_ARCHIVE)
+#include "fs.h"
+static struct fs_file_t app_file;
+static struct fs_dirent app_entry;
+static int32_t fsize(void *c, const char *p)
+{
+	int e = fs_stat(p, &app_entry);
+	return e == -ENOENT ? -1 : e ? -2 : (int32_t)app_entry.size;
+}
+static bool fread_at(void *c, const char *p, uint32_t at, uint8_t *d, size_t n)
+{
+	fs_file_t_init(&app_file);
+	if (fs_open(&app_file, p, FS_O_READ)) return false;
+	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_read(&app_file, d, n) == (ssize_t)n;
+	return !fs_close(&app_file) && ok;
+}
+static bool fwrite_at(void *c, const char *p, uint32_t at, const uint8_t *d, size_t n)
+{
+	char dir[32];
+	for (size_t i = 5; p[i]; i++) if (p[i] == '/') { memcpy(dir, p, i); dir[i] = 0; fs_mkdir(dir); }
+	fs_file_t_init(&app_file);
+	if (fs_open(&app_file, p, FS_O_CREATE | FS_O_RDWR)) return false;
+	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_write(&app_file, d, n) == (ssize_t)n;
+	return !fs_close(&app_file) && ok;
+}
+static bool fremove(void *c, const char *p) { int e = fs_unlink(p); return !e || e == -ENOENT; }
+static int32_t fcount(void *c, const char *p)
+{
+	static struct fs_dir_t d;
+	int32_t n = 0;
+	fs_dir_t_init(&d);
+	int e = fs_opendir(&d, p);
+	if (e) return e == -ENOENT ? 0 : -2;
+	while (!(e = fs_readdir(&d, &app_entry)) && app_entry.name[0]) n++;
+	return fs_closedir(&d) || e ? -2 : n;
+}
+static const struct gn_fs flash_fs = { 0, fsize, fread_at, fwrite_at, fremove, fcount };
+#endif
 #ifdef WITH_CONSOLE
 #include "screen.h"
 static struct gn_screen scr;
 static void w(void *c, const uint8_t *d, size_t n) { while (n--) uart_poll_out(D(usart0), *d++); }
-static void reply(void *c, const struct gn_reply *r) { lcd_write((const void *)r, sizeof *r); }
-static void news(void *c, uint8_t n) { lcd_write(&n, 1); }
-static void live(void *c, struct gn_addr s, uint8_t t, enum gn_trust tr, const uint8_t *x, size_t n) { lcd_write(x, n); }
+#ifdef WITH_ARCHIVE
+#include "post.h"
+static struct gn_archive archive;
+static struct gn_post post;
+static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
+static bool installed(void *c, const struct gn_app_name *n) { return fcount(0, n->c) > 0; }
+static void changed(void *c, uint8_t b) { lcd_write(&b, 1); }
+static void trouble(void *c, bool t) { lcd_write((const uint8_t *)"!", t); }
+static const struct gn_post_callbacks post_cb = { 0, seconds, installed, changed, trouble };
+static void every_letter(uint8_t *b)
+{
+	static uint8_t text[GN_LETTER_MAX];
+	struct gn_letter l;
+	struct gn_addr a = { { b[0], b[1], b[2], b[3] } };
+	struct gn_app_name n = { "SHOP" };
+	uint8_t box = gn_archive_box(&archive, gn_post_next(&post));
+	if (gn_archive_letter(&archive, box, b[4], &l, text) && gn_archive_mark_read(&archive, box)) lcd_write(text, l.len);
+	if (gn_archive_compose(&archive, a, b[5], seconds(0), b, 9)) gn_archive_delete(&archive, gn_archive_find(&archive, a));
+	if (gn_archive_has(&archive, &n) && gn_archive_take(&archive, &n, &l, text)) gn_post_app_send(&post, &n, a, text, l.len);
+}
+#endif
+static void reply(void *c, const struct gn_reply *r)
+{
+#ifdef WITH_ARCHIVE
+	if (gn_post_reply(&post, r, k_uptime_get())) return;
+#endif
+	lcd_write((const void *)r, sizeof *r);
+}
+static void news(void *c, uint8_t n)
+{
+#ifdef WITH_ARCHIVE
+	gn_post_news(&post, n);
+#endif
+	lcd_write(&n, 1);
+}
+static void live(void *c, struct gn_addr s, uint8_t t, enum gn_trust tr, const uint8_t *x, size_t n)
+{
+#ifdef WITH_ARCHIVE
+	gn_post_live(&post, s, t, tr, x, n);
+#endif
+	lcd_write(x, n);
+}
 static void silent(void *c, bool s) { gpio_pin_configure(D(gpiob), 8, s ? GPIO_OUTPUT_LOW | GPIO_OPEN_DRAIN : GPIO_INPUT); }
 static void mismatch(void *c, uint8_t v) { lcd_write(&v, 1); }
 static const struct gn_screen_callbacks cb = { 0, w, reply, news, live, silent, mismatch };
@@ -85,40 +162,6 @@ static void every_question(uint8_t *b, int64_t t)
 #ifdef WITH_FORTH
 #include "files.h"
 #include "forth.h"
-static struct fs_file_t app_file;
-static struct fs_dirent app_entry;
-static int32_t fsize(void *c, const char *p)
-{
-	int e = fs_stat(p, &app_entry);
-	return e == -ENOENT ? -1 : e ? -2 : (int32_t)app_entry.size;
-}
-static bool fread_at(void *c, const char *p, uint32_t at, uint8_t *d, size_t n)
-{
-	fs_file_t_init(&app_file);
-	if (fs_open(&app_file, p, FS_O_READ)) return false;
-	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_read(&app_file, d, n) == (ssize_t)n;
-	return !fs_close(&app_file) && ok;
-}
-static bool fwrite_at(void *c, const char *p, uint32_t at, const uint8_t *d, size_t n)
-{
-	char dir[GN_FILES_PATH];
-	for (size_t i = 5; p[i]; i++) if (p[i] == '/') { memcpy(dir, p, i); dir[i] = 0; fs_mkdir(dir); }
-	fs_file_t_init(&app_file);
-	if (fs_open(&app_file, p, FS_O_CREATE | FS_O_RDWR)) return false;
-	bool ok = !fs_seek(&app_file, at, FS_SEEK_SET) && fs_write(&app_file, d, n) == (ssize_t)n;
-	return !fs_close(&app_file) && ok;
-}
-static bool fremove(void *c, const char *p) { int e = fs_unlink(p); return !e || e == -ENOENT; }
-static int32_t fcount(void *c, const char *p)
-{
-	static struct fs_dir_t d;
-	int32_t n = 0;
-	fs_dir_t_init(&d);
-	int e = fs_opendir(&d, p);
-	if (e) return e == -ENOENT ? 0 : -2;
-	while (!(e = fs_readdir(&d, &app_entry)) && app_entry.name[0]) n++;
-	return fs_closedir(&d) || e ? -2 : n;
-}
 static struct gn_files app_files = { { 0, fsize, fread_at, fwrite_at, fremove, fcount }, { "SHOP" }, { { 0 } }, 0, { 0 } };
 static struct gn_forth forth;
 static const struct spi_dt_spec ram = SPI_DT_SPEC_GET(DT_NODELABEL(sram), SPI_WORD_SET(8) | SPI_TRANSFER_MSB, 0);
@@ -159,6 +202,9 @@ static void mesh_rx(void *a, void *b, void *c)
 #ifdef WITH_CONSOLE
 	gn_screen_init(&scr, &cb, k_uptime_get());
 #endif
+#ifdef WITH_ARCHIVE
+	if (gn_archive_load(&archive, &flash_fs)) gn_post_init(&post, &archive, &scr, &post_cb);
+#endif
 	uart_irq_callback_user_data_set(D(usart0), isr, &esp_rx);
 	uart_irq_rx_enable(D(usart0));
 	for (;;) {
@@ -166,6 +212,10 @@ static void mesh_rx(void *a, void *b, void *c)
 #ifdef WITH_CONSOLE
 		for (uint32_t i = 0; i < n; i++) gn_screen_push(&scr, x[i], k_uptime_get());
 		gn_screen_run(&scr, k_uptime_get());
+#ifdef WITH_ARCHIVE
+		gn_post_run(&post, k_uptime_get());
+		every_letter(x);
+#endif
 		if (!gn_screen_busy(&scr)) every_question(x, gn_screen_next(&scr));
 #endif
 		k_msleep(n ? 1 : 5);

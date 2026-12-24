@@ -16,10 +16,10 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)
-test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth $(TESTS)
+.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive $(TESTS)
+test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive $(TESTS)
 
-stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth: %: build/%
+stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so
@@ -36,15 +36,22 @@ build/san/%.o: $(LIB)/%.c
 build/libgridnet.so: peek.c $(SOURCES) $(HEADERS) $(addprefix build/pic/,$(LIB_OBJECTS))
 	$(CC) $(CFLAGS) -O2 -shared -fPIC $(filter %.c %.o,$^) -o $@
 
-build/%: %.c $(SOURCES) $(HEADERS) $(addprefix build/san/,$(LIB_OBJECTS))
+build/%: %.c disk.h $(SOURCES) $(HEADERS) $(addprefix build/san/,$(LIB_OBJECTS))
 	$(CC) $(CFLAGS) $(SANITIZE) $(filter %.c %.o,$^) -o $@
 
-# Optional: the files of applications on the real LittleFS, with power cuts.
-littlefs:
+# Optional: what is stored on the flash chip on the real LittleFS, with power cuts.
+LITTLEFS_CC = $(CC) -std=c99 $(SANITIZE) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -D__ASSERT_ON=1 -DON_LITTLEFS \
+	$(addprefix -I,$(wildcard ../src/*)) -I$(LITTLEFS) -Ilittlefs ../src/forth/app.c $(LITTLEFS)/lfs.c $(LITTLEFS)/lfs_util.c
+.PHONY: littlefs littlefs_files littlefs_archive
+littlefs: littlefs_files littlefs_archive
+littlefs_files:
 	@mkdir -p build
-	$(CC) -std=c99 $(SANITIZE) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -D__ASSERT_ON=1 -I../src/forth -I$(LITTLEFS) littlefs/power.c \
-		../src/forth/files.c ../src/forth/app.c $(LITTLEFS)/lfs.c $(LITTLEFS)/lfs_util.c -o build/littlefs
-	./build/littlefs
+	$(LITTLEFS_CC) littlefs/power.c ../src/forth/files.c -o build/$@
+	./build/$@
+littlefs_archive:
+	@mkdir -p build
+	$(LITTLEFS_CC) stress_archive.c ../src/archive/archive.c -o build/$@
+	./build/$@
 
 # Optional: the same on a bare 32-bit RISC-V under QEMU, built as for the chips.
 # Needs clang, lld and qemu-system-riscv32. The sums the stress programs print
@@ -52,7 +59,7 @@ littlefs:
 RV32_CC = clang --target=riscv32-unknown-elf -march=rv32imac -mabi=ilp32 -std=c99 -ffreestanding -Os \
 	-ffunction-sections -Irv32/include
 RV32_RUN = timeout 100 qemu-system-riscv32 -M virt -m 1G -bios none -display none -serial stdio -monitor none
-RV32_PROGRAMS = stress_router stress_node stress_auth stress_pairing stress_forth
+RV32_PROGRAMS = stress_router stress_node stress_auth stress_pairing stress_forth stress_archive
 .PHONY: rv32 rv32_cost $(RV32_PROGRAMS:%=rv32_%)
 rv32: rv32_cost $(RV32_PROGRAMS:%=rv32_%)
 
@@ -67,7 +74,7 @@ $(RV32_PROGRAMS:%=rv32_%): rv32_%: build/rv32/%.elf build/here/%
 RV32_SOURCES = $(SOURCES) $(addprefix $(LIB)/,$(LIB_OBJECTS:.o=.c)) rv32/start.S rv32/libc.c
 build/rv32/%.elf: %.c $(RV32_SOURCES) $(HEADERS) rv32/link.ld
 	@mkdir -p build/rv32
-	$(RV32_CC) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(RV32_SOURCES) -nostdlib -fuse-ld=lld \
+	$(RV32_CC) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $(HERE_FLAGS) $< $(RV32_SOURCES) -nostdlib -fuse-ld=lld \
 		-Wl,-T,rv32/link.ld,--gc-sections -o $@
 
 build/rv32/cost.elf: rv32/cost.c $(RV32_SOURCES) $(HEADERS) rv32/link.ld
@@ -75,9 +82,11 @@ build/rv32/cost.elf: rv32/cost.c $(RV32_SOURCES) $(HEADERS) rv32/link.ld
 	$(RV32_CC) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(RV32_SOURCES) -nostdlib -fuse-ld=lld \
 		-Wl,-T,rv32/link.ld,--gc-sections -o $@
 
+build/here/stress_archive: HERE_FLAGS = -DROUNDS=2000
+build/rv32/stress_archive.elf: HERE_FLAGS = -DROUNDS=2000
 build/here/%: %.c $(SOURCES) $(HEADERS)
 	@mkdir -p build/here
-	clang -std=c99 -O2 $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(SOURCES) \
+	clang -std=c99 -O2 $(HERE_FLAGS) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(SOURCES) \
 		$(addprefix $(LIB)/,$(LIB_OBJECTS:.o=.c)) -o $@
 
 .SECONDARY:
