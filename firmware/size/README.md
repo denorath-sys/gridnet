@@ -2,7 +2,7 @@
 
 The Terminal's main processor has 128 KB of flash and 32 KB of RAM. Most of its
 firmware does not exist yet, but most of what it will be made of does: Zephyr, its
-drivers, the two filesystems, [`src/console`](../src/console/), [`src/forth`](../src/forth/) [`src/archive`](../src/archive/) and [`src/ui`](../src/ui/). `measure.sh`
+drivers, the two filesystems, [`src/console`](../src/console/), [`src/forth`](../src/forth/), [`src/archive`](../src/archive/), [`src/ui`](../src/ui/) and [`src/display`](../src/display/). `measure.sh`
 builds these for the chip and adds them up. The program is not the firmware and
 is not meant to run.
 
@@ -22,16 +22,17 @@ This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`,
 | Forth, with access to its RAM chip and to files | 13.5 KB | 2.4 KB |
 | Message archive | 6.2 KB | 2.3 KB |
 | Screens, address book and running applications | 21.5 KB | 1.6 KB |
-| **Firmware so far** | **100.0 KB** | **21.1 KB** |
+| Display, with its font of 2.2 KB | 3.8 KB | 0.1 KB |
+| **Firmware so far** | **103.8 KB** | **21.2 KB** |
 | Bootloader: signature check and reading FAT | 18.3 KB | not at the same time |
-| **Left** | **10 KB of 128** | **11 KB of 32** |
+| **Left** | **6 KB of 128** | **11 KB of 32** |
 
 What is left has to hold what nobody has written yet. These are guesses:
 
 | | Flash | RAM |
 |---|---|---|
 | The bootloader's own SD driver and start-up | 3 KB | |
-| Leaves for the drivers of display and keyboard | 6 KB | 11 KB |
+| Leaves for the driver of the keyboard and what joins all parts | 3 KB | 11 KB |
 
 So it fits, but there is no room for waste.
 

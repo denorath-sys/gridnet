@@ -116,9 +116,37 @@ static struct gn_post post;
 static struct gn_ui interface;
 static struct gn_contacts contacts;
 static struct gn_apps apps;
+#ifdef WITH_DISPLAY
+#include "display.h"
+#define LCD(hz) { .bus = D(spi1), .config = { .frequency = hz, .slave = 0, \
+	.operation = SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL | SPI_MODE_CPHA, .cs = lcd_cs } }
+#define lcd_cs { .gpio = GPIO_DT_SPEC_GET(DT_NODELABEL(spi1), cs_gpios) }
+static const struct spi_dt_spec lcd_slow = LCD(4000000), lcd_read = LCD(7000000), lcd_fast = LCD(14000000);
+static struct gn_display display;
+static void d_reset(void *c, bool on) { gpio_pin_configure(D(gpiob), 1, on ? GPIO_OUTPUT_LOW : GPIO_OUTPUT_HIGH); }
+static void d_wait(void *c, unsigned ms) { k_msleep(ms); }
+static void d_write(void *c, bool fast, const uint8_t *p, size_t n)
+{
+	struct spi_buf b = { (void *)p, n };
+	struct spi_buf_set s = { &b, 1 };
+	spi_write_dt(fast ? &lcd_fast : &lcd_slow, &s);
+}
+static uint8_t d_read(void *c, uint8_t first)
+{
+	uint8_t x[2] = { first, 0 };
+	struct spi_buf b = { x, 2 };
+	struct spi_buf_set s = { &b, 1 };
+	return spi_transceive_dt(&lcd_read, &s, &s) ? 0xFF : x[1];
+}
+static const struct gn_display_host display_host = { 0, d_reset, d_wait, d_write, d_read };
+static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t *t, size_t n) { gn_display_draw(&display, x, y, l, t, n); }
+static void cursor(void *c, unsigned x, unsigned y) { gn_display_cursor(&display, x, y); }
+static void light(void *c, bool day, unsigned l) { gn_display_light(&display, day, l); }
+#else
 static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t *t, size_t n) { lcd_write(t, n); }
 static void cursor(void *c, unsigned x, unsigned y) { lcd_write((const uint8_t *)&x, 1); }
 static void light(void *c, bool day, unsigned l) { lcd_write(&gn_ui_palette[day].back, l); }
+#endif
 static bool set_seconds(void *c, uint32_t t) { return t; }
 #endif
 static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
@@ -247,6 +275,9 @@ static void mesh_rx(void *a, void *b, void *c)
 #ifdef WITH_ARCHIVE
 	if (gn_archive_load(&archive, &flash_fs)) gn_post_init(&post, &archive, &scr, &post_cb);
 #endif
+#ifdef WITH_DISPLAY
+	gn_display_init(&display, &display_host);
+#endif
 #ifdef WITH_UI
 	gn_apps_init(&apps, &apps_host, &archive, &post);
 	if (gn_contacts_load(&contacts, &flash_fs)) gn_ui_init(&interface, &ui_host, &archive, &post, &contacts, &apps);
@@ -262,6 +293,9 @@ static void mesh_rx(void *a, void *b, void *c)
 #ifdef WITH_UI
 		if (n) gn_ui_key(&interface, x[0]);
 		gn_ui_run(&interface, k_uptime_get());
+#ifdef WITH_DISPLAY
+		if (!n && !gn_display_ok(&display) && gn_display_init(&display, &display_host)) gn_ui_redraw(&interface);
+#endif
 #endif
 		gn_post_run(&post, k_uptime_get());
 #ifndef WITH_UI

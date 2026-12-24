@@ -25,6 +25,7 @@ table.
 | [`src/ui/ui.c`](src/ui/ui.h) | The screens: messages, people, pairing, applications ([`docs/screens.md`](../docs/screens.md)) |
 | [`src/ui/apps.c`](src/ui/apps.h) | Applications: copying from the card, deleting, running |
 | [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
+| [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -43,6 +44,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
 | Screens, address book and running applications, GD32VF103 | 21.5 KB | 1.6 KB |
+| Display, GD32VF103 | 1.6 KB, and 2.2 KB of font | 0.1 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -53,8 +55,8 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 6 KB of flash left for the drivers of
-display and keyboard.
+is measured in [`size/`](size/): yes, with some 3 KB of flash left for the driver of
+the keyboard.
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -123,7 +125,13 @@ refuses to write. After every key the display must show what it would if drawn a
 `src/ui/apps.c` copies, replaces and deletes while the power fails some 3000 times: there is
 always one complete version or none. It runs the shop from the README, and applications on
 a RAM chip that returns wrong data.
-`make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
+
+`src/display` draws at random on a stand-in for the RA8875 ([`tests/ra8875.h`](tests/ra8875.h)), which is written from the data
+sheet and stops the test if it is written to while busy or before its clock is steady. All its
+dots are compared. It also restarts, hangs or disappears. In the test of `src/ui`, the driver
+draws the first part of the screens as well. The stand-in shows what we have understood of the data sheet, no more.
+
+[`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
 ```bash
 make -j4 -C firmware/tests rv32
@@ -162,7 +170,8 @@ firmware/
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
 │   ├── pairing/           ← Terminal and Adapter get to know each other (exists)
 │   ├── console/           ← Between the two processors (exists)
-│   ├── ui/                ← Screens and address book (exist), LCD driver
+│   ├── ui/                ← Screens and address book (exist)
+│   ├── display/           ← LCD driver and font (exist)
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox (exists)
 │   ├── archive/           ← The user's messages (exists)
@@ -172,6 +181,7 @@ firmware/
 ├── lib/
 │   └── monocypher/        ← Cryptography (exists)
 ├── tests/                 ← Host tests (exist)
+├── tools/                 ← Makes the font (exists)
 └── bootloader/
     ├── main.c             ← Bootloader (microSD + DFU update)
     └── crypto/            ← Ed25519 signature verification

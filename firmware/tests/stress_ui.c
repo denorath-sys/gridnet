@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The screens, on a display in memory, with a stand-in for the ESP32-C3 that speaks
  * its side of the wire. First somebody uses them with a purpose, then a monkey does.
- * After every key the display must show what it would if drawn anew.
+ * After every key the display must show what it would if drawn anew. The real driver draws
+ * the same on a stand-in for the RA8875, whose dots are compared at first, as that is slow.
  *
  *     stress_ui shots <directory>     writes the screens for show_screens.py */
 #undef NDEBUG
@@ -11,11 +12,15 @@
 #include <string.h>
 
 #include "disk.h"
+#include "ra8875.h"
 #include "text.h"
 #include "ui.h"
 
 #ifndef MONKEYS /* fewer for the emulator */
 #define MONKEYS 25000
+#endif
+#ifndef __riscv
+#define PANEL_MONKEYS 200
 #endif
 #define CLOCK 1798093800u /* Thu 24 Dec 2026 06:30 */
 
@@ -41,6 +46,9 @@ static struct {
 	unsigned level;
 	unsigned long drawn;
 } display;
+
+static struct gn_display driver;
+static bool panel_on; /* the driver draws too */
 
 /* ------------------------------ the ESP32-C3 ------------------------------ */
 
@@ -294,6 +302,9 @@ static void on_draw(void *ctx, unsigned x, unsigned y, enum gn_look look, const 
 		display.look[y][x + i] = (uint8_t)(look + (display.day ? 4 : 0));
 	}
 	display.drawn += len;
+	if (panel_on) {
+		gn_display_draw(&driver, x, y, look, cells, len);
+	}
 }
 
 static void on_light(void *ctx, bool day, unsigned level)
@@ -302,6 +313,9 @@ static void on_light(void *ctx, bool day, unsigned level)
 	assert(level >= 1 && level <= GN_LIGHT_LEVELS);
 	display.day = day;
 	display.level = level;
+	if (panel_on) {
+		gn_display_light(&driver, day, level);
+	}
 }
 
 static void on_cursor(void *ctx, unsigned x, unsigned y)
@@ -310,6 +324,9 @@ static void on_cursor(void *ctx, unsigned x, unsigned y)
 	assert(x <= GN_UI_WIDTH && y < GN_UI_HEIGHT);
 	display.x = x;
 	display.y = y;
+	if (panel_on) {
+		gn_display_cursor(&driver, x, y);
+	}
 }
 
 static bool installed(void *ctx, const struct gn_app_name *app)
@@ -424,16 +441,36 @@ static void run(int ms)
 	gn_ui_run(&ui, now);
 }
 
+/* The dots are those of the cells. */
+static void panel_shows_it(void)
+{
+	for (unsigned y = 0; panel_on && y < 480; y++) {
+		for (unsigned x = 0; x < 800; x++) {
+			const unsigned column = x / GN_CELL_WIDTH, row = (y - 2) / GN_CELL_HEIGHT;
+			const bool inside = y >= 2 && row < GN_UI_HEIGHT;
+
+			assert(panel.dot[y][x] == panel_expects(&gn_ui_palette[display.day], inside ? display.cell[row][column] : ' ',
+				inside ? display.look[row][column] & 3 : 0, x % GN_CELL_WIDTH, (y - 2) % GN_CELL_HEIGHT,
+				inside && display.x == column && display.y == row));
+		}
+	}
+	assert(!panel_on || panel_brightness() == display.level);
+}
+
 /* Nothing on the display is out of date. */
 static void up_to_date(void)
 {
 	static __typeof__(display) before;
+	static unsigned looked;
 
 	if (disk.broken) {
 		return; /* then writes that are said to have failed may show */
 	}
 	if (apps.job != GN_APPS_IDLE || (apps.state == GN_APPS_RUNNING && apps.status == GN_FORTH_BUSY)) {
 		return; /* drawing it anew would let it go on */
+	}
+	if (++looked % 10 == 0) {
+		panel_shows_it();
 	}
 	before = display;
 	memset(display.cell, 0, sizeof(display.cell));
@@ -510,11 +547,8 @@ static void shot(const char *name)
 	snprintf(path, sizeof(path), "%s/%s.screen", shots, name);
 	f = fopen(path, "wb");
 	assert(f);
-	fwrite(display.cell, 1, sizeof(display.cell), f);
-	fwrite(display.look, 1, sizeof(display.look), f);
-	fputc((int)display.x, f);
-	fputc((int)display.y, f);
-	fwrite(&gn_ui_palette[display.day], 1, sizeof(gn_ui_palette[0]), f);
+	panel_shows_it();
+	fwrite(panel.dot, 1, sizeof(panel.dot), f);
 	fclose(f);
 }
 
@@ -1125,6 +1159,10 @@ int main(int argc, char **argv)
 #endif
 	texts();
 	disk_clear(&disk);
+#ifdef PANEL_MONKEYS
+	panel_on = true;
+	assert(gn_display_init(&driver, &panel_host));
+#endif
 	boot();
 	first_start();
 	people();
@@ -1135,6 +1173,10 @@ int main(int argc, char **argv)
 	applications();
 	many();
 	if (!shots) {
+#ifdef PANEL_MONKEYS
+		monkey(PANEL_MONKEYS);
+		panel_on = false;
+#endif
 		monkey(MONKEYS);
 	}
 	disk_clear(&disk);

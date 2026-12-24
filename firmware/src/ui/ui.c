@@ -1591,12 +1591,12 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 	if (!archive->fs.read(archive->fs.ctx, light_path, 0, u->light, sizeof(u->light)) || !light_is_valid(u->light)) {
 		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS}, sizeof(u->light));
 	}
-	host->light(host->ctx, u->light[0], u->light[1 + u->light[0]]);
 	gn_ui_redraw(u);
 }
 
 void gn_ui_redraw(struct gn_ui *u)
 {
+	u->host.light(u->host.ctx, u->light[0], u->light[1 + u->light[0]]);
 	u->draw = ALL;
 	memset(u->row, ' ', sizeof(u->row));
 }
