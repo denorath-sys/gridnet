@@ -13,6 +13,7 @@ table.
 | [`src/node/quota.c`](src/node/quota.h) | How much airtime others may cost us ([`docs/threat-model.md`](../docs/threat-model.md) D9) |
 | [`src/auth/auth.c`](src/auth/auth.h) | Signing, encryption, whose key is whose, and what is a replay ([`docs/threat-model.md`](../docs/threat-model.md) D1–D10) |
 | [`src/storage/storage.c`](src/storage/storage.h) | Keeping all of that in flash through power cuts ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Node Storage") |
+| [`src/pairing/pairing.c`](src/pairing/pairing.h) | How a Terminal and its Adapter get to know each other ([`docs/pairing.md`](../docs/pairing.md)) |
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
 | [`src/inbox/inbox.c`](src/inbox/inbox.h) | Received messages, until the Terminal has fetched them |
 | Everything else below | Not started. In particular, nobody drives the flash, transmits, or talks to the Terminal yet |
@@ -27,6 +28,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Keys and replay protection | 4.5 KB, and 24 KB of Monocypher | 30.9 KB |
 | Storage | 6.0 KB | 4.9 KB |
 | Received messages | 0.7 KB | 0.2 KB |
+| Pairing | 5.4 KB | 0.4 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -68,6 +70,10 @@ well.
 code (OpenSSL, or plain Python): the same signatures and ciphertexts, the same
 verdict on every damaged byte, and the same memory after thousands of random
 packets, hours and reboots. In the whole networks, the nodes use it.
+
+`src/pairing` has to pass the simulator's tests of it with the C code on both
+sides and on either, send the same frames in lockstep, and arrive at the test
+vectors of the CPace draft.
 
 `src/storage` runs on a simulated flash whose power fails in the middle of
 writing or erasing, more than 27,000 times, and leaves half-written sectors
@@ -111,6 +117,7 @@ firmware/
 │   ├── router/            ← Routing tables (exist)
 │   ├── node/              ← Forwarding, retries, store-and-forward (exist)
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
+│   ├── pairing/           ← Terminal and Adapter get to know each other (exists)
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox

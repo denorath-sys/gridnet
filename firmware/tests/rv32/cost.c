@@ -7,7 +7,9 @@
 #include <string.h>
 
 #include "auth.h"
+#include "monocypher.h"
 #include "node.h"
+#include "pairing.h"
 
 #define PAINT 0xA5
 #define PAINTED 0x8000
@@ -45,6 +47,17 @@ static void do_init(void) { gn_auth_init(a, addr_a, seed_a, &cb); }
 static void do_sign(void) { gn_auth_sign(a, &pkt, signature); }
 static void do_seal(void) { result = gn_auth_seal(a, &pkt, false, payload); }
 static void do_judge(void) { result = gn_auth_judge(b, &pkt); }
+
+/* What an Adapter does when somebody has typed the code. */
+static void do_pair(void)
+{
+	static const uint8_t code[4] = {1, 2, 3, 4}, nonces[32], secret[32] = {5}, theirs[32] = {9};
+	uint8_t g[32], ours[32], isk[64];
+
+	gn_cpace_generator(g, code, 4, nonces, 26, nonces, 32);
+	crypto_x25519(ours, secret, g);
+	result = gn_cpace_key(isk, nonces, 32, secret, theirs, theirs, ours, nonces, 0, nonces, 0);
+}
 
 static unsigned instructions(void)
 {
@@ -116,5 +129,6 @@ int main(void)
 	pkt.payload_len = 100 + GN_TAG_SIZE;
 	measure("open them, first from this peer", do_judge, GN_TRUST_PINNED);
 	measure("open them, key known", do_judge, GN_TRUST_PINNED);
+	measure("pair", do_pair, 1);
 	return 0;
 }

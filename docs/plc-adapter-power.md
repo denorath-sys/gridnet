@@ -211,6 +211,10 @@ the adapter cable" for the powerline. It notices the lost link in any case.
 A couple of seconds of Wi-Fi activity is well under 1J. In an idle hold state
 the same charge lasts on the order of minutes.
 
+Board 1 has no line that tells the ESP32-C3 whether mains is there, so for now it
+cannot announce that mains has gone. The Terminal notices when the Wi-Fi stops,
+after the capacitor is empty: at 0.4 W in some 16 seconds.
+
 Consequences for the rest of the project
 -----------------------------------------
 

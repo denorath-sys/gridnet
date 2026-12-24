@@ -248,6 +248,29 @@ bool gn_auth_accept(struct gn_auth *a, struct gn_addr addr, const uint8_t key[GN
 	return true;
 }
 
+bool gn_auth_meet(struct gn_auth *a, struct gn_addr addr, const uint8_t key[GN_KEY_SIZE])
+{
+	struct gn_peer *p = find(a, addr);
+
+	if (!p) {
+		p = place_for_a_key(a);
+		if (!p) {
+			return false;
+		}
+		start_over(a, p, addr, key);
+		p->order = a->next_order++;
+	} else if (memcmp(p->rec.key, key, GN_KEY_SIZE) != 0) {
+		start_over(a, p, addr, key);
+	} else {
+		drop_conflict(a, addr);
+	}
+	if (p->rec.hours < GN_ACQUAINTED_AFTER) {
+		p->rec.hours = GN_ACQUAINTED_AFTER;
+	}
+	store(a, p);
+	return true;
+}
+
 /* ------------------------------- signatures ------------------------------- */
 
 void gn_auth_sign(void *auth, const struct gn_packet *pkt, uint8_t signature[GN_SIGNATURE_SIZE])

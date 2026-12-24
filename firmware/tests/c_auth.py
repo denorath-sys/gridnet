@@ -44,6 +44,7 @@ for name, result, arguments in (
     ("gn_auth_public_key", u8p, [auth]),
     ("gn_auth_tick", None, [auth]),
     ("gn_auth_accept", flag, [auth, CAddr, ctypes.c_char_p]),
+    ("gn_auth_meet", flag, [auth, CAddr, ctypes.c_char_p]),
     ("gn_auth_judge", ctypes.c_int, [auth, packet]),
     ("gn_auth_impersonates_us", flag, [auth, packet]),
     ("gn_auth_has_conflict", flag, [auth, CAddr]),
@@ -189,6 +190,9 @@ class CAuth:
 
     def accept_conflict(self, addr, key):
         assert lib.gn_auth_accept(self._a, c_addr(addr), key)
+
+    def meet(self, addr, key):
+        return lib.gn_auth_meet(self._a, c_addr(addr), key)
 
     def judge(self, pkt):
         return TRUST[lib.gn_auth_judge(self._a, ctypes.byref(to_c(pkt)))]

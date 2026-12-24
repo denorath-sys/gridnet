@@ -27,6 +27,8 @@ enum record {
 	SETTLED,   /* seq */
 	KEPT,      /* id, hour, src, seq, type, trust and known, text */
 	DROPPED,   /* id */
+	LINKS,     /* for each: address, key, Wi-Fi key */
+	RECORD_TYPES, /* everything from here on is not ours */
 };
 
 #define NUMBERS_IN_RECORD ((PAYLOAD_MAX - 5) / 4)
@@ -34,6 +36,7 @@ enum record {
 #define KEPT_FIELDS 18
 #define KNOWN 0x80 /* beside the trust */
 #define STATE_LEN 14
+#define LINK_LEN (GN_ADDR_SIZE + GN_KEY_SIZE + GN_WIFI_KEY_SIZE)
 
 /* --------------------------------- bytes ---------------------------------- */
 
@@ -88,7 +91,7 @@ static size_t read_record(struct gn_storage *s, uint32_t at)
 		return 0;
 	}
 	len = GN_RECORD_HEADER + (size_t)s->in[5];
-	if (s->in[4] < STATE || s->in[4] > DROPPED || s->in[5] > PAYLOAD_MAX || len > left ||
+	if (s->in[4] < STATE || s->in[4] >= RECORD_TYPES || s->in[5] > PAYLOAD_MAX || len > left ||
 	    !s->flash.read(s->flash.ctx, at + GN_RECORD_HEADER, s->in + GN_RECORD_HEADER, s->in[5]) ||
 	    crc32(s->in + 4, len - 4) != get32(s->in)) {
 		return 0;
@@ -179,6 +182,9 @@ static void apply(struct gn_storage *s, uint32_t at)
 	case IDENTITY:
 		s->identity_at = at;
 		break;
+	case LINKS:
+		s->links_at = at;
+		break;
 	case PEER:
 		if (get32(p + 1) >= s->peer[p[0]].generation) {
 			s->peer[p[0]].at = at;
@@ -250,6 +256,8 @@ static bool matters(struct gn_storage *s, uint32_t at)
 	switch (s->in[4]) {
 	case IDENTITY:
 		return s->identity_at == at;
+	case LINKS:
+		return s->links_at == at;
 	case PEER:
 		return s->peer[p[0]].at == at;
 	case NUMBERS:
@@ -526,6 +534,44 @@ bool gn_storage_set_identity(struct gn_storage *s, struct gn_addr address, const
 	memcpy(payload(s), address.b, GN_ADDR_SIZE);
 	memcpy(payload(s) + GN_ADDR_SIZE, seed, GN_SEED_SIZE);
 	done = append(s, IDENTITY, GN_ADDR_SIZE + GN_SEED_SIZE);
+	crypto_wipe(s->out, sizeof(s->out));
+	crypto_wipe(s->in, sizeof(s->in));
+	return done;
+}
+
+size_t gn_storage_links(struct gn_storage *s, struct gn_pairing_link links[GN_MAX_LINKS])
+{
+	const uint8_t *p = s->in + GN_RECORD_HEADER;
+	size_t count;
+
+	if (!s->links_at || !read_record(s, s->links_at)) {
+		return 0;
+	}
+	count = s->in[5] / LINK_LEN;
+	count = count < GN_MAX_LINKS ? count : GN_MAX_LINKS;
+	for (size_t i = 0; i < count; i++, p += LINK_LEN) {
+		memcpy(links[i].address.b, p, GN_ADDR_SIZE);
+		memcpy(links[i].key, p + GN_ADDR_SIZE, GN_KEY_SIZE);
+		memcpy(links[i].wifi, p + GN_ADDR_SIZE + GN_KEY_SIZE, GN_WIFI_KEY_SIZE);
+	}
+	crypto_wipe(s->in, sizeof(s->in));
+	return count;
+}
+
+bool gn_storage_set_links(struct gn_storage *s, const struct gn_pairing_link *links, size_t count)
+{
+	uint8_t *p = payload(s);
+	bool done;
+
+	if (count > GN_MAX_LINKS) {
+		return false;
+	}
+	for (size_t i = 0; i < count; i++, p += LINK_LEN) {
+		memcpy(p, links[i].address.b, GN_ADDR_SIZE);
+		memcpy(p + GN_ADDR_SIZE, links[i].key, GN_KEY_SIZE);
+		memcpy(p + GN_ADDR_SIZE + GN_KEY_SIZE, links[i].wifi, GN_WIFI_KEY_SIZE);
+	}
+	done = append(s, LINKS, count * LINK_LEN);
 	crypto_wipe(s->out, sizeof(s->out));
 	crypto_wipe(s->in, sizeof(s->in));
 	return done;

@@ -94,6 +94,22 @@ class TestOutage(unittest.TestCase):
 
         self.assertEqual([p for p in map(Packet.decode, heard) if p.src in {t.address for t in b.terminals} and not p.relayed], [])
 
+    def test_two_terminals_share_an_adapter(self):
+        """Deaf to each other: whether an access point passes frames between
+        its clients is up to its settings."""
+        b = Building(2, 1)
+        guest = Node(b.sim, Address(1, 1, 1, 9), None, b.wifi, b.links[0], rng=random.Random(9))
+        guest.switch(b.wifi, False)
+        b.links[0].block(guest.id, b.terminals[0].id)
+        b.run(SETTLED)
+        everyone = [guest] + b.terminals
+        for sender in everyone:
+            for other in everyone:
+                if sender is not other:
+                    sender.send_message(other.address, b"all")
+        b.run(600)
+        self.assertEqual([len(t.inbox) for t in everyone], [2, 2, 2])
+
     def test_a_message_on_its_way_when_the_lights_go_out(self):
         b = Building(5, 1)
         b.run(SETTLED)

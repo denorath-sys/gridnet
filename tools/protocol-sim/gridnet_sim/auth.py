@@ -236,6 +236,19 @@ class Authenticator:
         self._start_over(addr)
         self.store.pins[addr] = key
 
+    def meet(self, addr: Address, key: bytes) -> bool:
+        """The user has paired us with `addr`: it has this key and is an
+        acquaintance from the start. False if there is no room."""
+        if self.store.pins.get(addr) != key:
+            if addr not in self.store.pins and len(self.store.pins) >= MAX_PINS and not self._forget_a_stranger():
+                return False
+            self.accept_conflict(addr, key)
+        self.conflicts.pop(addr, None)
+        self.store.hours[addr] = max(ACQUAINTED_AFTER, self.store.hours.get(addr, 0))
+        if addr in self._sources:
+            self._save(addr)
+        return True
+
     def _start_over(self, addr: Address) -> None:
         for table in (self._sources, self.conflicts, self.store.highest, self.store.hours, self.store.floors,
                       self.store.delivered):

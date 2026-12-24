@@ -16,7 +16,8 @@
  *
  *     gn_storage_mount(&s, &flash);
  *     if (!gn_storage_identity(&s, &address, seed)) {
- *             a new device: make them up, and gn_storage_set_identity();
+ *             a new device: make them up, and gn_storage_set_identity(). An
+ *             Adapter gets its address by pairing, and is 0.0.0.0 until then;
  *     }
  *     gn_auth_init(&auth, ...);
  *     gn_storage_load_auth(&s, &auth);
@@ -29,6 +30,7 @@
 
 #include "../auth/auth.h"
 #include "../node/node.h"
+#include "../pairing/pairing.h"
 
 #define GN_SECTOR_SIZE 4096
 /* Everything at its fullest takes 19 or 20, four are kept free, and a few may be
@@ -97,6 +99,7 @@ struct gn_storage {
 	uint32_t generation;     /* the highest used */
 	uint32_t writing;        /* generation of a peer whose record is not complete yet */
 	uint32_t identity_at;
+	uint32_t links_at;
 	uint32_t seq;
 	uint8_t week_hours;
 	bool introduced;
@@ -116,6 +119,11 @@ bool gn_storage_mount(struct gn_storage *s, const struct gn_flash *flash);
 /* False if there is none. */
 bool gn_storage_identity(struct gn_storage *s, struct gn_addr *address, uint8_t seed[GN_SEED_SIZE]);
 bool gn_storage_set_identity(struct gn_storage *s, struct gn_addr address, const uint8_t seed[GN_SEED_SIZE]);
+
+/* Whom we are paired with (../pairing/pairing.h): a Terminal's Adapters, or an
+ * Adapter's own entry. Returns how many. Setting replaces them all. */
+size_t gn_storage_links(struct gn_storage *s, struct gn_pairing_link links[GN_MAX_LINKS]);
+bool gn_storage_set_links(struct gn_storage *s, const struct gn_pairing_link *links, size_t count);
 
 /* After gn_auth_init(). `a` is needed again whenever a peer is stored. */
 void gn_storage_load_auth(struct gn_storage *s, struct gn_auth *a);

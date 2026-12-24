@@ -130,7 +130,7 @@ automatically; one of the two has to choose another address.
 
 A Terminal and its Adapter are two nodes with two addresses. By convention
 `UNIT` is 1–127 for a Terminal, and the Adapter has the same number plus 128.
-Nothing depends on it, and messages are for the Terminal.
+The Adapter gets its address when the two are paired ([`pairing.md`](pairing.md)).
 
 ## Message Types
 

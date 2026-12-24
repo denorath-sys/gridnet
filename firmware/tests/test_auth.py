@@ -127,6 +127,9 @@ class TestTogether(unittest.TestCase):
             elif action < tick + reboot + 0.01 and pair.py.conflicts:
                 addr, key = r.choice(list(pair.py.conflicts.items()))
                 pair.both(lambda a: a.accept_conflict(addr, key))
+            elif r.random() < 0.01:
+                other = r.choice(people + impostors)
+                pair.both(lambda a: a.meet(other.address, other.public_key))
             elif action < 0.3 and heard:
                 seen.add(pair.receive(r.choice(heard)))
             else:

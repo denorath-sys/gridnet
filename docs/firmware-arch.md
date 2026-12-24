@@ -105,6 +105,7 @@ some of it written before every single acknowledgement.
 | 7 `SETTLED` | `SEQ` |
 | 8 `KEPT` | number, hour, source, `SEQ`, type, trust and acquainted yes/no, text |
 | 9 `DROPPED` | number |
+| 10 `LINKS` | for each pairing: address, key, Wi-Fi key. A Terminal's Adapters, or an Adapter's own ([`pairing.md`](pairing.md)) |
 
 **The private key is not encrypted**, as the threat model says. The ESP32-C3's
 flash encryption would do that, but it needs writes in multiples of 16 bytes, and
@@ -231,7 +232,7 @@ The ESP32-C3 handles Wi-Fi and Bluetooth independently, communicating with GD32V
 |---|---|
 | Node | Routing, forwarding, keys, messages: the same code in the Terminal and in the Adapter |
 | Wi-Fi mesh | ESP-NOW. In the Adapter always; in the Terminal while it has no link to its Adapter ([`channels.md`](channels.md) C5) |
-| Wi-Fi link | The Adapter is the access point, the Terminal its client |
+| Wi-Fi link | The Adapter is the access point, the Terminal its client ([`pairing.md`](pairing.md)) |
 | Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support |
 | AT command set | Simple UART interface to main MCU |
 
@@ -317,6 +318,7 @@ that has been written yet.
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
+| Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |

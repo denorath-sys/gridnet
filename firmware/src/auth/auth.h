@@ -132,6 +132,11 @@ void gn_auth_tick(struct gn_auth *a);
  * no such address any more. */
 bool gn_auth_accept(struct gn_auth *a, struct gn_addr addr, const uint8_t key[GN_KEY_SIZE]);
 
+/* The user has paired us with `addr`, so nobody has to be asked: it has this key
+ * and is an acquaintance from the start. False if there is no room, because we
+ * have GN_MAX_PEERS acquaintances. */
+bool gn_auth_meet(struct gn_auth *a, struct gn_addr addr, const uint8_t key[GN_KEY_SIZE]);
+
 /* See struct gn_node_callbacks. `auth` is a struct gn_auth. */
 enum gn_trust gn_auth_judge(void *auth, const struct gn_packet *pkt);
 bool gn_auth_impersonates_us(void *auth, const struct gn_packet *pkt);
