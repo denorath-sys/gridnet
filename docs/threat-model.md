@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.4**
+**REV 0.5**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -8,10 +8,12 @@ statement of what that cost.
 
 D1–D4 and D6–D10 are implemented in
 [`tools/protocol-sim`](../tools/protocol-sim/), with real Ed25519 and an
-attacker on the wire in `tests/test_auth.py`. D5 is about hardware, and no
-firmware exists. Building it added D6–D8 and changed D2–D4; what changed is
+attacker on the wire in `tests/test_auth.py`, and in C in
+[`firmware/src`](../firmware/src/), which has not run on the hardware D5 is
+about. Building it added D6–D8 and changed D2–D4; what changed is
 marked REV 0.2. REV 0.3 adds D9, limits on strangers. REV
-0.4 adds D10, encryption, which also changes D2.
+0.4 adds D10, encryption, which also changes D2. REV 0.5 comes from writing it
+in C: D7 now holds across a reboot, and D9 has a limit on what was missing one.
 
 ## Scope
 
@@ -148,7 +150,8 @@ conflicts must surface to the user anyway.
 Both ends notice a duplicate address. The newcomer's `IDENT` reaches the node
 that already has it, which answers with its own, and each finds its address
 signed for by somebody else. Accepting a new key starts that address's replay
-counter over.
+counter over. It accepts the key the user was shown: if a third one has turned up
+meanwhile, that is a new question.
 
 Cryptographic addresses (address derived from the key) would close first
 contact completely and were rejected: they would delete the readable
@@ -244,8 +247,23 @@ once a minute, which is affordable. **Its working set is not.** Ed25519
 needs 1–2KB of stack, and `ROUTER`'s task stack is 2048B total
 ([`firmware-arch.md`](firmware-arch.md)).
 
-The ESP32-C3 is the better home regardless: 160MHz, and SHA-256 in
-hardware, which is the bulk of Ed25519's cost.
+The ESP32-C3 is the better home regardless: 160MHz, and some 400 KB of RAM.
+Its SHA accelerator does not help. It has no SHA-512, which is what Ed25519
+uses, and most of the time goes into curve arithmetic anyway (REV 0.5; this
+section used to claim the opposite).
+
+Counted with the code in [`firmware/src/auth`](../firmware/src/auth/), built for
+size and run on an emulated RV32IMAC. The times are the least it can take at
+160MHz, one cycle for each instruction; the real chip will need more.
+
+| 100-byte packet | Instructions | At least | Stack |
+|---|---|---|---|
+| Sign | 1.19 M | 7.4 ms | 1.7 KB |
+| Verify | 3.47 M | 22 ms | 2.5 KB |
+| Seal or open, first for this peer | 2.67 M | 17 ms | 1.8 KB |
+| Seal or open, key known | 0.013 M | 0.1 ms | 0.6 KB |
+
+The keys shared with the last eight peers are kept.
 
 The consequence is architectural, not just a code-placement choice. **The
 keypair should be generated on the ESP32-C3 and never leave it** — the
@@ -277,15 +295,21 @@ behind its sender's latest, and any window small enough to keep in RAM calls
 that a replay.
 
 - **What is about the present** — `ROUTE`, `BEACON`, `BROADCAST`, and whether anyone is in earshot — must be new within a window of 256 numbers, a 32-byte bitmap per known node.
-- **Messages** (`MSG`, `APP_DATA`) may be any age up to seven days, but are delivered once. The receiver remembers the numbers it has delivered. What keeps that finite is the sender: it gives up after seven days, so anything numbered at or below what had already been seen a week ago is refused, and those memories are dropped.
+- **Messages** (`MSG`, `APP_DATA`) may be any age up to seven days, but are delivered once. The receiver remembers the numbers it has delivered. What keeps that finite is the sender: it gives up after seven days, so anything numbered at or below what had already been seen a week ago is refused, and those memories are dropped. The week is one of the receiver's uptime, looked at once a week, so a number is remembered for one to two weeks.
 
 Numbers are only recorded once the signature has been checked. Otherwise one
 forged packet with `SEQ` 2³²−1 would silence a node for good.
 
-**Across a reboot,** pins survive in flash. Highest-seen numbers are saved every
-six hours rather than on every packet, for the sake of the flash. A packet
-captured since the last save can therefore be replayed once to a node that has
-just restarted, until the real sender is heard again.
+**Across a reboot,** pins survive in flash, and since REV 0.5 the numbers of
+delivered messages do too, each written before its message is shown. Until then
+they were only in RAM, and a message recorded a hundred days earlier, which a
+running node ignored, was shown as new after a restart. That matters on a
+device that restarts with every power cut.
+
+Highest-seen numbers are saved every hour rather than on every packet, for the
+sake of the flash. A `ROUTE`, `BEACON` or `BROADCAST` captured since the last
+save can therefore be replayed once to a node that has just restarted, until the
+real sender is heard again.
 
 ### D8 — Duplicates are recognised by content, not by number (REV 0.2)
 
@@ -328,7 +352,9 @@ own. All strangers share one, so a thousand identities are worth one.
 - **Unsigned packets share one allowance whatever name they carry.** Otherwise borrowing twenty names is worth twenty allowances. The way out for somebody being crowded out is to sign.
 - **Airtime is what is counted**, so on the mesh the same allowance goes a hundred times further.
 - **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
-- **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory"); 1024 delivered message numbers per sender.
+- **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
+- **1024 delivered message numbers, of all senders together** (REV 0.5; it was 1024 for each of 256). When they run out, strangers lose theirs first, then whoever has the most. Losing the oldest number means that everything from that sender up to it is refused, never that it could be replayed.
+- **Eight key conflicts** waiting for the user (REV 0.5). The oldest makes room, and returns when that key is heard again.
 - **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
 The numbers are judgement, not measurement. They are in
@@ -341,7 +367,7 @@ without exchanging anything. Each converts the Ed25519 keys to X25519 and
 combines its own with the other's. `MSG`, `APP_DATA` and their `ACK`s are
 encrypted under it with ChaCha20-Poly1305.
 
-- **Key:** SHA-256 of `"gridnet sealing v1"`, the X25519 result, and both Ed25519 public keys, the smaller first. An all-zero X25519 result is refused.
+- **Key:** the first 32 bytes of the SHA-512 (REV 0.5; it was SHA-256, which the firmware would need for nothing else) of `"gridnet sealing v1"`, the X25519 result, and both Ed25519 public keys, the smaller first. An all-zero X25519 result is refused.
 - **Nonce:** `SRC ‖ SEQ ‖ 0000`. A node must never use a `SEQ` twice under one key, which is what persisting the counter ahead of itself is for. Restoring an old flash image would break that; a replacement device needs a new key.
 - **Also covered:** `DST` and `TYPE`, with `RELAYED` clear and `SIGNED` as sent, so a packet cannot be redirected, relabelled or stripped of its signature.
 - **On the wire** the payload grows by a 16-byte tag, leaving 214 bytes, or 150 with a signature. There is no flag for it. Those types are always sealed, so nobody can offer the clear version instead.
@@ -470,4 +496,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.4
+Last updated: 2026 — REV 0.5

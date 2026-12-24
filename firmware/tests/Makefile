@@ -5,30 +5,75 @@ CC ?= cc
 PYTHON ?= python3
 SOURCES = $(wildcard ../src/*/*.c)
 HEADERS = $(wildcard ../src/*/*.h)
-CFLAGS = -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror $(addprefix -I,$(wildcard ../src/*))
+LIB = ../lib/monocypher
+# Other people's code, so not held to our warnings.
+LIB_OBJECTS = monocypher.o monocypher-ed25519.o
+CFLAGS = -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror $(addprefix -I,$(wildcard ../src/*)) -isystem $(LIB)
 # Under the sanitizers: hostile input must not make the code read or write
 # outside its buffers.
 SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator
+TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean stress stress_router stress_node $(TESTS)
-test: stress stress_router stress_node $(TESTS)
+.PHONY: test clean stress stress_router stress_node stress_auth $(TESTS)
+test: stress stress_router stress_node stress_auth $(TESTS)
 
-stress stress_router stress_node: %: build/%
+stress stress_router stress_node stress_auth: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so
 	$(PYTHON) -m unittest $@
 
-build/libgridnet.so: peek.c $(SOURCES) $(HEADERS)
-	@mkdir -p build
-	$(CC) $(CFLAGS) -O2 -shared -fPIC peek.c $(SOURCES) -o $@
+build/pic/%.o: $(LIB)/%.c
+	@mkdir -p build/pic
+	$(CC) -std=c99 -O2 -fPIC -c $< -o $@
 
-build/%: %.c $(SOURCES) $(HEADERS)
-	@mkdir -p build
-	$(CC) $(CFLAGS) $(SANITIZE) $< $(SOURCES) -o $@
+build/san/%.o: $(LIB)/%.c
+	@mkdir -p build/san
+	$(CC) -std=c99 $(SANITIZE) -c $< -o $@
+
+build/libgridnet.so: peek.c $(SOURCES) $(HEADERS) $(addprefix build/pic/,$(LIB_OBJECTS))
+	$(CC) $(CFLAGS) -O2 -shared -fPIC $(filter %.c %.o,$^) -o $@
+
+build/%: %.c $(SOURCES) $(HEADERS) $(addprefix build/san/,$(LIB_OBJECTS))
+	$(CC) $(CFLAGS) $(SANITIZE) $(filter %.c %.o,$^) -o $@
+
+# Optional: the same on a bare 32-bit RISC-V under QEMU, built as for the chips.
+# Needs clang, lld and qemu-system-riscv32. The sums the stress programs print
+# must be those of a build for this computer.
+RV32_CC = clang --target=riscv32-unknown-elf -march=rv32imac -mabi=ilp32 -std=c99 -ffreestanding -Os \
+	-ffunction-sections -Irv32/include
+RV32_RUN = timeout 100 qemu-system-riscv32 -M virt -m 1G -bios none -display none -serial stdio -monitor none
+RV32_PROGRAMS = stress_router stress_node stress_auth
+.PHONY: rv32 rv32_cost $(RV32_PROGRAMS:%=rv32_%)
+rv32: rv32_cost $(RV32_PROGRAMS:%=rv32_%)
+
+rv32_cost: build/rv32/cost.elf
+	$(RV32_RUN) -icount shift=0 -kernel $<
+
+$(RV32_PROGRAMS:%=rv32_%): rv32_%: build/rv32/%.elf build/here/%
+	./build/here/$* > build/rv32/$*.expected
+	$(RV32_RUN) -kernel $< | tee build/rv32/$*.txt
+	cmp build/rv32/$*.txt build/rv32/$*.expected
+
+RV32_SOURCES = $(SOURCES) $(addprefix $(LIB)/,$(LIB_OBJECTS:.o=.c)) rv32/start.S rv32/libc.c
+build/rv32/%.elf: %.c $(RV32_SOURCES) $(HEADERS) rv32/link.ld
+	@mkdir -p build/rv32
+	$(RV32_CC) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(RV32_SOURCES) -nostdlib -fuse-ld=lld \
+		-Wl,-T,rv32/link.ld,--gc-sections -o $@
+
+build/rv32/cost.elf: rv32/cost.c $(RV32_SOURCES) $(HEADERS) rv32/link.ld
+	@mkdir -p build/rv32
+	$(RV32_CC) $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(RV32_SOURCES) -nostdlib -fuse-ld=lld \
+		-Wl,-T,rv32/link.ld,--gc-sections -o $@
+
+build/here/%: %.c $(SOURCES) $(HEADERS)
+	@mkdir -p build/here
+	clang -std=c99 -O2 $(addprefix -I,$(wildcard ../src/*) $(LIB)) $< $(SOURCES) \
+		$(addprefix $(LIB)/,$(LIB_OBJECTS:.o=.c)) -o $@
+
+.SECONDARY:
 
 clean:
 	rm -rf build

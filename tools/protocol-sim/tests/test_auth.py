@@ -1,10 +1,11 @@
+import copy
 import random
 import struct
 import unittest
 
 from gridnet_sim import ed25519
 from gridnet_sim.address import BROADCAST, Address
-from gridnet_sim.auth import MESSAGE_LIFETIME, REPLAY_WINDOW, SAVE_INTERVAL, Authenticator, Freshness, Store, Trust
+from gridnet_sim.auth import ACQUAINTANCE_TICK, MAX_CONFLICTS, MESSAGE_LIFETIME_HOURS, REPLAY_WINDOW, Authenticator, Freshness, Store, Trust
 from gridnet_sim.medium import Medium
 from gridnet_sim.node import HOLD_PER_SOURCE, MAX_HELD, MAX_QUESTIONS, MAX_RECENT, OUTBOX_RETRY_INTERVAL, Node
 from gridnet_sim.packet import MessageType, Packet
@@ -203,7 +204,7 @@ class TestForgery(AuthCase):
         new_b.send_message(self.a.address, b"new module", signed=True)
         self.wait(5)
         self.assertEqual(self.a.inbox, [])
-        self.a.auth.accept_conflict(self.b.address)
+        self.a.auth.accept_conflict(self.b.address, self.a.auth.conflicts[self.b.address])
         self.wait(2 * OUTBOX_RETRY_INTERVAL)
         self.assertEqual([p.payload for p in self.a.inbox], [b"new module"])
 
@@ -248,7 +249,7 @@ class TestReplay(AuthCase):
         a, b = self.node(1), self.node(2)
         self.wait(SETTLED)
         b.broadcast(b"fire")
-        self.wait(SAVE_INTERVAL)
+        self.wait(ACQUAINTANCE_TICK)
         frame = next(f for f in self.captured if Packet.decode(f).type == MessageType.BROADCAST)
         self.plc.detach(a.id)
         rebooted = self.node(1, store=a.store)
@@ -256,6 +257,22 @@ class TestReplay(AuthCase):
         self.wait(30)
         self.assertEqual(rebooted.inbox, [])
         self.assertEqual(rebooted.store.pins[b.address], b.auth.public_key)
+
+    def test_recorded_message_is_not_shown_again_after_a_reboot(self):
+        a, b = self.node(1), self.node(2)
+        self.wait(SETTLED)
+        b.send_message(a.address, b"meet me at noon")
+        self.wait(5)
+        self.assertEqual(len(a.inbox), 1)
+        frame = next(f for f in self.captured if Packet.decode(f).type == MessageType.MSG)
+        for days in (0, 2, 8):
+            self.wait(days * 24 * 3600)
+            self.plc.detach(a.id)
+            a = self.node(1, store=copy.deepcopy(a.store))
+            self.wait(30)
+            self.plc.transmit(self.sim, "mallory", frame)
+            self.wait(30)
+            self.assertEqual(a.inbox, [], days)
 
     def test_rebooted_sender_is_not_taken_for_a_replay(self):
         a, b = self.node(1), self.node(2)
@@ -290,12 +307,12 @@ class TestReplay(AuthCase):
 
 class TestFreshness(unittest.TestCase):
     def setUp(self):
-        self.auth = Authenticator(_addr(1), Store(secret=bytes(32)))
+        self.auth = Authenticator(_addr(1), Store(secret=bytes(32), pins={_addr(2): bytes(32)}))
 
-    def check(self, seq, now=None):
+    def check(self, seq, message=False):
         pkt = Packet(src=_addr(2), dst=_addr(1), seq=seq, type=MessageType.MSG)
         fresh = self.auth.freshness(pkt)
-        return fresh if now is None else self.auth.message_freshness(pkt, now)
+        return self.auth.message_freshness(pkt) if message else fresh
 
     def test_window(self):
         NEW, DUP, OLD = Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD
@@ -307,19 +324,37 @@ class TestFreshness(unittest.TestCase):
         ]:
             self.assertIs(self.check(seq), expected, seq)
 
+    def hours(self, count):
+        for _ in range(count):
+            self.auth.tick()
+
     def test_late_messages_are_accepted_once_until_nobody_could_still_be_sending_them(self):
-        day = 24 * 3600.0
-        self.check(100, now=0)
-        self.check(50_000, now=1.5 * day)
-        self.assertIs(self.check(90, now=6 * day), Freshness.NEW)
-        self.assertIs(self.check(90, now=6 * day), Freshness.DUPLICATE)
-        self.assertIs(self.check(91, now=MESSAGE_LIFETIME + day), Freshness.OLD)  # numbered below what day 0 had seen
-        self.assertIs(self.check(49_000, now=MESSAGE_LIFETIME + day), Freshness.NEW)
+        week = MESSAGE_LIFETIME_HOURS
+        NEW, DUP, OLD = Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD
+        self.check(100)
+        self.hours(week - 1)  # until here it could have been sent just now
+        self.check(50_000)
+        self.hours(week)
+        self.assertIs(self.check(90, message=True), NEW)
+        self.assertIs(self.check(90, message=True), DUP)
+        self.hours(1)
+        self.assertIs(self.check(91, message=True), OLD)  # numbered below what we had seen a week ago
+        self.assertIs(self.check(90, message=True), OLD)
+        self.assertIs(self.check(50_001, message=True), NEW)
 
     def test_memory_of_messages_is_bounded_by_their_lifetime(self):
-        for i in range(3000):
-            self.check(i, now=i * 3600.0)
-        self.assertLess(len(self.auth._sources[_addr(2)].messages), 24 * 10)
+        for i in range(1, 3000):
+            self.check(i, message=True)
+            self.hours(1)
+        self.assertLessEqual(len(self.auth._sources[_addr(2)].messages), 2 * MESSAGE_LIFETIME_HOURS)
+
+    def test_conflicts_are_bounded(self):
+        for unit in range(2, 40):
+            secret = bytes([unit]) * 32
+            self.auth.store.pins[_addr(unit)] = bytes(32)
+            pkt = Packet(src=_addr(unit), dst=BROADCAST, seq=1, type=MessageType.IDENT, payload=ed25519.public_key(secret))
+            self.assertIsNone(self.auth.judge(pkt.with_signature(ed25519.sign(secret, pkt.signed_content()))))
+        self.assertEqual(list(self.auth.conflicts), [_addr(unit) for unit in range(40 - MAX_CONFLICTS, 40)])
 
 
 class TestSealing(AuthCase):
@@ -474,7 +509,7 @@ class TestSealing(AuthCase):
         self.wait(300)
         self.assertEqual(new.inbox, [])
         self.assertEqual(self.a.auth.conflicts[new.address], new.auth.public_key)
-        self.a.auth.accept_conflict(new.address)
+        self.a.auth.accept_conflict(new.address, new.auth.public_key)
         self.wait(200)
         self.assertEqual([p.payload for p in new.inbox], [b"two"])
         self.assertEqual(self.a.outbox, [])

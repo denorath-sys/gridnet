@@ -16,6 +16,7 @@ static struct gn_message stored[GN_MAX_OUTBOX]; /* free if len is 255 */
 static uint32_t last_seq, reserved_seq;
 static unsigned sent, delivered, settled, repeated, full;
 static struct gn_claim claims[8];
+static uint32_t sum; /* of all that was sent; the same on every machine */
 
 static uint32_t rnd(uint32_t below)
 {
@@ -50,6 +51,9 @@ static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data,
 	(void)ctx;
 	assert(len <= sizeof(copy) && (n->attached >> iface & 1));
 	memcpy(copy, data, len);
+	for (size_t i = 0; i < len; i++) {
+		sum = (sum ^ data[i]) * 16777619u;
+	}
 	assert(gn_packet_decode(&pkt, copy, len) == 0);
 	assert(pkt.relayed == (memcmp(pkt.src.b, n->cfg.address.b, 4) != 0));
 	if (!pkt.relayed) {
@@ -170,14 +174,14 @@ static void on_store_introduced(void *ctx)
 
 static void on_deliver(void *ctx, const struct gn_packet *pkt, enum gn_trust trust)
 {
-	uint32_t sum = 0;
+	uint32_t total = 0;
 
 	(void)ctx;
 	assert(trust != GN_TRUST_DROP && trust != GN_TRUST_UNKNOWN);
 	for (size_t i = 0; i < pkt->payload_len; i++) {
-		sum += pkt->payload[i];
+		total += pkt->payload[i];
 	}
-	delivered += sum != 1;
+	delivered += total != 1;
 }
 
 static void on_settled(void *ctx, uint32_t seq, bool acknowledged)
@@ -344,6 +348,6 @@ int main(void)
 	}
 	assert(sent > 10000 && delivered > 1000 && settled > 100 && repeated > 1000 && full > 10);
 	free(n);
-	puts("stress_node: ok");
+	printf("stress_node: ok %08x\n", (unsigned)sum);
 	return 0;
 }

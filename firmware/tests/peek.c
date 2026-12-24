@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* What the Python tests need to see of a struct gn_node. Not firmware. */
+/* What the Python tests need to see of struct gn_node and gn_auth, and to
+ * change. Not firmware. */
+#include <string.h>
+
+#include "auth.h"
 #include "node.h"
 
 size_t peek_size(void);
@@ -49,4 +53,63 @@ void peek_send_routing(struct gn_node *n, enum gn_interface iface, enum gn_type 
 {
 	n->now = now;
 	n->router.cb.send(n->router.cb.ctx, iface, type, payload, len);
+}
+
+/* The simulator's tests hand out keys and hours by decree. */
+size_t peek_auth_size(void);
+const struct gn_peer_record *peek_peer(const struct gn_auth *a, size_t slot);
+void peek_set_hours(struct gn_auth *a, size_t slot, uint8_t hours);
+int peek_set_key(struct gn_auth *a, struct gn_addr addr, const uint8_t *key);
+void peek_forget(struct gn_auth *a, size_t slot);
+size_t peek_conflicts(const struct gn_auth *a, struct gn_addr *addrs, uint8_t (*keys)[GN_KEY_SIZE]);
+
+size_t peek_auth_size(void)
+{
+	return sizeof(struct gn_auth);
+}
+
+const struct gn_peer_record *peek_peer(const struct gn_auth *a, size_t slot)
+{
+	return a->peer[slot].flags & 1 ? &a->peer[slot].rec : NULL;
+}
+
+void peek_set_hours(struct gn_auth *a, size_t slot, uint8_t hours)
+{
+	a->peer[slot].rec.hours = hours;
+	a->cb.store_peer(a->cb.ctx, (uint8_t)slot, &a->peer[slot].rec);
+}
+
+size_t peek_conflicts(const struct gn_auth *a, struct gn_addr *addrs, uint8_t (*keys)[GN_KEY_SIZE])
+{
+	for (size_t i = 0; i < a->conflicts; i++) {
+		addrs[i] = a->conflict[i].addr;
+		for (size_t k = 0; k < GN_KEY_SIZE; k++) {
+			keys[i][k] = a->conflict[i].key[k];
+		}
+	}
+	return a->conflicts;
+}
+
+int peek_set_key(struct gn_auth *a, struct gn_addr addr, const uint8_t *key)
+{
+	struct gn_peer_record rec = {0};
+
+	if (gn_auth_accept(a, addr, key)) {
+		return 0;
+	}
+	rec.addr = addr;
+	memcpy(rec.key, key, GN_KEY_SIZE);
+	for (size_t i = 0; i < GN_MAX_PEERS; i++) {
+		if (!peek_peer(a, i)) {
+			gn_auth_load_peer(a, (uint8_t)i, &rec);
+			a->cb.store_peer(a->cb.ctx, (uint8_t)i, &rec);
+			return 0;
+		}
+	}
+	return -1;
+}
+
+void peek_forget(struct gn_auth *a, size_t slot)
+{
+	memset(&a->peer[slot], 0, sizeof(a->peer[slot]));
 }
