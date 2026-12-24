@@ -65,7 +65,7 @@ BOARD_H = 80.0
 #   whose pads are only 0.6mm across the trace direction -- a 1.0mm trace would
 #   have to neck down at both ends of the shortest, most critical segment.
 # - +5V rail and VBUS. The 355mA system budget plus the PAM8403's ~500mA peak
-#   into 1W/8ohm, so ~0.9A design maximum; 0.4mm carries 1.23A. VBUS sees only
+#   into 1W/8ohm, so ~1A design maximum; 0.4mm carries 1.23A. VBUS sees only
 #   the MCP73831's 450mA charge current and is in the same class for
 #   simplicity.
 #

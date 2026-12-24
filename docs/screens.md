@@ -110,9 +110,12 @@ the light. Reading in comfort takes about 4.5.
 | By night: text / dim text | 5.2 / 2.6 | 1.5 / 1.2 |
 | By day: text / dim text | 8.7 / 5.8 | 2.0 / 1.9 |
 | By day, 1000 cd/m² and 1% | 31 / 10 | 4.9 / 3.9 |
+| **Chosen display, 450 cd/m²:** by night | 4.8 / 2.4 | 1.5 / 1.2 |
+| **Chosen display:** by day | 8.0 / 5.5 | 1.9 / 1.8 |
 
-So in the shade the day colours are enough. In the sun it depends on the display that is
-bought ([`hardware/bom.md`](../hardware/bom.md)).
+So in the shade the day colours are enough. In full sun the
+chosen display is hard to read; one of 1000 cd/m² costs twice as much
+([`hardware/bom.md`](../hardware/bom.md)). Its data sheet does not say what it reflects, so the 2% are a guess.
 
 The five steps are for the driver to set: about 2, 8, 25, 55 and 100% of the backlight, as
 the eye sees steps in proportion. The Main Board has no line for it, so it has to be the
@@ -133,8 +136,8 @@ Texts are UTF-8 ([`protocol.md`](protocol.md)). The display shows one byte for e
 character, in ISO 8859-9: the letters of Turkish, English, German, French, Spanish and
 others in Western Europe. Greek, Cyrillic and Arabic arrive intact and show as `?`.
 
-The RA8875's own font should have ISO 8859-1 (to be checked against its data sheet). The six Turkish letters `ğ Ğ ı İ ş Ş` that are not in it
-have to be loaded into its memory for user-defined characters. That is for the driver to do.
+The RA8875's own font has ISO 8859-1 in it (data sheet, `REG[21h]`). The six Turkish letters `ğ Ğ ı İ ş Ş` that are not in it
+have to be loaded into its memory for user-defined characters, which has room for 256. That is for the driver to do.
 
 ## What it costs
 

@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 1.1 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.2 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -18,7 +18,10 @@ layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
 
-REV 1.1 is the same check for the rest of the board: the SD card, the
+REV 1.2 feeds the display from 5V instead of 3.3V. See "The display".
+Only that connection changed.
+
+REV 1.1 was the same check for the rest of the board: the SD card, the
 keyboard and the debug port were wired to pins that cannot do the job, and
 the ESP32-C3 might not have started. See "The signals, read against the
 datasheets". Routed again.
@@ -79,6 +82,18 @@ across the sheet); the PCB script places real footprints using each
 part's actual courtyard geometry (measured via `pcbnew`, not guessed) so
 placement is collision-free from the start. `kicad_gen/route.sh` drives
 the whole sequence end to end; see "Regenerating / validating" below.
+
+The display
+-----------
+
+`J9` pin 1 gave 3.3V from `U3`. The display that was chosen, an EastRising
+ER-TFT050-6-6428 ([`hardware/bom.md`](../../bom.md)), takes up to 450mA at
+3.3V. With the 150mA of the rest `U3` would turn (5V - 3.3V) x 0.6A = 1W into
+heat, too much for a SOT-223 on this board.
+
+So pin 1 is now `+5V`, and so is `C33` beside it. The module makes its own
+3.3V and takes up to 280mA. Its signals stay at 3.3V. **A module that is set
+to 3.3V must not be connected any more:** on this one, `J8` has to be open.
 
 The signals, read against the datasheets
 ----------------------------------------
@@ -402,8 +417,8 @@ Sizing is IPC-2221's external-layer curve at 1oz copper and a 10°C rise:
 
 | Class | Nets | Width | Why |
 |---|---|---|---|
-| `Power_Batt` | `/VBATT`, `/IP5306_SW` | 0.8mm | The board draws 355mA at 5V (docs/firmware-arch.md REV 0.6), ~545mA battery-side, ~0.7A peak with boost ripple, plus the MCP73831's 450mA charge current on the same net. Sized towards the IP5306's own 2.4A rating instead: 0.8mm carries 2.03A at 10°C and the full 2.4A at roughly 15°C |
-| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 355mA system plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 0.9A design maximum |
+| `Power_Batt` | `/VBATT`, `/IP5306_SW` | 0.8mm | The board draws up to 455mA at 5V (docs/firmware-arch.md), ~700mA battery-side, ~0.9A peak with boost ripple, plus the MCP73831's 450mA charge current on the same net. Sized towards the IP5306's own 2.4A rating instead: 0.8mm carries 2.03A at 10°C and the full 2.4A at roughly 15°C |
+| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 455mA system with the display at full brightness, plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 1A design maximum |
 | `Power_3V3` | `/+3V3_MCU`, `/+3V3_RF` | 0.3mm | The widest that still leaves an LQFP-48 pad with 0.2mm clearance |
 | (default) | `GND`, signals | 0.2mm | see below |
 
@@ -720,13 +735,13 @@ IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
 connectors, and adding the reset line): **499 violations, 0 errors.**
 REV 1.0 adds 29 parts and their share of the first two kinds: 678. REV 1.1
-adds 9 more: now **738**.
+adds 9 more: 738. REV 1.2, with two more 5V symbols: now **741**.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
-- `endpoint_off_grid` (483) — cosmetic, wire/pin endpoints not snapped to
+- `endpoint_off_grid` (531) — cosmetic, wire/pin endpoints not snapped to
   KiCad's visual grid
-- `lib_symbol_issues` (190) — artifact of validating without this
+- `lib_symbol_issues` (206) — artifact of validating without this
   environment's full symbol-library table registered
 - `pin_to_pin` (4) — intentional: each SPI flash/SRAM's `~WP`/`~HOLD` pins
   are tied directly to its own VCC pin (both real, both correct — not a
@@ -767,8 +782,14 @@ Current DRC result (routed and poured board): **0 violations, 0
 unconnected items** — clean at every severity, including the
 `drill_out_of_range` warnings that dogged earlier revisions (those
 traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
-away with the real footprint). 86 footprints, 90 nets, 1141 tracks, 272
-vias, both GND pours filled (F.Cu 6264mm², B.Cu 6946mm²).
+away with the real footprint). 86 footprints, 90 nets, 1138 tracks, 273
+vias, both GND pours filled (F.Cu 6280mm², B.Cu 6923mm²).
+
+REV 1.2's board is the REV 1.1 board with one change: the 3.3V track that
+ended at `J9` and `C33` is gone, and a 0.4mm track from `C13` brings `+5V`
+there on B.Cu. Every other track, via and pad was compared and is unchanged.
+Three full `route.sh` runs were started first; one failed its DRC and the
+others were stopped, as they left the 3.3V net in many pieces.
 
 REV 1.0 is a full `route.sh` run: with 29 new parts there was no point in
 keeping the old copper. `place_reference_texts()` now also moves designators
