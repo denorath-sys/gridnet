@@ -16,7 +16,7 @@ from gridnet_sim import auth, node
 from gridnet_sim.auth import Store
 
 SUITES = ("test_auth", "test_quota", "test_routing", "test_forwarding", "test_flooding", "test_store_and_forward",
-          "test_inbox")
+          "test_inbox", "test_outage")
 INSIDE = {  # these look at the Python tables, or change how the Python node works
     "test_strangers_cannot_fill_memory", "test_bounded", "test_a_stranger_changing_its_story_cannot_fill_memory",
     "test_only_so_many_questions_are_remembered", "test_a_stranger_cannot_fill_the_routing_table",
@@ -38,7 +38,7 @@ class RouterView:
 
     @property
     def interfaces(self):
-        return self._owner.c.media
+        return [m for m in self._owner.c.media if m is not None]
 
     def _interface(self, medium):
         return medium
@@ -61,8 +61,8 @@ class RouterView:
 class Drop:
     """The C node with the constructor, clock and test hooks of the original."""
 
-    def __init__(self, sim, address, plc_medium=None, wifi_medium=None, battery_pct=100, rng=None, store=None,
-                 station=None):
+    def __init__(self, sim, address, plc_medium=None, wifi_medium=None, link_medium=None, battery_pct=100, rng=None,
+                 store=None, station=None):
         self.sim, self.address, self.id = sim, address, station or str(address)
         self.store = store or Store(secret=hashlib.sha256(f"gridnet-sim {self.id}".encode()).digest())
         self.inbox, self.trust, self.terminal = [], {}, True
@@ -74,10 +74,10 @@ class Drop:
                        lambda medium, size: medium.airtime(bytes(size)) * 1e6, self._show, CAuth)
         self.auth, self.router = self.c.auth, RouterView(self)
         self.waiting, self._relayed = CInbox(self.auth, self._arrived), {}
-        self.plc_medium, self.wifi_medium = plc_medium, wifi_medium
-        for medium in (plc_medium, wifi_medium):
+        self.plc_medium, self.wifi_medium, self.link_medium = plc_medium, wifi_medium, link_medium
+        for iface, medium in enumerate((plc_medium, wifi_medium, link_medium)):
             if medium is not None:
-                self._attach(medium)
+                self._attach(medium, iface)
         self.c.resume()
         self._wake_later()
         self._every(node.ACQUAINTANCE_TICK, self.auth.tick)
@@ -131,15 +131,22 @@ class Drop:
         self._wake_later()
         return result
 
-    def _attach(self, medium):
+    def _attach(self, medium, iface):
         medium.attach(self.id, lambda frame: self._on_receive_raw(frame, medium))
-        self._then_wake(self.c.attach(medium))
+        self._then_wake(self.c.attach(medium, iface))
+
+    def switch(self, medium, up):
+        self._down = getattr(self, "_down", set())
+        (self._down.discard if up else self._down.add)(medium.name)
+        self._then_wake(self.c.switch(medium, up))
 
     def attach_wifi(self, medium):
         self.wifi_medium = medium
-        self._attach(medium)
+        self._attach(medium, 1)
 
     def _on_receive_raw(self, frame, medium):
+        if medium.name in getattr(self, "_down", ()):
+            return
         self._then_wake(self.c.receive(frame, medium))
 
     def send_message(self, dst, payload, msg_type=node.MessageType.MSG, signed=False):

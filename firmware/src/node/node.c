@@ -50,7 +50,7 @@ static uint32_t draw(struct gn_node *n, int64_t max)
 
 static bool on(const struct gn_node *n, int i)
 {
-	return n->attached >> i & 1;
+	return n->up >> i & 1;
 }
 
 /* Where to put or find an entry of a ring with `size` places. */
@@ -219,7 +219,7 @@ static void put_on(struct gn_node *n, int i, struct gn_packet *pkt, struct gn_ad
 	const struct gn_claim claim = {GN_ALWAYS_WANTED, 0};
 	int len;
 
-	if (n->muted) {
+	if (n->muted || !on(n, i)) {
 		return;
 	}
 	was_on_air(recall(n, name_of(n, pkt)), i, now);
@@ -732,15 +732,17 @@ static struct gn_relay *relay_slot(struct gn_node *n, bool broadcast)
 	return victim;
 }
 
-/* Repeat a packet on every interface but `except`, each after a random part of
- * `window`. */
+/* Repeat a packet on every interface, each after a random part of `window`. A
+ * flood goes back where it `came_by` only on the mesh: there is a hop between
+ * any two flats, and no table that knows the way through them (R10). */
 static void relay_later(struct gn_node *n, const struct gn_packet *pkt, uint64_t name, enum gn_trust trust,
-			const uint8_t *data, size_t len, int except, int64_t window, int64_t now)
+			const uint8_t *data, size_t len, int came_by, int64_t window, int64_t now)
 {
 	const bool broadcast = pkt->type == GN_BROADCAST;
+	const int except = broadcast || came_by == GN_MESH ? -1 : came_by;
 	struct gn_relay *r;
 
-	if ((n->attached & ~(except < 0 ? 0 : 1 << except)) == 0) {
+	if ((n->up & ~(except < 0 ? 0 : 1 << except)) == 0) {
 		return;
 	}
 	r = relay_slot(n, broadcast);
@@ -751,6 +753,7 @@ static void relay_later(struct gn_node *n, const struct gn_packet *pkt, uint64_t
 	r->trust = trust;
 	r->src = pkt->src;
 	r->broadcast = broadcast;
+	r->came_by = (int8_t)came_by;
 	r->len = (uint8_t)len;
 	memcpy(r->data, data, len);
 	for (int i = 0; i < GN_INTERFACES; i++) {
@@ -761,10 +764,15 @@ static void relay_later(struct gn_node *n, const struct gn_packet *pkt, uint64_t
 static void repeat(struct gn_node *n, struct gn_relay *r, int i, int64_t now)
 {
 	const enum gn_interface iface = (enum gn_interface)i;
-	const struct gn_claim claim = {r->broadcast ? GN_UNLESS_COPIED : GN_UNLESS_HEARD, r->name};
+	struct gn_claim claim = {GN_ALWAYS_WANTED, r->name};
 
+	if (r->broadcast) {
+		claim.until = GN_UNLESS_COPIED;
+	} else if (i != r->came_by) {
+		claim.until = GN_UNLESS_HEARD;
+	}
 	r->due[i] = GN_NEVER;
-	if (gn_node_still_wanted(n, iface, claim, now) &&
+	if (on(n, i) && gn_node_still_wanted(n, iface, claim, now) &&
 	    will_carry(n, r->src, r->trust, r->broadcast, r->len, i, now)) {
 		gn_packet_relay(r->data, r->len,
 				r->broadcast ? gn_router_digest(&n->router, iface, now) : everyone);
@@ -994,6 +1002,9 @@ static void on_new_key(struct gn_node *n, struct gn_addr whose, int64_t now)
 
 void gn_node_receive(struct gn_node *n, enum gn_interface iface, uint8_t *data, size_t len, int64_t now)
 {
+	if (!on(n, iface)) {
+		return; /* it was on its way when the link went */
+	}
 	n->now = now;
 	handle(n, data, len, iface, false, now);
 	if (n->met_somebody) {
@@ -1081,7 +1092,20 @@ void gn_node_attach(struct gn_node *n, enum gn_interface iface, uint8_t hop_cost
 {
 	n->now = now;
 	n->attached |= (uint8_t)(1 << iface);
+	n->up |= (uint8_t)(1 << iface);
 	gn_router_attach(&n->router, iface, hop_cost, now);
+}
+
+void gn_node_switch(struct gn_node *n, enum gn_interface iface, bool up, int64_t now)
+{
+	const uint8_t bit = (uint8_t)(1 << iface);
+
+	if (!(n->attached & bit)) {
+		return;
+	}
+	n->now = now;
+	n->up = (uint8_t)(up ? n->up | bit : n->up & ~bit);
+	gn_router_switch(&n->router, iface, up, now);
 }
 
 int64_t gn_node_next(const struct gn_node *n)

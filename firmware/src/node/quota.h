@@ -10,10 +10,10 @@
 /* What everybody who has no account of their own shares. */
 enum gn_account {
 	GN_ACCOUNT_UNSIGNED,            /* + interface */
-	GN_ACCOUNT_STRANGERS = 2,       /* + interface */
-	GN_ACCOUNT_STRANGERS_BROADCAST = 4, /* + interface */
-	GN_ACCOUNT_IDENT = 6,           /* + interface */
-	GN_ACCOUNT_IDENT_REMOTE = 8,
+	GN_ACCOUNT_STRANGERS = GN_INTERFACES,               /* + interface */
+	GN_ACCOUNT_STRANGERS_BROADCAST = 2 * GN_INTERFACES, /* + interface */
+	GN_ACCOUNT_IDENT = 3 * GN_INTERFACES,               /* + interface */
+	GN_ACCOUNT_IDENT_REMOTE = 4 * GN_INTERFACES,
 	GN_ACCOUNT_IDENT_REQUESTS,
 	GN_ACCOUNT_REFUSALS,
 	GN_ACCOUNTS,
@@ -25,7 +25,7 @@ struct gn_quotas {
 	struct {
 		int64_t full_at; /* 0 if this one is unused */
 		struct gn_addr whose;
-		uint8_t kind; /* interface, + 2 for broadcasts */
+		uint8_t kind; /* interface, + GN_INTERFACES for broadcasts */
 	} own[GN_MAX_ACCOUNTS];
 };
 

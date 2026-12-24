@@ -20,7 +20,7 @@ GRIDNET is an open hardware mesh communication terminal that uses **existing pow
 
 No internet required. No cell towers. No central servers. No accounts.
 
-When grid power fails, the adapter runs from the Terminal's battery over a cable you plug in — the wire is still a conductor whether or not it's energised, so the network keeps working.
+When grid power fails, the Terminal carries on alone: it runs from its battery and joins the mesh itself, from flat to flat. To use the powerline as well, power the adapter from the Terminal over a cable — the wire is still a conductor whether or not it's energised.
 
 The Wi-Fi mesh is not a fallback for the powerline. The two carry to different places: PLC reaches **electrical** neighbours (the same distribution segment, and in practice the same phase), the mesh reaches **physical** ones (adjacent flats, through walls). A neighbour on another phase in the same building is often unreachable over the wire and one mesh hop away. Both run all the time and the router picks per destination — see [`docs/channels.md`](docs/channels.md).
 
@@ -28,7 +28,7 @@ The Wi-Fi mesh is not a fallback for the powerline. The two carry to different p
 Tether:      [Terminal] ←WiFi→ [its own PLC Adapter]      private link to your own modem
 PLC:         [Adapter] ←powerline→ [Adapter]              same segment, same phase
 Mesh:        [Adapter] ←ESP-NOW→ [Adapter]                physically adjacent, any phase
-Outage mode: Grid is down — plug the Terminal into the adapter, network stays alive on battery
+Outage mode: [Terminal] ←ESP-NOW→ [Terminal]              on battery; plug in the adapter to add the powerline
 ```
 
 ---
@@ -64,7 +64,7 @@ The user-facing device. ThinkPad-inspired clamshell form factor.
 | **OS** | Zephyr RTOS, custom RISC-V BSP |
 
 ### PLC Adapter
-Separate unit. Plugs directly into any wall outlet (Schuko). Connects to terminal over Wi-Fi — no cables in normal use; during a grid outage the user plugs a USB-C cable in to power it from the Terminal's battery. Replaceable independently.
+Separate unit. Plugs directly into any wall outlet (Schuko). Connects to terminal over Wi-Fi — no cables in normal use; during a grid outage a USB-C cable can power it from the Terminal's battery, to keep the powerline in use. Replaceable independently.
 
 | Component | Details |
 |---|---|
@@ -127,11 +127,15 @@ The wire is a conductor whether or not the grid is energising it, so PLC
 signalling works during an outage. What stops is the adapter's own power:
 it runs from mains, and there is no battery inside it.
 
-So during an outage the adapter runs from the Terminal's battery over a
-USB-C cable the user connects. A supercapacitor in the adapter holds it up
-long enough to tell the Terminal that mains has gone, so the Terminal can
-prompt for the cable. Roughly 5–6 hours of operation with the screen on,
-~9 hours with it off.
+**The Terminal does not need it.** Address, key and messages are in the
+Terminal. With mains it leaves the network's work to the adapter; when the
+adapter falls silent it joins the Wi-Fi mesh itself and forwards for others.
+Nobody has to do anything. An estimated 16 hours with the screen on, or under
+three days of listening with it off. See [`docs/channels.md`](docs/channels.md) C5.
+
+**A cable adds the powerline**, for places that radio does not reach: over
+USB-C the adapter runs from the Terminal's battery. That leaves roughly 5–6
+hours with the screen on, ~9 hours with it off.
 
 Nothing is injected onto the wire, and there is no arbitration between
 adapters — every node transmits normally under CSMA/CA, exactly as it does
@@ -221,14 +225,14 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 |---|---|
 | Hardware architecture (dual-board design) | ✅ Complete |
 | Communication protocol stack | 🔄 **Under revision — was marked complete, and wasn't.** Three separate design faults were documented. Routing did not scale, and that one is redesigned and running in the simulator ([`docs/routing.md`](docs/routing.md) — twenty silent nodes on a segment went from 13.2% of the channel to 1.9%, and packets now follow the routes instead of being flooded). So is the third: its channel model ranked the Wi-Fi mesh as a fallback for the powerline when the two reach different sets of nodes ([`docs/channels.md`](docs/channels.md)), and paths are now chosen by cost across both. The second was that it had no authentication of any kind; signing, key pinning and replay protection now run there too ([`docs/threat-model.md`](docs/threat-model.md)). Message contents are encrypted there as well. All of this is also written in C, tested on a PC. **Still open:** running it on hardware |
-| PLC Adapter power architecture ([`docs/plc-adapter-power.md`](docs/plc-adapter-power.md)) | ✅ Complete — adapter runs off the Terminal's battery during an outage; the 24V inverter and its master-election protocol were removed (never able to run, and outside EN 50065-1) |
+| PLC Adapter power architecture ([`docs/plc-adapter-power.md`](docs/plc-adapter-power.md)) | ✅ Complete — adapter can run off the Terminal's battery during an outage; the 24V inverter and its master-election protocol were removed (never able to run, and outside EN 50065-1) |
 | Protection circuit (TVS + MOV) | ✅ Complete — two layers, not three: the relay/optocoupler layer went with the inverter. Parts selected ([`hardware/bom.md`](hardware/bom.md)) and now drawn — `P6KE250CA` and `S20K275` are in Board 1's schematic and placed on its PCB |
 | Main Board schematic + PCB layout ([`hardware/pcb/main-board`](hardware/pcb/main-board)) | ✅ Complete — custom parts datasheet-verified, PCB placed, routed, ground-poured on both layers, DRC clean (0 violations, 0 unconnected). REV 0.7 was a pre-fab design review that caught a refdes-drift bug placing parts in each other's positions (crystal load caps 51mm from the crystal), a boost-converter switching loop spread across 63mm, and every trace at 0.2mm including a 2.4A path. REV 0.8 found the antenna path was fiction — a phantom U.FL duplicating the module's own jack, a trace nothing could drive, and an invented `ANT` symbol pin — and that the "grid of stitching vias" was nine vias in one column, because `BOX2I.Inflate()` mutates in place (now 167, worst-case return path 55mm → 16.8mm) — see that directory's README |
 | PLC/Power Board (BOM's Board 1, the PLC Adapter's PCB — see [`hardware/pcb/plc-board`](hardware/pcb/plc-board)) | ✅ REV 0.3 schematic complete, ERC-clean (350 warnings, 0 errors). Power architecture: Terminal USB-C inlet, Schottky ORing, supercapacitor hold-up, 5V→12V boost feeding the ST7580's `VCC`, hardware transmit-current limit. Line coupling now built too — transmit active filter around the ST7580's own PA, receive resonant filter, and the coupling transformer into the mains. Topology from ST's AN4068, values rescaled from its A-band reference design to GRIDNET's 95–140 kHz band ([`docs/plc-coupling.md`](docs/plc-coupling.md)). PCB placement complete (REV 0.5), now a **four-layer** board: L1/L4 signals, In1.Cu GND plane, In2.Cu +5V plane. Four layers because the ST7580's nine +5V pads on a 48-pin 0.5mm-pitch package need a plane, and two two-layer copper layers are already spoken for by ground and the mains barrier — see that directory's README for the four runs that established it. The 7.96mm isolation barrier cuts all four layers and only the AC-DC module and the coupling transformer cross it; verified geometrically on every pad, track, via and filled zone. **Routed (REV 0.7)**: DRC 0 errors, 0 unconnected, isolation barrier clean on copper. REV 0.6's "one connection short" turned out to be the first gap the repair loop could not close, not the last — the boards behind it had up to nine, all on the ST7580's 0.5mm-pitch QFN. Closing them took a fanout that stopped walling in the signal pins, two parts moved off the QFN's pin field, a 0.15mm escape rule around that one package only (the rest of the board stays 0.2mm), and a repair router that routes through other copper and lifts only what it crosses. The ST7580's grounding was then checked against its datasheet: its VCC capacitor now returns to VSS (Figure 8) rather than through the VSS–GND ferrite, and its exposed pad's thermal vias land on a VSSA island under it. DRC 0 warnings. Still wants a human look at the analog copper around the ST7580 before fab. |
 | Case design (CAD) | 📋 Planned — only target external dimensions exist (see Hardware Overview); no CAD model |
 | Software architecture (Zephyr + Forth VM) | ⚠️ Complete on paper, with one known conflict — [`docs/threat-model.md`](docs/threat-model.md) found that Ed25519's 1–2KB working set does not fit the `ROUTER` task's 2048B stack, which is why the crypto moves to the ESP32-C3 and the node's identity ends up belonging to that module |
 | Electrical safety analysis | ✅ Complete |
-| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 218 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication and encryption |
+| Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 225 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication and encryption |
 | **PCB fabrication / Hardware prototype** | 🔄 Next step — Main Board has been through two design-review passes and is DRC-clean. RF layout is no longer on its list: there is no RF net on the board (the antenna is a cable assembly from the module's own jack). The stackup is no longer an open decision — it is now `STACKUP` in `build_pcb.py` (1.6mm FR-4, two layers, 1oz copper) and written into the board's own design rules, which turned up that KiCad's manufacturing minimums had been left at zero all along: every "0 violations" this project reported before that had been measured against no process limit at all. The board passes the real rules unchanged. What is left before fab is a return-path review of the SPI/I2C buses and a human eye on the autorouted copper (see [`hardware/pcb/main-board`](hardware/pcb/main-board) "What's not done yet"). Board 1 is placed, four-layer and routed (REV 0.7, DRC-clean). Before it is fabricated it needs a human review of the autorouted analog copper, a part for the ST7580's VSS–GND ferrite (FB1, ≥1.5A), and the mains creepage figure confirmed against the standard; before any EN 50065-1 claim it needs a conducted-emission sweep |
 | Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing, forwarding, signing, encryption, power-cut-safe storage and the inbox in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
 | **Link-budget survey** (rides along with the prototype) | 📋 Blocking four documented decisions — cross-phase attenuation, how much of a real segment hears itself, mesh reach through actual walls, and ESP-NOW throughput for small frames. Every routing and channel figure in this project is arithmetic from datasheet-class assumptions, not evidence. This is now the cheapest thing that would tell us whether the design is right |

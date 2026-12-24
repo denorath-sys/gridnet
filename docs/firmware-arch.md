@@ -57,9 +57,18 @@ Tasks listed in priority order (0 = highest):
 | UI | 5 | 4096B | LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
 | BACKGROUND | 6 | 1024B | Archive GC, battery monitor, LEDs |
 
-The `ROUTER` task is the weak point of this table. Routing and forwarding take
-16.9 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is 30.2 of
-the GD32VF103's 32 KB, and no driver has a buffer yet. The alternatives:
+**The `ROUTER` task does not run on the GD32VF103.** Routing and forwarding take
+19.6 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is more than
+the 32 KB there are. It runs on the ESP32-C3 in both units:
+
+| | Its node | Main processor |
+|---|---|---|
+| Terminal | The user's address, key and messages. Alone on the mesh when there is no Adapter | GD32VF103: screen, keyboard, Forth |
+| Adapter | An address and key of its own. Forwards, and joins powerline and mesh | none |
+
+- The ESP32-C3 has some 400 KB, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB.
+- The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
+- The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. What the two processors in the Terminal say to each other over the UART is not specified yet.
 
 - **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB, so packets would not cross the UART twice to be checked. This is the better one.
 - Make the tables smaller. They are constants in [`node.h`](../firmware/src/node/node.h) and [`router.h`](../firmware/src/router/router.h).
@@ -69,7 +78,7 @@ This is not decided. The code is the same either way.
 ## Node Storage
 
 What the node must not lose in a power cut is not in the filesystem below but in a
-partition of its own, on whichever processor runs the node:
+partition of its own in the flash of the ESP32-C3:
 [`firmware/src/storage`](../firmware/src/storage/). It holds the private key, the
 keys of others with what they have sent, our messages until they are
 acknowledged, and the numbers already used. It takes at least 28 sectors of
@@ -220,8 +229,9 @@ The ESP32-C3 handles Wi-Fi and Bluetooth independently, communicating with GD32V
 
 | Function | Description |
 |---|---|
-| Wi-Fi mesh | ESP-NOW based mesh, fallback when PLC unavailable |
-| Wi-Fi AP | Access point for PLC adapter wireless connection |
+| Node | Routing, forwarding, keys, messages: the same code in the Terminal and in the Adapter |
+| Wi-Fi mesh | ESP-NOW. In the Adapter always; in the Terminal while it has no link to its Adapter ([`channels.md`](channels.md) C5) |
+| Wi-Fi link | The Adapter is the access point, the Terminal its client |
 | Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support |
 | AT command set | Simple UART interface to main MCU |
 
@@ -265,12 +275,12 @@ exists yet to measure:
 | Misc (RTC, SPI flash/SRAM idle, TrackPoint, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |
 
-**Standby** (screen off, mesh-listen only)
+**Standby** (screen off, connected to the Adapter, which does the network's work)
 
 | Component | Current |
 |---|---|
 | MCU (Zephyr tickless idle) | 3mA |
-| ESP32-C3 WiFi modem/light-sleep (periodic mesh check) | 8mA |
+| ESP32-C3 WiFi modem/light-sleep (wakes for the access point's beacons) | 8mA |
 | Display: OFF | 0mA |
 | Keyboard backlight: OFF | 0mA |
 | Misc (RTC, idle peripherals) | 3mA |
@@ -282,6 +292,10 @@ boost-converter efficiency (IP5306-class):
 - Active use: ~16.6 hours (~0.7 days) — not the "~5 days active use" the
   top-level README claimed before this revision.
 - Standby (screen off): ~421 hours (~17.5 days).
+- **Standby in an outage: ~65 hours (~2.7 days).** Without an access point nobody
+  holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the
+  time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
+  together would do better, and need a common clock first.
 
 A multi-day runtime figure is physically real for this battery — just only
 in the low-power standby/mesh-listening state, not with the screen on and
@@ -301,8 +315,8 @@ that has been written yet.
 | LCD driver (RA8875) | 📋 Planned — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard / TrackPoint driver | 📋 Planned |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
-| Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of RAM |
-| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
+| Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 10.0 KB of RAM |
+| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |

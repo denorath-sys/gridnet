@@ -128,7 +128,7 @@ class RouterCase(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    PLC, MESH = Medium("plc", 4), Medium("mesh", 1)
+    PLC, MESH, LINK = Medium("plc", 4), Medium("mesh", 1), Medium("link", 1)
 
     def packet(self, src, kind=MessageType.BEACON, payload=b"", relayed=False):
         return Packet(src=src, dst=BROADCAST, seq=1, type=kind, payload=payload, relayed=relayed)
@@ -140,12 +140,17 @@ class TestTogether(RouterCase):
         pair, r = Pair(self, seed, media), random.Random(seed)
         everyone = stations + places
         pair.friends.update(r.sample(stations, len(stations) // 2))
-        most = collections.Counter()
+        most, down = collections.Counter(), set()
         for step in range(steps):
-            medium = r.choice(media)
+            medium = r.choice([m for m in media if m not in down] or media)
             src = r.choice(stations)
             action = r.random()
-            if action < 0.35:
+            if r.random() < 0.02:
+                switched = r.choice(media)
+                up = switched in down
+                (down.discard if up else down.add)(switched)
+                pair.do(lambda x: x.switch(switched, up))
+            elif action < 0.35:
                 pkt = self.packet(src, relayed=r.random() < 0.1)
                 pair.do(lambda x: (x.on_overheard(pkt, medium), x.on_receive(pkt, medium)))
             elif action < 0.75:
@@ -160,7 +165,7 @@ class TestTogether(RouterCase):
             elif action < 0.79:
                 pkt = self.packet(src)
                 pair.do(lambda x: x.on_overheard(pkt, medium))
-            elif action < 0.83:
+            elif action < 0.83 and medium not in down:
                 pair.do(lambda x: x.on_transmit(medium))
             elif action < 0.88:
                 addr = r.choice(everyone)
@@ -188,7 +193,7 @@ class TestTogether(RouterCase):
         """Every address meets every situation."""
         packets = 0
         for seed in range(60):
-            media = [[self.PLC, self.MESH], [self.PLC, self.MESH], [self.PLC]][seed % 3]
+            media = [[self.PLC, self.MESH, self.LINK], [self.PLC, self.MESH], [self.PLC]][seed % 3]
             stations, places = ([Address(1, 1, b, i) for i in range(2, n)] for b, n in ((1, 7), (2, 8)))
             packets += self.scenario(seed, stations, places, 400, media, 6, [60000, 60000, 200000, 400000, 1100000, 2100000])["packets"]
         self.assertGreater(packets, 10000)

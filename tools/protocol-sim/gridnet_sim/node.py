@@ -94,6 +94,7 @@ class Relay:
     packet: Packet
     trust: Trust
     due: Dict[str, float]  # medium name -> when to repeat it there
+    arrived_via: Optional[Medium] = None  # of a flood
 
 
 @dataclass(eq=False)
@@ -130,6 +131,7 @@ class Node:
         address: Address,
         plc_medium: Optional[Medium] = None,
         wifi_medium: Optional[Medium] = None,
+        link_medium: Optional[Medium] = None,
         battery_pct: int = 100,
         rng: Optional[random.Random] = None,
         store: Optional[Store] = None,
@@ -146,6 +148,8 @@ class Node:
         self.quotas = Quotas()
         self.plc_medium = plc_medium
         self.wifi_medium = wifi_medium
+        self.link_medium = link_medium  # between a Terminal and its own Adapter
+        self._down: Set[str] = set()  # names of media
         self.grid_on = True
         self.battery_pct = battery_pct
         self._rng = rng or random.Random()
@@ -180,7 +184,7 @@ class Node:
         self.sim.schedule(SAVE_INTERVAL, self._save)
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
-        for medium in (self.plc_medium, self.wifi_medium):
+        for medium in (self.plc_medium, self.wifi_medium, self.link_medium):
             if medium is not None:
                 self._attach(medium)
         for stored in self.store.outbox.values():
@@ -225,6 +229,11 @@ class Node:
             return True
         self.sim.log(f"{self.address}: not carrying {pkt} on {medium.name}: allowance used up")
         return False
+
+    def switch(self, medium: Medium, up: bool) -> None:
+        """The link is gone, or back."""
+        (self._down.discard if up else self._down.add)(medium.name)
+        self.router.switch(medium, up)
 
     def attach_wifi(self, medium: Medium) -> None:
         """Attach a WiFi mesh medium after construction — used by scenarios
@@ -387,7 +396,8 @@ class Node:
     # ------------------------------------------------------------------ #
 
     def _media(self) -> List[Medium]:
-        return [m for m in (self.plc_medium, self.wifi_medium) if m is not None]
+        return [m for m in (self.plc_medium, self.wifi_medium, self.link_medium)
+                if m is not None and m.name not in self._down]
 
     def _send_routed(self, pkt: Packet) -> Optional[Path]:
         """Send by the cheapest known path, whichever interface that is on.
@@ -408,6 +418,8 @@ class Node:
 
     def _put_on(self, medium: Medium, pkt: Packet) -> None:
         """Transmit a packet this node originated."""
+        if medium.name in self._down:
+            return
         self._recall(pkt.fingerprint()).on_air[medium.name] = self.sim.now
         if pkt.signature:
             self.router.on_transmit(medium)
@@ -427,6 +439,8 @@ class Node:
         )))
 
     def _on_receive_raw(self, frame: bytes, medium: Medium) -> None:
+        if medium.name in self._down:
+            return
         try:
             pkt = Packet.decode(frame)
         except PacketError as exc:
@@ -681,11 +695,14 @@ class Node:
         path.medium.transmit(self.sim, self.id, frame)
 
     def _relay_flood(self, pkt: Packet, arrived_via: Medium, trust: Trust) -> None:
-        others = [m for m in self._media() if m is not arrived_via]
-        if others:
-            self._relay_later(pkt, trust, others, FLOOD_RELAY_WINDOW)
+        """On the mesh also where it came from: there is a hop between any two
+        flats, and no table that knows the way through them (R10)."""
+        media = [m for m in self._media() if m is not arrived_via or m is self.wifi_medium]
+        if media:
+            self._relay_later(pkt, trust, media, FLOOD_RELAY_WINDOW, arrived_via)
 
-    def _relay_later(self, pkt: Packet, trust: Trust, media: List[Medium], window: float) -> None:
+    def _relay_later(self, pkt: Packet, trust: Trust, media: List[Medium], window: float,
+                     arrived_via: Optional[Medium] = None) -> None:
         if len(self._relays) >= MAX_RELAYS:
             # Somebody else will repeat a flood. An emergency takes the place
             # of the one that has longest to wait.
@@ -694,7 +711,7 @@ class Node:
                 self.sim.log(f"{self.address}: not repeating {pkt}: too many are waiting")
                 return
             self._relays.remove(max(floods, key=lambda r: max(r.due.values())))
-        relay = Relay(pkt, trust, {})
+        relay = Relay(pkt, trust, {}, arrived_via)
         self._relays.append(relay)
         for medium in media:
             delay = self.router.random_delay(window)
@@ -707,6 +724,8 @@ class Node:
         del relay.due[medium.name]
         if not relay.due:
             self._relays.remove(relay)
+        if medium.name in self._down:
+            return
         pkt = relay.packet
         broadcast = pkt.type == MessageType.BROADCAST
         name = pkt.fingerprint()
@@ -718,6 +737,8 @@ class Node:
                 return True
             if broadcast:
                 return recent.equal_copies.get(medium.name, 0) < BROADCAST_COPIES
+            if medium is relay.arrived_via:
+                return True
             return self.sim.now - recent.on_air.get(medium.name, float("-inf")) >= DEDUP_WINDOW
 
         if still_wanted() and self._will_carry(pkt, frame, medium, relay.trust):

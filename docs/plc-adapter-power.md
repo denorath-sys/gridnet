@@ -184,7 +184,10 @@ Mains mode peaks at ~4.0W against the HLK-5M05's 5W rating. That fits, but
 without much margin, so the 12V rail carries bulk capacitance to ride
 transmit bursts rather than sizing the supply for peak.
 
-Outage runtime, Terminal at 24.8Wh powering both itself and one adapter:
+The adapter does not have to run in an outage: without it the Terminal joins the
+mesh itself ([`channels.md`](channels.md) C5) and lasts far longer, about 16 hours
+of use or under three days of listening. Outage runtime with the cable, Terminal at
+24.8Wh powering both itself and one adapter:
 
 - Terminal active (1.78W) + adapter transmitting occasionally (~2.7W peak,
   less on average): **roughly 5–6 hours**
@@ -203,7 +206,8 @@ E = ½C(5² − 3.5²) = 6.4 J per farad
 
 A 1F 5.5V part gives ~6.4J. Its job is not to keep the adapter running — it
 is to keep the ESP32-C3 alive long enough to tell the Terminal over Wi-Fi that
-mains has gone, so the Terminal can put "connect the adapter cable" on screen.
+mains has gone, so the Terminal can turn to the mesh at once and offer "connect
+the adapter cable" for the powerline. It notices the lost link in any case.
 A couple of seconds of Wi-Fi activity is well under 1J. In an idle hold state
 the same charge lasts on the order of minutes.
 

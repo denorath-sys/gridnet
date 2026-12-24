@@ -65,6 +65,7 @@ node = ctypes.c_void_p
 for name, result, arguments in (
     ("gn_node_init", None, [node, ctypes.POINTER(CConfig), ms]),
     ("gn_node_attach", None, [node, iface_t, ctypes.c_uint8, ms]),
+    ("gn_node_switch", None, [node, iface_t, flag, ms]),
     ("gn_node_resume", flag, [node, message, ms]),
     ("gn_node_run", None, [node, ms]),
     ("gn_node_next", ms, [node]),
@@ -93,7 +94,7 @@ class CNode:
         self.auth = authenticator(own, store)
         self.storage = getattr(self.auth, "storage", None) or CStorage.switched_on(own, store)
         assert self.storage.state() == (store.seq_reserved, store.introduced)
-        self.media = []
+        self.media = [None] * 3  # powerline, mesh, and the link between a Terminal and its Adapter
         self._random, self._transmit, self._airtime, self._deliver_to = random, transmit, airtime, deliver
         self.settled = []  # (seq, acknowledged)
         self.errors = []
@@ -217,9 +218,13 @@ class CNode:
     def _index(self, medium):
         return next(i for i, m in enumerate(self.media) if m is medium)
 
-    def attach(self, medium):
-        self.media.append(medium)
-        lib.gn_node_attach(self._n, len(self.media) - 1, medium.hop_cost, self.clock())
+    def attach(self, medium, iface):
+        self.media[iface] = medium
+        lib.gn_node_attach(self._n, iface, medium.hop_cost, self.clock())
+        self.check()
+
+    def switch(self, medium, up):
+        lib.gn_node_switch(self._n, self._index(medium), up, self.clock())
         self.check()
 
     def resume(self):

@@ -22,10 +22,12 @@ static uint32_t rnd(uint32_t below)
 	return state % below;
 }
 
+static const struct gn_router *router;
+
 static void on_send(void *ctx, enum gn_interface iface, enum gn_type type, const uint8_t *payload, size_t len)
 {
 	(void)ctx;
-	assert(iface < GN_INTERFACES);
+	assert(iface < GN_INTERFACES && !router->iface[iface].is_down);
 	if (type == GN_ROUTE) {
 		assert(len > 0 && len <= GN_SIGNED_PAYLOAD_MAX && len % GN_ROUTE_ENTRY_SIZE == 0);
 		for (size_t at = 0; at < len; at += GN_ROUTE_ENTRY_SIZE) {
@@ -67,15 +69,19 @@ static void check(const struct gn_router *r)
 
 	for (size_t n = 0; n < GN_MAX_DESTINATIONS; n++) {
 		const struct gn_destination *d = &r->dest[n];
-		const int through = !!(d->on[0].flags & F_ROUTE) + !!(d->on[1].flags & F_ROUTE);
+		int through = 0;
 
+		for (int i = 0; i < GN_INTERFACES; i++) {
+			assert(!(d->on[i].flags & F_SAY));
+			assert(!r->iface[i].is_down || (!d->on[i].flags && !d->on[i].advertised));
+			if (d->on[i].flags & F_ROUTE) {
+				through++;
+				assert(r->dest[d->route_via].on[i].flags & F_NEIGHBOUR);
+			}
+		}
 		assert(through == (d->route_cost != 0));
-		assert(!((d->on[0].flags | d->on[1].flags) & F_SAY));
 		if (d->route_cost) {
-			const int i = (d->on[0].flags & F_ROUTE) ? 0 : 1;
-
 			assert(d->route_cost < GN_COST_INFINITY);
-			assert(r->dest[d->route_via].on[i].flags & F_NEIGHBOUR);
 			routes++;
 		}
 	}
@@ -95,6 +101,7 @@ int main(void)
 	struct gn_router *r = malloc(sizeof(*r));
 
 	assert(r);
+	router = r;
 	for (int round = 0; round < 40; round++) {
 		const uint32_t range = round % 2 ? 40 : 1500;
 		int64_t now = round % 3 ? rnd(1000000) : INT64_C(1) << 33; /* four months */
@@ -103,9 +110,10 @@ int main(void)
 		gn_router_attach(r, GN_PLC, 4, now);
 		if (round % 4) {
 			gn_router_attach(r, GN_MESH, 1, now);
+			gn_router_attach(r, GN_LINK, 1, now);
 		}
 		for (int step = 0; step < 5000; step++) {
-			const enum gn_interface iface = round % 4 && rnd(2) ? GN_MESH : GN_PLC;
+			const enum gn_interface iface = round % 4 ? (enum gn_interface)rnd(GN_INTERFACES) : GN_PLC;
 			const uint8_t len = (uint8_t)rnd(GN_SIGNED_PAYLOAD_MAX + 1);
 			uint8_t *payload = malloc(len ? len : 1);
 			struct gn_packet pkt = {.src = some_address(range / 4), .relayed = rnd(9) == 0};
@@ -138,6 +146,9 @@ int main(void)
 			}
 			if (gn_router_path(r, addr, now, &path) && rnd(3) == 0) {
 				gn_router_distrust(r, addr, &path, now - rnd(5000), now);
+			}
+			if (rnd(100) == 0) {
+				gn_router_switch(r, (enum gn_interface)rnd(GN_INTERFACES), rnd(3), now);
 			}
 			if (rnd(50) == 0) {
 				gn_router_digest(r, iface, now);

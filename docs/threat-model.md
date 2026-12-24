@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.7**
+**REV 0.8**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -16,7 +16,8 @@ marked REV 0.2. REV 0.3 adds D9, limits on strangers. REV
 in C: D7 now holds across a reboot, and D9 has a limit on what was missing one.
 REV 0.6 comes from storing it: in D7 a message is safe before it counts as
 delivered, and D9 limits how many are taken.
-REV 0.7 adds to D9 how many may wait for a Terminal that is not there.
+REV 0.7 adds to D9 how many messages may wait to be read.
+REV 0.8 puts the user's key in the Terminal instead of the Adapter (D5).
 
 ## Scope
 
@@ -274,6 +275,12 @@ GD32VF103 asks for a signature over a buffer and receives 64 bytes back
 over the existing 115200-baud UART. Passing the private key across that
 UART instead would put it in two places and on a wire, for no benefit.
 
+**It is the Terminal's ESP32-C3 that has the user's key** (REV 0.8). The Adapter
+has a key of its own ([`channels.md`](channels.md) C5). Whoever takes an Adapter
+out of a wall socket gets neither the user's identity nor any messages: what it
+forwards is encrypted. The two must never share a key, because both would count
+their packets from the same number.
+
 This means the identity belongs to the ESP32-C3 module, so replacing that
 module changes the node's identity. That is a real consequence and should
 be documented for users, not discovered by one.
@@ -342,7 +349,7 @@ Percentages are of the channel, over half an hour. "Others" includes about 2–3
 of ordinary traffic.
 
 **An address is an acquaintance once its key has been heard in 24 separate
-hours.** They are hours of the receiver's uptime, since the Adapter has no
+hours.** They are hours of the receiver's uptime, since the ESP32-C3 has no
 clock, and they are kept in flash. Each acquaintance has an allowance of its
 own. All strangers share one, so a thousand identities are worth one.
 
@@ -364,7 +371,7 @@ own. All strangers share one, so a thousand identities are worth one.
 - **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
 - **1024 delivered message numbers, of all senders together** (REV 0.5; it was 1024 for each of 256). When they run out, strangers lose theirs first, then whoever has the most. Losing the oldest number means that everything from that sender up to it is refused, never that it could be replayed.
 - **Messages taken** (REV 0.6), since each wears out the flash: 500 at once and 120 an hour from each acquaintance, 300 at once and 240 an hour from all strangers together. Whoever has more is put off, not refused: without an `ACK` the sender tries again.
-- **Messages waiting for the Terminal** (REV 0.7): 96, at most 24 from one sender and 48 from strangers; and 32 broadcasts, at most 4 and 16. Strangers cannot keep acquaintances out, but two strangers can keep out all other strangers. A message that has been acknowledged is never dropped to make room ([`firmware-arch.md`](firmware-arch.md), "Received messages").
+- **Messages waiting to be read** (REV 0.7): 96, at most 24 from one sender and 48 from strangers; and 32 broadcasts, at most 4 and 16. Strangers cannot keep acquaintances out, but two strangers can keep out all other strangers. A message that has been acknowledged is never dropped to make room ([`firmware-arch.md`](firmware-arch.md), "Received messages").
 - **Eight key conflicts** waiting for the user (REV 0.5). The oldest makes room, and returns when that key is heard again.
 - **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
@@ -507,4 +514,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.7
+Last updated: 2026 — REV 0.8

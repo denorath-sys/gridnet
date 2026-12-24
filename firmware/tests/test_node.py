@@ -114,9 +114,9 @@ class Pair:
                        lambda medium, size: 1000 * (size * medium.per_byte), lambda pkt, trust: self.shown.append((pkt, trust)) or True)
         hourly = self.py.auth.tick
         self.py.auth.tick = lambda: (hourly(), self.c.auth.tick())
-        for name, channel in zip(("plc_medium", "wifi_medium"), channels):
+        for iface, (name, channel) in enumerate(zip(("plc_medium", "wifi_medium", "link_medium"), channels)):
             setattr(self.py, name, channel)
-            self.do(lambda: self.py._attach(channel), lambda: self.c.attach(channel))
+            self.do(lambda: self.py._attach(channel), lambda: self.c.attach(channel, iface))
 
     def _router(self, sim, address, rng, *args, **kwargs):
         self.clock.router = routing.Router(sim, address, self, *args, **kwargs)
@@ -219,7 +219,7 @@ class NodeCase(unittest.TestCase):
             patch = mock.patch.object(module, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        self.channels = [Channel("plc", 4, 3), Channel("mesh", 1, 1)]
+        self.channels = [Channel("plc", 4, 3), Channel("mesh", 1, 1), Channel("link", 1, 1)]
 
 
 class TestTogether(NodeCase):
@@ -281,6 +281,10 @@ class TestTogether(NodeCase):
                 msg = pair.send(other, r.randbytes(r.choice([0, 5, 150, 151, 214, 215])), kind, r.random() < 0.3)
                 if msg is not None:
                     waiting.append(msg)
+            elif action > 0.985:
+                up = channel.name in pair.py._down
+                pair.do(lambda: pair.py.switch(channel, up), lambda: pair.c.switch(channel, up))
+                tally["switched"] += 1
             elif action < 0.94:
                 text = r.randbytes(20)
                 pair.do(lambda: pair.py.broadcast(text), lambda: pair.c.broadcast(text))
@@ -315,13 +319,13 @@ class TestTogether(NodeCase):
     def test_for_weeks(self):
         """Long enough for messages to expire, and for acquaintances."""
         most = collections.Counter()
-        for seed in (104, 107):
-            most |= self.scenario(seed, 400, self.channels, 5, self.USUAL * 3 + [600000, 4000000, 40000000])
+        for seed in (101, 108):
+            most |= self.scenario(seed, 400, self.channels, 5, self.USUAL + [600000] + 3 * [4000000] + [40000000])
         self.assertGreaterEqual(most["friends"], 1)
 
     def test_out_of_airtime(self):
         """Slow channels, on which other people's allowances are soon used up."""
-        slow = [Channel("plc", 4, 30), Channel("mesh", 1, 20)]
+        slow = [Channel("plc", 4, 30), Channel("mesh", 1, 20), Channel("link", 1, 20)]
         most = collections.Counter()
         for seed in range(300, 312):
             most |= self.scenario(seed, 500, slow, 40, [100, 100, 100, 400, 3000], friends=seed % 3 * 18, busy=0.9)
@@ -350,7 +354,7 @@ class TestReboot(NodeCase):
         again = CNode(ME, store, lambda: clock.now, lambda limit: limit // 2,
                       lambda medium, frame, wanted: sent.append(Packet.decode(frame)),
                       lambda *a: 1000, lambda *a: None)
-        again.attach(self.channels[0])
+        again.attach(self.channels[0], 0)
         again.resume()
         self.assertEqual(again.outbox(), pair.c.outbox())
         settled = again.settled

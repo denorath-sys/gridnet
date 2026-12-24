@@ -22,17 +22,17 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | | Flash | RAM |
 |---|---|---|
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
-| Router | 6.7 KB | 7.6 KB |
-| Node | 12.5 KB | 9.3 KB, and the router |
+| Router | 7.2 KB | 10.0 KB |
+| Node | 12.2 KB | 9.7 KB, and the router |
 | Keys and replay protection | 4.5 KB, and 24 KB of Monocypher | 30.9 KB |
 | Storage | 6.0 KB | 4.9 KB |
 | Received messages | 0.7 KB | 0.2 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
-is not in RAM: the node has it stored, and asks for it at each attempt. Keys and
-replay protection belong on the ESP32-C3. Whether the 16.9 KB of node and router
-fit the GD32VF103 is an open question, see
+is not in RAM: the node has it stored, and asks for it at each attempt. All of it
+runs on the ESP32-C3, once in the Terminal and once in the Adapter: the 19.6 KB of
+node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 

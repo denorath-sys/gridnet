@@ -1,6 +1,6 @@
 # GRIDNET — Routing
 
-**REV 0.6**
+**REV 0.7**
 
 `ROUTE` as specified through [`protocol.md`](protocol.md) REV 0.6 did not
 scale. This document works out why, and redesigns it around a property of
@@ -15,6 +15,7 @@ REV 0.3 adds R8: until then the tables knew the way and no packet could follow
 it. REV 0.4 adds R9, for emergency broadcasts.
 REV 0.5 stops believing unsigned packets (R1, R2).
 REV 0.6 puts a bound on everything a node remembers, see "Memory".
+REV 0.7 adds R10, floods that cross the mesh hop by hop, and a third interface.
 
 ## The problem
 
@@ -224,8 +225,7 @@ in [`channels.md`](channels.md).
 
 ### Memory (new in REV 0.6)
 
-The microcontroller has 32 KB of RAM, and 11 KB of that are task stacks. So the
-tables have a fixed size:
+The tables have a fixed size:
 
 | | At most |
 |---|---|
@@ -234,8 +234,9 @@ tables have a fixed size:
 | — of which strange neighbours | 64 per interface |
 | Destinations we remember asking for, or refusing | 16 each |
 
-One record per address holds everything about it, on both interfaces, in 28
-bytes: 7.6 KB in all. Strangers can fill at most 224 of the 256.
+One record per address holds everything about it, on all three interfaces, in 38
+bytes: 10.0 KB in all. Strangers can fill at most 224 of the 256: only a Terminal
+and its Adapter are on the third interface.
 
 - **A lost destination stays in the table** while its poison is being repeated, up to 11 minutes. When the table is full, the one that would be forgotten soonest makes room, unless its loss has not been advertised yet. If there is none, the newcomer is not recorded, and packets for it are flooded.
 - **A neighbour there is no room for cannot advertise routes either.** Every route goes through a neighbour in the table, so dropping a neighbour, for whatever reason, drops the routes through it.
@@ -363,6 +364,31 @@ only one other can hear.
 nobody tells it later. A broadcast is also not repeated once its
 sender's allowance is used up ([`threat-model.md`](threat-model.md) D9).
 
+### R10 — A flood crosses the mesh hop by hop (new in REV 0.7)
+
+R7 finds a way through one station in the middle. Two in a row it does not:
+whoever is behind them is known only through the interface the question came
+from, and split horizon (R5) keeps that quiet. On the powerline this hardly
+matters. On the mesh there is a hop between any two flats, and through REV 0.6 a
+message got at most two flats far unless the wire helped. Nobody noticed because
+in every test the wire did.
+
+So a flood that arrives on the mesh is repeated on the mesh too, once by everyone
+who hears it, after a random part of 0.5 s. On the other interfaces R8's rule
+stays: one repetition is enough.
+
+- **Why not routes.** A route over several hops of one interface needs protection from loops that this table does not have, and in an outage it is people carrying Terminals around who make up the mesh. A flood depends on nothing that can be out of date.
+- **Why not R9's digest.** `NEXT` says "flood" here and has no room for it. It would save little: neighbours on the mesh rarely hear the same set.
+- **What it costs.** One frame of a few milliseconds for each node, for the message and again for its `ACK`. For 60 flats and 180 messages that was a minute of channel time. The allowances of [`threat-model.md`](threat-model.md) D9 apply to each repetition.
+- **Two hops still use a route** once R7 has found it, and with mains nearly everything does.
+
+### An interface can go away (new in REV 0.7)
+
+When a link is known to be gone, everyone heard on it is forgotten at once, with
+every route through them, and the loss is advertised on the others. When it comes
+back the node announces itself within a second. A Terminal does this whenever its
+Adapter loses or regains power ([`channels.md`](channels.md) C5).
+
 ## What it costs
 
 All figures at 2.4 kbps, from the simulator, with `ROUTE` and `BEACON`
@@ -416,7 +442,7 @@ to them. As audibility gets worse the cost rises with the traffic that needs
 the missing links, not with the square of the segment.
 
 What degrades is reach: beyond two hops inside a single segment there is no
-route, only flooding. If a survey finds segments that need three, R7 has to
+route, and a flood on the powerline is not repeated there (R10 is for the mesh). If a survey finds segments that need three, R7 has to
 pass questions on, and the cost of asking about absent devices comes back.
 
 **This needs a measurement, not an argument.** A conducted-emission sweep is
@@ -464,4 +490,4 @@ smaller than before.
 
 ---
 
-Last updated: 2026 — REV 0.6
+Last updated: 2026 — REV 0.7

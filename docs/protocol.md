@@ -128,6 +128,10 @@ signed for by somebody else and answers with its own, and everyone else keeps
 the key they saw first and reports the conflict. Nothing resolves it
 automatically; one of the two has to choose another address.
 
+A Terminal and its Adapter are two nodes with two addresses. By convention
+`UNIT` is 1–127 for a Terminal, and the Adapter has the same number plus 128.
+Nothing depends on it, and messages are for the Terminal.
+
 ## Message Types
 
 | Type | Code | Description |
@@ -148,7 +152,7 @@ automatically; one of the two has to choose another address.
 - One-hop neighbours are learned per interface by listening: a signed packet with `RELAYED` clear came from the station that signed it. A node that has sent nothing signed for 300 s sends a `BEACON`
 - Remote destinations are learned from `ROUTE`, see below
 - Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
-- Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. A node on two interfaces carries a flood across after a random delay of up to 0.5 s, unless it hears another node do it first
+- Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. On the mesh everyone repeats a flood once ([`routing.md`](routing.md) R10). A node on several interfaces carries it across after a random delay of up to 0.5 s, unless it hears another node do it first
 - Broadcast: every node repeats it once on each interface after a random delay of up to 5 s, unless it has by then heard three copies there from nodes that hear exactly whom it hears
 - Store-and-forward: if the destination is unreachable, the sender keeps the message for up to 7 days, across reboots. At most 32 messages wait at a time; the next is refused, and the user told
 - Retries: four after 30 s each, then after 1, 2, 4, 8 and from there on every 16 minutes, each plus up to 10% random. A signed packet from the destination, an `ACK` from it or a new route to it starts the schedule over, with the first attempt within 5 s but not less than 30 s after the last
@@ -198,17 +202,21 @@ adjacent flats, through walls. A node on another phase in the same building
 is often unreachable by PLC and one mesh hop away, which is precisely the
 case a fallback model handles worst.
 
-So there is no ranking and no "line damaged" state to detect. A node has two
-routing interfaces, `PLC` and `MESH`, discovers neighbours independently on
+So there is no ranking and no "line damaged" state to detect. An adapter has two
+routing interfaces to others, `PLC` and `MESH`, discovers neighbours independently on
 each ([`routing.md`](routing.md)), and chooses per destination by metric. A
 PLC path that stops working simply stops being advertised, and the mesh path
 wins on its own.
 
-During a grid outage the adapter keeps using both; what changes is where it gets its power. See [`plc-adapter-power.md`](plc-adapter-power.md) — and note that on battery the mesh is between two and three orders of magnitude cheaper per bit than PLC, because its radio is already powered for the Terminal link.
+During a grid outage the Terminals make up the mesh themselves, and an adapter that is given power by cable keeps using both. On battery the mesh is between two and three orders of magnitude cheaper per bit than PLC, because its radio is already powered for the Terminal link.
 
 ## Operation During a Grid Outage
 
-The wire remains a conductor whether or not the grid energises it, so PLC signalling continues to work. What stops is the adapter's own power supply, which runs from mains. During an outage each adapter is powered by its Terminal's battery over a USB-C cable the user connects; a supercapacitor holds the adapter up long enough to tell the Terminal that mains has gone.
+The wire remains a conductor whether or not the grid energises it, so PLC signalling continues to work. What stops is the adapter's own power supply, which runs from mains.
+
+**The Terminal carries on alone.** It holds the address, the key and all messages, and when it no longer hears its adapter it joins the mesh itself ([`channels.md`](channels.md) C5). Nobody has to do anything.
+
+**A cable brings the powerline back.** A USB-C cable from the Terminal powers the adapter from the Terminal's battery. That is worth it for reaching places that radio does not, and one in each house is enough.
 
 Nothing is injected onto the wire and no arbitration between adapters is needed — every node transmits under CSMA/CA exactly as it does when the grid is up.
 
