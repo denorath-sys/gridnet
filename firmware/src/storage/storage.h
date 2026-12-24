@@ -70,7 +70,7 @@ struct gn_kept_message {
 	bool known; /* from an acquaintance, when it arrived */
 };
 
-/* Private to storage.c from here to the functions, except `kept`. */
+/* Private to storage.c from here to the functions, except `kept` and `message`. */
 
 struct gn_stored_peer {
 	uint32_t at;         /* address of its record; 0 if there is none */
@@ -107,7 +107,7 @@ struct gn_storage {
 	uint32_t last_id;
 	struct gn_kept kept[GN_MAX_KEPT]; /* for inbox.c to look at; in no order */
 	struct gn_stored_peer peer[GN_MAX_PEERS];
-	struct gn_stored_message message[GN_MAX_OUTBOX];
+	struct gn_stored_message message[GN_MAX_OUTBOX]; /* for console.c to look at; in no order */
 	uint8_t out[GN_RECORD_MAX]; /* being written */
 	uint8_t in[GN_RECORD_MAX];  /* being read */
 };
@@ -148,9 +148,15 @@ void gn_storage_store_week(void *storage, uint8_t hours);
 /* See struct gn_node_callbacks. */
 bool gn_storage_store(void *storage, const struct gn_message *msg, const uint8_t *text);
 bool gn_storage_load(void *storage, uint32_t seq, uint8_t *text);
+/* Whatever is in s->message[index]. `text` has room for GN_PAYLOAD_MAX, or is
+ * NULL. */
+bool gn_storage_message(struct gn_storage *s, size_t index, struct gn_message *msg, uint8_t *text);
 void gn_storage_store_age(void *storage, uint32_t seq, uint32_t age);
 bool gn_storage_store_seq(void *storage, uint32_t seq);
 void gn_storage_store_introduced(void *storage);
+/* We are about to get another address: send everybody our key again, so that
+ * whoever has that address already will notice. */
+bool gn_storage_introduce_again(struct gn_storage *s);
 void gn_storage_settled(void *storage, uint32_t seq);
 
 #endif

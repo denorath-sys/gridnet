@@ -113,7 +113,6 @@ an Adapter 368.
 
 - **How long the supercapacitor keeps the Adapter running after it is unplugged.** At 0.4 W it should be some 16 seconds. The green light is on the same supply, so it tells; this has not been measured.
 - **The lost Wi-Fi association** has to be noticed by the driver, which is not written.
-- **What the main processor and the ESP32-C3 in the Terminal say to each other** for steps 2 to 4 is not specified.
 
 ---
 

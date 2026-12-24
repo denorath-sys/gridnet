@@ -44,6 +44,11 @@ struct gn_inbox {
 	uint8_t text[GN_PAYLOAD_MAX];
 };
 
+/* After gn_storage_load_auth(). If the power failed when a message was kept but
+ * its number not yet, this makes up for it. Otherwise its sender's next try would
+ * be another message, if this one has been fetched by then. */
+void gn_inbox_resume(struct gn_inbox *in);
+
 /* See deliver() in struct gn_node_callbacks. `inbox` is a struct gn_inbox. */
 bool gn_inbox_deliver(void *inbox, const struct gn_packet *pkt, enum gn_trust trust);
 

@@ -24,6 +24,23 @@ static uint32_t kept_as(struct gn_inbox *in, const struct gn_packet *pkt)
 	return 0;
 }
 
+void gn_inbox_resume(struct gn_inbox *in)
+{
+	for (size_t i = 0; i < GN_MAX_KEPT; i++) {
+		const struct gn_kept *k = &in->storage->kept[i];
+		struct gn_packet pkt = {0};
+		struct gn_kept_message msg;
+
+		if (k->id && k->type != GN_BROADCAST && gn_storage_kept(in->storage, k->id, &msg, in->text)) {
+			pkt.src = msg.src;
+			pkt.seq = msg.seq;
+			if (gn_auth_message_freshness(in->auth, &pkt) == GN_NEW) {
+				gn_auth_message_kept(in->auth, &pkt);
+			}
+		}
+	}
+}
+
 struct tally {
 	unsigned count;
 	uint32_t oldest; /* id; 0 if there is none */

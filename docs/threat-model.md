@@ -272,8 +272,8 @@ The keys shared with the last eight peers are kept.
 
 The consequence is architectural, not just a code-placement choice. **The
 keypair should be generated on the ESP32-C3 and never leave it** — the
-GD32VF103 asks for a signature over a buffer and receives 64 bytes back
-over the existing 115200-baud UART. Passing the private key across that
+GD32VF103 hands over the text of a message, and the ESP32-C3 does the rest
+([`console.md`](console.md)). Passing the private key across the
 UART instead would put it in two places and on a wire, for no benefit.
 
 **It is the Terminal's ESP32-C3 that has the user's key** (REV 0.8). The Adapter
@@ -520,7 +520,7 @@ than full-table advertisements, or a smaller table.
 
 ## Open questions
 
-1. **First-contact hardening.** Is there a practical out-of-band step — a fingerprint shown on screen, compared at the door — that fits the disaster use case rather than assuming calm conditions?
+1. **First-contact hardening.** Is there a practical out-of-band step — a fingerprint shown on screen, compared at the door — that fits the disaster use case rather than assuming calm conditions? What to compare exists: 24 digits for each address and key ([`console.md`](console.md)).
 2. **Blackhole detection.** Is end-to-end ACK evidence worth its complexity at this scale, or is attributability enough?
 3. ~~**`SEQ` width.**~~ Settled: 4 bytes, see [`protocol.md`](protocol.md) "`SEQ` is 4 bytes". Two bytes wrapped in 3.6 hours at the Forth app rate limit against a 7-day store-and-forward window, which broke ordering before it broke anti-replay. The receiving side is D7.
 4. ~~**Encryption.**~~ Settled: D10.

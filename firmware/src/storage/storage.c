@@ -703,6 +703,12 @@ void gn_storage_store_introduced(void *storage)
 	store_state(s);
 }
 
+bool gn_storage_introduce_again(struct gn_storage *s)
+{
+	s->introduced = false;
+	return store_state(s);
+}
+
 bool gn_storage_store(void *storage, const struct gn_message *msg, const uint8_t *text)
 {
 	struct gn_storage *s = storage;
@@ -731,6 +737,26 @@ bool gn_storage_load(void *storage, uint32_t seq, uint8_t *text)
 	return true;
 }
 
+bool gn_storage_message(struct gn_storage *s, size_t index, struct gn_message *msg, uint8_t *text)
+{
+	const struct gn_stored_message *m = &s->message[index];
+	const uint8_t *p = s->in + GN_RECORD_HEADER;
+
+	if (!m->at || !read_record(s, m->at)) {
+		return false;
+	}
+	memcpy(msg->dst.b, p, GN_ADDR_SIZE);
+	msg->seq = m->seq;
+	msg->age = m->age;
+	msg->type = p[12];
+	msg->is_signed = p[13];
+	msg->len = (uint8_t)(s->in[5] - MESSAGE_FIELDS);
+	if (text) {
+		memcpy(text, p + MESSAGE_FIELDS, msg->len);
+	}
+	return true;
+}
+
 void gn_storage_store_age(void *storage, uint32_t seq, uint32_t age)
 {
 	struct gn_storage *s = storage;
@@ -753,7 +779,6 @@ void gn_storage_resume(struct gn_storage *s, struct gn_node *n, int64_t now)
 
 	for (;;) {
 		const struct gn_stored_message *next = NULL;
-		const uint8_t *p = s->in + GN_RECORD_HEADER;
 		struct gn_message msg;
 
 		for (size_t i = 0; i < GN_MAX_OUTBOX; i++) {
@@ -767,13 +792,7 @@ void gn_storage_resume(struct gn_storage *s, struct gn_node *n, int64_t now)
 			return;
 		}
 		after = next->seq;
-		if (read_record(s, next->at)) {
-			memcpy(msg.dst.b, p, GN_ADDR_SIZE);
-			msg.seq = next->seq;
-			msg.age = next->age;
-			msg.type = p[12];
-			msg.is_signed = p[13];
-			msg.len = (uint8_t)(s->in[5] - MESSAGE_FIELDS);
+		if (gn_storage_message(s, (size_t)(next - s->message), &msg, NULL)) {
 			gn_node_resume(n, &msg, now);
 		}
 	}

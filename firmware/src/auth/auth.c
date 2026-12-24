@@ -468,6 +468,25 @@ bool gn_auth_impersonates_us(void *auth, const struct gn_packet *pkt)
 	return true;
 }
 
+const uint8_t *gn_auth_key(struct gn_auth *a, struct gn_addr addr)
+{
+	const struct gn_peer *p = find(a, addr);
+
+	return p ? p->rec.key : NULL;
+}
+
+bool gn_auth_conflict(struct gn_auth *a, size_t index, struct gn_addr *addr, const uint8_t **known,
+		      const uint8_t **offered)
+{
+	if (index >= a->conflicts) {
+		return false;
+	}
+	*addr = a->conflict[index].addr;
+	*known = gn_auth_key(a, *addr); /* it goes together with its conflict */
+	*offered = a->conflict[index].key;
+	return true;
+}
+
 bool gn_auth_has_conflict(void *auth, struct gn_addr addr)
 {
 	const struct gn_auth *a = auth;

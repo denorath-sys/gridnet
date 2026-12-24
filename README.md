@@ -234,7 +234,7 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 | Electrical safety analysis | ✅ Complete |
 | Protocol & Forth VM reference prototypes ([`tools/`](tools/), Python, pre-hardware validation) | ✅ Complete — 247 tests pass. `protocol-sim` implements the redesigned routing, channel selection, authentication, encryption and pairing |
 | **PCB fabrication / Hardware prototype** | 🔄 Next step — Main Board has been through two design-review passes and is DRC-clean. RF layout is no longer on its list: there is no RF net on the board (the antenna is a cable assembly from the module's own jack). The stackup is no longer an open decision — it is now `STACKUP` in `build_pcb.py` (1.6mm FR-4, two layers, 1oz copper) and written into the board's own design rules, which turned up that KiCad's manufacturing minimums had been left at zero all along: every "0 violations" this project reported before that had been measured against no process limit at all. The board passes the real rules unchanged. What is left before fab is a return-path review of the SPI/I2C buses and a human eye on the autorouted copper (see [`hardware/pcb/main-board`](hardware/pcb/main-board) "What's not done yet"). Board 1 is placed, four-layer and routed (REV 0.7, DRC-clean). Before it is fabricated it needs a human review of the autorouted analog copper, a part for the ST7580's VSS–GND ferrite (FB1, ≥1.5A), and the mains creepage figure confirmed against the standard; before any EN 50065-1 claim it needs a conducted-emission sweep |
-| Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing, forwarding, signing, encryption, power-cut-safe storage, the inbox and pairing in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
+| Embedded firmware (Zephyr, on real hardware) | 🔄 Begun with what needs no hardware: the packet format, routing, forwarding, signing, encryption, power-cut-safe storage, the inbox, pairing and the link between the two processors in C ([`firmware/`](firmware/)), held to the simulator. Drivers and board support wait for the PCB prototype |
 | **Link-budget survey** (rides along with the prototype) | 📋 Blocking four documented decisions — cross-phase attenuation, how much of a real segment hears itself, mesh reach through actual walls, and ESP-NOW throughput for small frames. Every routing and channel figure in this project is arithmetic from datasheet-class assumptions, not evidence. This is now the cheapest thing that would tell us whether the design is right |
 | Field testing | 📋 Planned |
 
@@ -306,6 +306,7 @@ gridnet/
 │   ├── routing.md             (why ROUTE didn't scale, and the redesign)
 │   ├── channels.md            (PLC vs mesh: what each actually reaches)
 │   ├── pairing.md             (how a Terminal and its Adapter get to know each other)
+│   ├── console.md             (what the two processors of a Terminal say to each other)
 │   ├── electrical-safety.md   (CENELEC compliance)
 │   ├── plc-adapter-power.md   (adapter power architecture + EN 50065 analysis)
 │   └── plc-coupling.md        (line coupling network: AN4068 retuned for B+C)
@@ -317,6 +318,7 @@ gridnet/
 │   ├── src/auth/              (signing, encryption, known keys, replay protection in portable C)
 │   ├── src/inbox/             (received messages, until the Terminal fetches them, in portable C)
 │   ├── src/pairing/           (Terminal and Adapter get to know each other, in portable C)
+│   ├── src/console/           (between the two processors of a Terminal, both sides in portable C)
 │   ├── src/storage/           (all of that in flash, safe from power cuts, in portable C)
 │   ├── lib/monocypher/        (the cryptography, by others)
 │   └── tests/                 (host tests against the simulator)

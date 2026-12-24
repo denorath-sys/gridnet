@@ -814,6 +814,16 @@ static uint32_t crc32_add(uint32_t crc, struct gn_addr addr)
 	return crc;
 }
 
+uint8_t gn_router_neighbours(const struct gn_router *r, enum gn_interface iface, int64_t now)
+{
+	unsigned count = 0;
+
+	for (size_t i = 0; i < GN_MAX_DESTINATIONS; i++) {
+		count += audible(&r->dest[i], iface, now);
+	}
+	return (uint8_t)(count < 255 ? count : 255);
+}
+
 struct gn_addr gn_router_digest(const struct gn_router *r, enum gn_interface iface, int64_t now)
 {
 	const struct gn_addr *last = NULL;

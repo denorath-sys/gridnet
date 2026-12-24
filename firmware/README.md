@@ -14,21 +14,24 @@ table.
 | [`src/auth/auth.c`](src/auth/auth.h) | Signing, encryption, whose key is whose, and what is a replay ([`docs/threat-model.md`](../docs/threat-model.md) D1–D10) |
 | [`src/storage/storage.c`](src/storage/storage.h) | Keeping all of that in flash through power cuts ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Node Storage") |
 | [`src/pairing/pairing.c`](src/pairing/pairing.h) | How a Terminal and its Adapter get to know each other ([`docs/pairing.md`](../docs/pairing.md)) |
+| [`src/console`](src/console/wire.h) | What the two processors of a Terminal say to each other, both sides ([`docs/console.md`](../docs/console.md)) |
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
 | [`src/inbox/inbox.c`](src/inbox/inbox.h) | Received messages, until the Terminal has fetched them |
-| Everything else below | Not started. In particular, nobody drives the flash, transmits, or talks to the Terminal yet |
+| Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
 | | Flash | RAM |
 |---|---|---|
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
-| Router | 7.2 KB | 10.0 KB |
+| Router | 7.3 KB | 10.0 KB |
 | Node | 12.2 KB | 9.7 KB, and the router |
-| Keys and replay protection | 4.7 KB, and 24 KB of Monocypher | 30.9 KB |
-| Storage | 6.4 KB | 4.9 KB |
-| Received messages | 0.7 KB | 0.2 KB |
+| Keys and replay protection | 4.9 KB, and 24 KB of Monocypher | 30.9 KB |
+| Storage | 6.5 KB | 4.9 KB |
+| Received messages | 0.8 KB | 0.2 KB |
 | Pairing | 5.4 KB | 0.4 KB |
+| Console, ESP32-C3 | 5.8 KB | 1.3 KB |
+| Console, GD32VF103 | 3.0 KB | 0.5 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -75,6 +78,11 @@ packets, hours and reboots. In the whole networks, the nodes use it.
 sides and on either, send the same frames in lockstep, and arrive at the test
 vectors of the CPace draft.
 
+`src/console` is tested with three whole Terminals that write to each other over a
+bad UART and a bad radio, while both processors reboot at random, also in the
+middle of writing to flash. Every message must arrive exactly once, and its
+sender must learn of it. Its frames are held to a second implementation in Python.
+
 `src/storage` runs on a simulated flash whose power fails in the middle of
 writing or erasing, more than 27,000 times, and leaves half-written sectors
 behind. After each cut, everything stored must be as it was before the operation
@@ -118,6 +126,7 @@ firmware/
 │   ├── node/              ← Forwarding, retries, store-and-forward (exist)
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
 │   ├── pairing/           ← Terminal and Adapter get to know each other (exists)
+│   ├── console/           ← Between the two processors (exists)
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox
