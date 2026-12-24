@@ -1,8 +1,8 @@
 # GRIDNET — Firmware
 
-**Status: the Terminal's main processor has a complete program, which has only run on
-an emulator** ([`terminal/`](terminal/)). For the ESP32-C3 there are the parts that need no
-hardware. See the top-level README's Project Status table.
+**Status: the Terminal's main processor ([`terminal/`](terminal/)) and the ESP32-C3 in Terminal and
+Adapter ([`radio/`](radio/)) have complete programs, which have only run on emulators.** The driver for Wi-Fi has not
+run at all, and the one for the powerline modem is missing. See the top-level README's Project Status table.
 
 | Part | State |
 |---|---|
@@ -31,7 +31,9 @@ hardware. See the top-level README's Project Status table.
 | [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip |
 | [`terminal`](terminal/) | That program on Zephyr, with its drivers, and an emulated Main Board to try it on |
 | [`src/boot`](src/boot/boot.h), [`bootloader`](bootloader/) | Installs signed newer firmware from the microSD card, through power cuts, and starts it |
-| Everything else below | Not started. In particular, nobody drives a radio, the ST7580 or the ESP32-C3's flash yet |
+| [`src/unit`](src/unit/unit.h) | What joins all of the ESP32-C3's program, and the link between Terminal and Adapter |
+| [`radio`](radio/) | That program on ESP-IDF, for the Terminal and for the Adapter, with the radio's driver, and four emulated chips to try it on |
+| Everything else below | Not started: the ST7580 driver, Bluetooth |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -151,7 +153,13 @@ ESP32-C3 hangs, the display loses power, the flash chip cannot be read, the cloc
 made by somebody else or exchanged while it is being installed, and with file systems full of nonsense. The power
 fails and the flash refuses to be written. Only a complete genuine firmware may ever be started.
 
-[`terminal/emulator/run.sh`](terminal/emulator/run.sh) then runs the bootloader and the finished program on an emulated Main Board.
+`src/unit` is a street of four homes with a Terminal and an Adapter each, with a stand-in for Wi-Fi. They are paired by
+reading the light, lose the mains and get it back, share an Adapter and take it from each other. Then power
+fails anywhere, also while flash is being written, Terminals are carried around, and the Wi-Fi driver forgets to answer.
+Every message must arrive once.
+
+[`radio/emulator/run.sh`](radio/emulator/run.sh) runs the finished programs of the ESP32-C3 on four emulated chips, and
+[`terminal/emulator/run.sh`](terminal/emulator/run.sh) runs the bootloader and the finished program on an emulated Main Board.
 
 [`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
@@ -166,7 +174,7 @@ result as on the PC, and counts what the cryptography and Forth cost
 
 Two Python prototypes inform the rest:
 [`tools/protocol-sim/`](../tools/protocol-sim/) validates the protocol/routing stack that `src/router/`
-and `src/channel/` will implement, and [`tools/forth-vm/`](../tools/forth-vm/) validates the Forth
+and `src/node/` implement, and [`tools/forth-vm/`](../tools/forth-vm/) validates the Forth
 VM that `src/forth/` implements. Neither is a substitute for real
 firmware — see their own READMEs for what's actually been tested.
 
@@ -176,13 +184,14 @@ firmware — see their own READMEs for what's actually been tested.
 firmware/
 ├── README.md              ← this file
 ├── terminal/              ← The Terminal's main program on Zephyr, and an emulator (exist)
+├── radio/                 ← The ESP32-C3's main program on ESP-IDF, and an emulator (exist)
 ├── size/                  ← How much flash each part takes (exists)
 ├── src/
 │   ├── machine/           ← What joins the parts of the Terminal (exists)
+│   ├── unit/              ← What joins the parts of the ESP32-C3, link to the Adapter (exists)
 │   ├── boot/              ← What the bootloader decides, and reading its card (exists)
 │   ├── protocol/          ← Packet format (exists)
 │   ├── plc/               ← ST7580 driver
-│   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
 │   ├── router/            ← Routing tables (exist)
 │   ├── node/              ← Forwarding, retries, store-and-forward (exist)
 │   ├── auth/              ← Signing, encryption, known keys, replay protection (exist)
@@ -194,8 +203,7 @@ firmware/
 │   ├── forth/             ← Forth VM + sandbox (exists)
 │   ├── archive/           ← The user's messages (exists)
 │   ├── inbox/             ← Received messages, until fetched (exists)
-│   ├── storage/           ← The node's own log (exists), LittleFS + microSD
-│   └── channel/           ← Automatic channel switching
+│   └── storage/           ← The node's own log (exists)
 ├── lib/
 │   └── monocypher/        ← Cryptography (exists)
 ├── tests/                 ← Host tests (exist)
@@ -213,6 +221,7 @@ signature takes RAM the Terminal's main processor does not have to spare. The re
 
 - For the tests: a C compiler and Python 3
 - For the Terminal: a RISC-V GCC toolchain. [`terminal/build.sh`](terminal/build.sh) fetches Zephyr 4.1
+- For the ESP32-C3: [`radio/build.sh`](radio/build.sh) fetches ESP-IDF v5.4.2 and its compiler
 - For a new board: OpenOCD and a JTAG adapter
 
 ## Contributing

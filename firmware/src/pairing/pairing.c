@@ -135,6 +135,31 @@ void gn_pairing_wifi(const struct gn_pairing_link *link, char name[17], char pas
 	passphrase[32] = '\0';
 }
 
+struct gn_addr gn_pairing_adapter_address(struct gn_addr terminal, uint8_t number)
+{
+	terminal.b[3] = (uint8_t)((terminal.b[3] + 32 * number) % 128 + 128);
+	return terminal;
+}
+
+uint8_t gn_pairing_free_number(struct gn_addr terminal, const struct gn_pairing_link *links, size_t count)
+{
+	uint8_t oldest = 0;
+
+	for (uint8_t n = 0; n < 4; n++) {
+		const struct gn_addr a = gn_pairing_adapter_address(terminal, n);
+		size_t i = 0;
+
+		while (i < count && memcmp(links[i].address.b, a.b, GN_ADDR_SIZE) != 0) {
+			i++;
+		}
+		if (i == count) {
+			return n;
+		}
+		oldest = i ? oldest : n;
+	}
+	return oldest;
+}
+
 size_t gn_pairing_add_link(struct gn_pairing_link links[GN_MAX_LINKS], size_t count,
 			   const struct gn_pairing_link *link)
 {
@@ -383,10 +408,9 @@ static void on_claim(struct gn_adapter *a, const uint8_t *frame)
 			return;
 		}
 		memcpy(terminal.b, claim + 1, GN_ADDR_SIZE);
-		if (!a->owned || claim[0]) {
+		if (!a->owned || claim[0] & 1) {
 			/* Whoever knew the old Wi-Fi key is out. */
-			own.address = terminal;
-			own.address.b[3] ^= 0x80;
+			own.address = gn_pairing_adapter_address(terminal, claim[0] >> 1 & 3);
 			a->cb.random(a->cb.ctx, own.wifi, GN_WIFI_KEY_SIZE);
 		}
 		if (!a->cb.keep(a->cb.ctx, &own, terminal, claim + 1 + GN_ADDR_SIZE)) {
@@ -469,13 +493,15 @@ void gn_terminal_seek(struct gn_terminal *t, int64_t now)
 	say(t, HERE, now);
 }
 
-void gn_terminal_choose(struct gn_terminal *t, const uint8_t id[GN_PAIRING_ID_SIZE], bool take_over, int64_t now)
+void gn_terminal_choose(struct gn_terminal *t, const uint8_t id[GN_PAIRING_ID_SIZE], bool take_over, uint8_t number,
+			int64_t now)
 {
 	uint8_t chosen[ID]; /* `id` may be in what we wipe */
 
 	memcpy(chosen, id, ID);
 	gn_terminal_stop(t);
 	t->take_over = take_over;
+	t->number = number;
 	memcpy(t->s.id, chosen, ID);
 	t->cb.random(t->cb.ctx, t->s.nonce, NONCE);
 	put(put(begin(&t->s, ASK), chosen, ID), t->s.nonce, NONCE);
@@ -541,7 +567,7 @@ static void on_answer(struct gn_terminal *t, const uint8_t *frame, int64_t now)
 		return;
 	}
 	at = put(begin(s, CLAIM), s->nonce + NONCE, NONCE);
-	*at++ = t->take_over;
+	*at++ = (uint8_t)(t->take_over | t->number << 1);
 	put(put(at, t->address.b, GN_ADDR_SIZE), t->key, GN_KEY_SIZE);
 	seal(s, s->seal[0], 0, HEAD + NONCE);
 	say(t, GRANT, now);

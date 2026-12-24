@@ -50,7 +50,7 @@ for name, result, arguments in (
     ("gn_adapter_light", ctypes.c_int, [ctx, i64]),
     ("gn_terminal_init", None, [ctx, CAddr, text, ctypes.POINTER(CTerminalCallbacks)]),
     ("gn_terminal_seek", None, [ctx, i64]),
-    ("gn_terminal_choose", None, [ctx, text, flag, i64]),
+    ("gn_terminal_choose", None, [ctx, text, flag, ctypes.c_uint8, i64]),
     ("gn_terminal_enter", flag, [ctx, text, i64]),
     ("gn_terminal_stop", None, [ctx]),
     ("gn_terminal_receive", None, [ctx, text, size, i64]),
@@ -107,8 +107,8 @@ class CTerminal:
     def seek(self, now):
         lib.gn_terminal_seek(self._memory, now)
 
-    def choose(self, adapter, take_over, now):
-        lib.gn_terminal_choose(self._memory, adapter, take_over, now)
+    def choose(self, adapter, take_over, now, number=0):
+        lib.gn_terminal_choose(self._memory, adapter, take_over, number, now)
 
     def enter(self, code, now):
         return lib.gn_terminal_enter(self._memory, code.encode(), now)

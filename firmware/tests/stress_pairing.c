@@ -62,7 +62,7 @@ static void on_found(void *ctx, const uint8_t *id, bool owned)
 {
 	(void)ctx;
 	if (may_choose) { /* right here is allowed */
-		gn_terminal_choose(&terminal, id, owned, terminal.send_at);
+		gn_terminal_choose(&terminal, id, owned, 0, terminal.send_at);
 	}
 }
 
@@ -77,7 +77,7 @@ static void on_result(void *ctx, enum gn_pairing_result result, const struct gn_
 	if (result == GN_WRONG_CODE) {
 		wrong++;
 		if (rnd(2)) {
-			gn_terminal_choose(&terminal, adapter.id, false, 0);
+			gn_terminal_choose(&terminal, adapter.id, false, 0, 0);
 		}
 	}
 }
@@ -119,7 +119,7 @@ int main(void)
 			if (rnd(100) == 0) {
 				gn_terminal_seek(&terminal, now);
 			} else if (terminal.s.waits_for ? rnd(100) == 0 : rnd(4) == 0) {
-				gn_terminal_choose(&terminal, adapter.id, rnd(2), now);
+				gn_terminal_choose(&terminal, adapter.id, rnd(2), (uint8_t)rnd(4), now);
 			}
 			if (rnd(3) == 0) {
 				char code[GN_PAIRING_CODE_LENGTH + 2] = {0};

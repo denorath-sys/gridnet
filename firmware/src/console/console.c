@@ -405,6 +405,16 @@ static enum gn_wire_status set_address(struct gn_console *c, struct gn_addr addr
 	return good ? GN_OK : GN_FAILED;
 }
 
+static void choose(struct gn_console *c, const uint8_t *id, bool take_over)
+{
+	struct gn_pairing_link links[GN_MAX_LINKS];
+	const size_t count = gn_storage_links(c->cfg.storage, links);
+	const uint8_t number = gn_pairing_free_number(c->terminal.address, links, count);
+
+	crypto_wipe(links, sizeof(links));
+	gn_terminal_choose(&c->terminal, id, take_over, number, c->now);
+}
+
 static enum gn_wire_status enter(struct gn_console *c, const uint8_t *p)
 {
 	char code[GN_PAIRING_CODE_LENGTH + 1] = {0};
@@ -480,7 +490,7 @@ static enum gn_wire_status answer(struct gn_console *c, uint8_t kind, const uint
 			return GN_BAD;
 		}
 		step(c, GN_PAIR_ASKING);
-		gn_terminal_choose(&c->terminal, p, p[GN_PAIRING_ID_SIZE], c->now);
+		choose(c, p, p[GN_PAIRING_ID_SIZE]);
 		return GN_OK;
 	case GN_PAIR_ENTER:
 		return len == GN_PAIRING_CODE_LENGTH ? enter(c, p) : GN_BAD;

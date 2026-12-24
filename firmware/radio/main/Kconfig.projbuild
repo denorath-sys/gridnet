@@ -1,0 +1,13 @@
+menu "GRIDNET"
+	choice GRIDNET_ROLE
+		prompt "Whose ESP32-C3 is this?"
+		default GRIDNET_TERMINAL
+		config GRIDNET_TERMINAL
+			bool "The Terminal's (Main Board, U2)"
+		config GRIDNET_ADAPTER
+			bool "The Adapter's (PLC board)"
+	endchoice
+	config GRIDNET_EMULATED
+		bool "Radio over UART1, for ../emulator"
+		default n
+endmenu

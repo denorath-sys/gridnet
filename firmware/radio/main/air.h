@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The radio: ESP-NOW for the mesh, an encrypted Wi-Fi network for the link between a Terminal and
+ * its Adapter. air_wifi.c, or for the emulator air_emulated.c. */
+#ifndef AIR_H
+#define AIR_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* All of GRIDNET is on this one (docs/channels.md C2). */
+#define AIR_CHANNEL 6
+#define AIR_FRAME_MAX 250
+
+enum happening {
+	MESH_FRAME, /* data, strength */
+	MESH_SENT,
+	LINK_FRAME, /* data, mac */
+	NETWORK_FOUND, /* data: its name, with a 0 at the end; strength */
+	SCAN_DONE,
+	LINK_JOINED,
+	LINK_LOST,
+	BYTES, /* data, from the main processor */
+};
+
+struct event {
+	uint8_t what;
+	int8_t strength;
+	uint8_t mac[6];
+	uint8_t len;
+	uint8_t data[AIR_FRAME_MAX];
+};
+
+/* In main.c, from any task. False if there was no room: only `wait` prevents that. */
+bool post(uint8_t what, const uint8_t *mac, int8_t strength, const void *data, size_t len, bool wait);
+
+/* See struct gn_unit_host in ../../src/unit/unit.h. */
+void air_begin(bool adapter);
+void air_mesh_send(void *ctx, const uint8_t *data, size_t len);
+void air_link_send(void *ctx, const uint8_t *mac, const uint8_t *data, size_t len);
+void air_scan(void *ctx);
+void air_join(void *ctx, const char *name, const char *passphrase);
+void air_leave(void *ctx);
+void air_listen(void *ctx, bool always);
+void air_serve(void *ctx, const char *name, const char *passphrase);
+void air_light(void *ctx, bool on);
+
+#endif

@@ -1,0 +1,464 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "unit.h"
+
+#include <string.h>
+
+#include "monocypher.h"
+
+/* ms */
+#define HOUR (3600 * 1000)
+#define LIGHT_STEP 50
+#define PAIRING_TIME 30000 /* after the last word of the main processor about it */
+
+#define U ((struct gn_unit *)ctx)
+
+/* --------------------------------- the node ------------------------------- */
+
+static void on_transmit(void *ctx, enum gn_interface iface, const uint8_t *data, size_t len, struct gn_claim claim)
+{
+	struct gn_unit *u = U;
+
+	if (iface == GN_MESH) {
+		gn_air_add(&u->mesh, data, len, claim); /* or it is lost, as on the air */
+	} else if (iface == GN_LINK && u->role == GN_TERMINAL) {
+		u->host.link_send(u->host.ctx, NULL, data, len - GN_CRC_SIZE);
+	} else if (iface == GN_LINK) {
+		for (size_t i = 0; i < u->is.adapter.stations.count; i++) {
+			u->host.link_send(u->host.ctx, u->is.adapter.stations.station[i].mac, data, len - GN_CRC_SIZE);
+		}
+	}
+}
+
+/* ESP-NOW sends at 1 Mbit/s: 192 us of preamble and 43 bytes around ours. The link is much
+ * faster, but it is only the two of us there, so that is close enough. */
+static uint32_t on_airtime(void *ctx, enum gn_interface iface, size_t len)
+{
+	(void)ctx;
+	return iface == GN_LINK ? 200 : 192 + 8 * ((uint32_t)len - GN_CRC_SIZE + 43);
+}
+
+static uint32_t on_random(void *ctx, uint32_t max)
+{
+	uint32_t mask = max, v;
+
+	for (unsigned i = 1; i < 32; i *= 2) {
+		mask |= mask >> i;
+	}
+	do {
+		U->host.random(U->host.ctx, (uint8_t *)&v, sizeof(v));
+		v &= mask;
+	} while (v > max);
+	return v;
+}
+
+static enum gn_trust on_judge(void *ctx, const struct gn_packet *p) { return gn_auth_judge(&U->auth, p); }
+static bool on_impersonates(void *ctx, const struct gn_packet *p) { return gn_auth_impersonates_us(&U->auth, p); }
+static bool on_has_conflict(void *ctx, struct gn_addr a) { return gn_auth_has_conflict(&U->auth, a); }
+static enum gn_freshness on_freshness(void *ctx, const struct gn_packet *p) { return gn_auth_freshness(&U->auth, p); }
+static enum gn_freshness on_message_freshness(void *ctx, const struct gn_packet *p)
+{
+	return gn_auth_message_freshness(&U->auth, p);
+}
+static void on_message_kept(void *ctx, const struct gn_packet *p) { gn_auth_message_kept(&U->auth, p); }
+static bool on_knows_key(void *ctx, struct gn_addr a) { return gn_auth_knows_key(&U->auth, a); }
+static bool on_is_acquaintance(void *ctx, struct gn_addr a) { return gn_auth_is_acquaintance(&U->auth, a); }
+static void on_sign(void *ctx, const struct gn_packet *p, uint8_t *s) { gn_auth_sign(&U->auth, p, s); }
+static bool on_seal(void *ctx, const struct gn_packet *p, bool s, uint8_t *o) { return gn_auth_seal(&U->auth, p, s, o); }
+static bool on_open(void *ctx, const struct gn_packet *p, uint8_t *o) { return gn_auth_open(&U->auth, p, o); }
+static bool on_store(void *ctx, const struct gn_message *m, const uint8_t *t) { return gn_storage_store(&U->storage, m, t); }
+static bool on_load(void *ctx, uint32_t seq, uint8_t *t) { return gn_storage_load(&U->storage, seq, t); }
+static void on_store_age(void *ctx, uint32_t seq, uint32_t age) { gn_storage_store_age(&U->storage, seq, age); }
+static bool on_store_seq(void *ctx, uint32_t seq) { return gn_storage_store_seq(&U->storage, seq); }
+static void on_store_introduced(void *ctx) { gn_storage_store_introduced(&U->storage); }
+
+/* Nobody reads what is sent to an Adapter. So it does not acknowledge it either, and the sender
+ * learns that it was not delivered. */
+static bool on_deliver(void *ctx, const struct gn_packet *p, enum gn_trust trust)
+{
+	return U->role == GN_TERMINAL && gn_inbox_deliver(&U->is.terminal.inbox, p, trust);
+}
+
+static void on_settled(void *ctx, uint32_t seq, bool acknowledged)
+{
+	if (U->role == GN_TERMINAL) {
+		gn_console_settled(&U->is.terminal.console, seq, acknowledged);
+	} else {
+		gn_storage_settled(&U->storage, seq);
+	}
+}
+
+static void on_store_peer(void *ctx, uint8_t slot, const struct gn_peer_record *r)
+{
+	gn_storage_store_peer(&U->storage, slot, r);
+}
+static void on_store_delivered(void *ctx, uint8_t slot, uint32_t seq)
+{
+	gn_storage_store_delivered(&U->storage, slot, seq);
+}
+static void on_store_week(void *ctx, uint8_t hours) { gn_storage_store_week(&U->storage, hours); }
+
+/* An Adapter has nobody to ask, and goes on believing the first key. */
+static void on_conflict(void *ctx, struct gn_addr a, const uint8_t *known, const uint8_t *offered)
+{
+	if (U->role == GN_TERMINAL) {
+		gn_console_conflict(&U->is.terminal.console, a, known, offered);
+	}
+}
+
+/* ------------------------------- the Terminal ----------------------------- */
+
+static void on_write(void *ctx, const uint8_t *data, size_t len) { U->host.write(U->host.ctx, data, len); }
+static void on_random_bytes(void *ctx, uint8_t *out, size_t len) { U->host.random(U->host.ctx, out, len); }
+static void on_restart(void *ctx) { U->host.restart(U->host.ctx); }
+static void on_paired(void *ctx, const struct gn_pairing_link *link)
+{
+	gn_tether_paired(&U->is.terminal.tether, link->address, U->now);
+}
+/* These do not wait for the packets in line: they are few, and a node that has no address has no
+ * others. */
+static void on_send_pairing(void *ctx, const uint8_t *frame, size_t len) { U->host.mesh_send(U->host.ctx, frame, len); }
+
+static void on_scan(void *ctx) { U->host.scan(U->host.ctx); }
+static void on_join(void *ctx, const char *name, const char *passphrase) { U->host.join(U->host.ctx, name, passphrase); }
+static void on_leave(void *ctx) { U->host.leave(U->host.ctx); }
+static void on_send_link(void *ctx, const uint8_t *data, size_t len) { U->host.link_send(U->host.ctx, NULL, data, len); }
+static size_t on_links(void *ctx, struct gn_pairing_link links[GN_MAX_LINKS]) { return gn_storage_links(&U->storage, links); }
+
+/* -------------------------------- the Adapter ----------------------------- */
+
+static bool on_keep(void *ctx, const struct gn_pairing_link *own, struct gn_addr terminal, const uint8_t key[GN_KEY_SIZE])
+{
+	struct gn_unit *u = U;
+	struct gn_pairing_link links[GN_MAX_LINKS];
+	struct gn_addr old;
+	uint8_t seed[GN_SEED_SIZE];
+	bool good = gn_storage_identity(&u->storage, &old, seed);
+
+	if (good && memcmp(old.b, own->address.b, GN_ADDR_SIZE) != 0) {
+		good = gn_storage_introduce_again(&u->storage) && gn_storage_set_identity(&u->storage, own->address, seed);
+	}
+	crypto_wipe(seed, sizeof(seed));
+	good = good && gn_auth_meet(&u->auth, terminal, key);
+	/* One more Terminal changes nothing for those that are there already. */
+	if (good && (!gn_storage_links(&u->storage, links) || memcmp(&links[0], own, sizeof(*own)) != 0)) {
+		/* Last, because without a link the node does not run. */
+		good = gn_storage_set_links(&u->storage, own, 1);
+		u->must_renew = u->must_renew || good;
+	}
+	crypto_wipe(links, sizeof(links));
+	return good;
+}
+
+/* ---------------------------------- both ---------------------------------- */
+
+#undef U
+
+/* Everything that depends on our address, from what is stored. */
+static bool start(struct gn_unit *u)
+{
+	const struct gn_auth_callbacks auth = {u, on_store_peer, on_store_delivered, on_store_week, on_conflict};
+	struct gn_node_config cfg;
+	struct gn_pairing_link links[GN_MAX_LINKS];
+	uint8_t seed[GN_SEED_SIZE];
+	const struct gn_addr nobody = {{0}};
+
+	memset(&cfg, 0, sizeof(cfg));
+	if (!gn_storage_identity(&u->storage, &cfg.address, seed)) {
+		cfg.address = nobody;
+		u->host.random(u->host.ctx, seed, sizeof(seed));
+		if (!gn_storage_set_identity(&u->storage, cfg.address, seed)) {
+			return false;
+		}
+	}
+	gn_auth_init(&u->auth, cfg.address, seed, &auth);
+	crypto_wipe(seed, sizeof(seed));
+	gn_storage_load_auth(&u->storage, &u->auth);
+	memcpy(cfg.public_key, gn_auth_public_key(&u->auth), GN_KEY_SIZE);
+	u->host.random(u->host.ctx, cfg.hash_key, sizeof(cfg.hash_key));
+	gn_storage_load_config(&u->storage, &cfg);
+	cfg.cb = (struct gn_node_callbacks){
+		.ctx = u, .transmit = on_transmit, .airtime = on_airtime, .random = on_random, .judge = on_judge,
+		.impersonates_us = on_impersonates, .has_conflict = on_has_conflict, .freshness = on_freshness,
+		.message_freshness = on_message_freshness, .message_kept = on_message_kept,
+		.knows_key = on_knows_key, .is_acquaintance = on_is_acquaintance, .sign = on_sign, .seal = on_seal,
+		.open = on_open, .store = on_store, .load = on_load, .store_age = on_store_age,
+		.store_seq = on_store_seq, .store_introduced = on_store_introduced, .deliver = on_deliver,
+		.settled = on_settled,
+	};
+	gn_air_clear(&u->mesh);
+	gn_node_init(&u->node, &cfg, u->now);
+	u->linked = false;
+	u->running = memcmp(cfg.address.b, nobody.b, GN_ADDR_SIZE) != 0 &&
+		     (u->role == GN_TERMINAL || gn_storage_links(&u->storage, links) > 0);
+	return true;
+}
+
+/* What needs the console to be there. */
+static void run_node(struct gn_unit *u)
+{
+	if (!u->running) {
+		return;
+	}
+	gn_node_attach(&u->node, GN_MESH, 1, u->now);
+	gn_node_attach(&u->node, GN_LINK, 1, u->now);
+	gn_node_switch(&u->node, GN_LINK, false, u->now);
+	gn_storage_resume(&u->storage, &u->node, u->now);
+}
+
+static void serve(struct gn_unit *u)
+{
+	struct gn_pairing_link links[GN_MAX_LINKS];
+	char name[17], passphrase[33];
+
+	if (gn_storage_links(&u->storage, links)) {
+		gn_pairing_wifi(&links[0], name, passphrase);
+		u->host.serve(u->host.ctx, name, passphrase);
+		crypto_wipe(passphrase, sizeof(passphrase));
+	}
+	crypto_wipe(links, sizeof(links));
+}
+
+bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const struct gn_unit_host *host, int64_t now)
+{
+	memset(u, 0, sizeof(*u));
+	u->host = *host;
+	u->role = role;
+	u->now = now;
+	u->hour_at = now + HOUR;
+	if (!gn_storage_mount(&u->storage, &host->flash) || !start(u)) {
+		return false;
+	}
+	if (role == GN_TERMINAL) {
+		const struct gn_console_config console = {
+			&u->node, &u->auth, &u->storage, &u->is.terminal.inbox, u, on_write, on_send_pairing,
+			on_random_bytes, on_paired, on_restart};
+		const struct gn_link_host link = {u, on_scan, on_join, on_leave, on_send_link, on_links};
+		struct gn_inbox *in = &u->is.terminal.inbox;
+
+		in->storage = &u->storage;
+		in->auth = &u->auth;
+		in->arrived = gn_console_arrived;
+		in->ctx = &u->is.terminal.console;
+		gn_inbox_resume(in);
+		gn_console_init(&u->is.terminal.console, &console, now);
+		gn_tether_init(&u->is.terminal.tether, &link, now);
+		u->is.terminal.listening = true;
+		u->is.terminal.listen_until = now;
+		u->host.listen(u->host.ctx, true);
+	} else {
+		const struct gn_adapter_callbacks pairing = {u, on_send_pairing, on_random_bytes, on_keep};
+		struct gn_pairing_link links[GN_MAX_LINKS];
+		const bool owned = gn_storage_links(&u->storage, links) > 0;
+
+		gn_adapter_init(&u->is.adapter.pairing, gn_auth_public_key(&u->auth), owned ? &links[0] : NULL,
+				&pairing, now);
+		crypto_wipe(links, sizeof(links));
+		u->is.adapter.open = powered || !owned;
+		u->is.adapter.light_at = now;
+		u->is.adapter.silent_at = GN_NEVER;
+		u->host.light(u->host.ctx, false);
+		serve(u);
+	}
+	run_node(u);
+	return true;
+}
+
+/* The Terminal's mesh is on when the link is not. */
+static void switch_link(struct gn_unit *u, bool up)
+{
+	if (u->linked == up) {
+		return;
+	}
+	u->linked = up;
+	if (u->running) {
+		if (u->role == GN_TERMINAL) {
+			gn_node_switch(&u->node, GN_MESH, !up, u->now);
+			if (up) {
+				gn_air_clear(&u->mesh);
+			}
+		}
+		gn_node_switch(&u->node, GN_LINK, up, u->now);
+	}
+	if (u->role == GN_TERMINAL) {
+		gn_console_changed(&u->is.terminal.console);
+	}
+}
+
+static void run_terminal(struct gn_unit *u)
+{
+	const uint8_t step = u->is.terminal.console.step;
+	bool listen;
+
+	gn_console_run(&u->is.terminal.console, u->now);
+	gn_tether_run(&u->is.terminal.tether, u->now);
+	switch_link(u, u->is.terminal.tether.up);
+	if (step == GN_PAIR_SEEKING || step == GN_PAIR_ASKING || step == GN_PAIR_CODE || step == GN_PAIR_CHECKING) {
+		u->is.terminal.listen_until = u->now + PAIRING_TIME;
+	}
+	listen = !u->linked || u->now < u->is.terminal.listen_until;
+	if (listen != u->is.terminal.listening) {
+		u->is.terminal.listening = listen;
+		u->host.listen(u->host.ctx, listen);
+	}
+}
+
+static void run_adapter(struct gn_unit *u)
+{
+	if (u->must_renew) {
+		u->must_renew = false;
+		u->is.adapter.stations.count = 0;
+		if (start(u)) {
+			run_node(u);
+		}
+		serve(u);
+	}
+	u->is.adapter.silent_at = gn_stations_run(&u->is.adapter.stations, u->now);
+	switch_link(u, u->is.adapter.stations.count > 0);
+	if (u->now >= u->is.adapter.light_at) {
+		const enum gn_light light = gn_adapter_light(&u->is.adapter.pairing, u->now);
+		const bool lit = light == GN_LIGHT_FREE ? u->linked : light == GN_LIGHT_ON;
+
+		u->is.adapter.light_at = u->now + LIGHT_STEP;
+		if (lit != u->is.adapter.lit) {
+			u->is.adapter.lit = lit;
+			u->host.light(u->host.ctx, lit);
+		}
+	}
+}
+
+void gn_unit_run(struct gn_unit *u, int64_t now)
+{
+	const uint8_t *frame;
+	size_t len;
+
+	u->now = now;
+	if (now >= u->hour_at) {
+		u->hour_at += HOUR;
+		gn_auth_tick(&u->auth);
+	}
+	if (u->role == GN_TERMINAL) {
+		run_terminal(u);
+	} else {
+		run_adapter(u);
+	}
+	if (u->running) {
+		gn_node_run(&u->node, now);
+		frame = gn_air_next(&u->mesh, &u->node, GN_MESH, now, &len);
+		if (frame) {
+			u->host.mesh_send(u->host.ctx, frame, len);
+		}
+	}
+}
+
+static int64_t earlier(int64_t a, int64_t b)
+{
+	return a < b ? a : b;
+}
+
+int64_t gn_unit_next(const struct gn_unit *u)
+{
+	int64_t at = u->hour_at;
+
+	if (u->running) {
+		at = earlier(at, earlier(gn_node_next(&u->node), gn_air_due(&u->mesh)));
+	}
+	if (u->role == GN_TERMINAL) {
+		at = earlier(at, gn_console_next(&u->is.terminal.console));
+		at = earlier(at, gn_tether_next(&u->is.terminal.tether));
+		if (u->linked && u->is.terminal.listening) {
+			at = earlier(at, u->is.terminal.listen_until);
+		}
+	} else {
+		at = earlier(at, earlier(u->is.adapter.light_at, u->is.adapter.silent_at));
+	}
+	return at;
+}
+
+/* `data` without its CRC. */
+static void receive(struct gn_unit *u, enum gn_interface iface, const uint8_t *data, size_t len)
+{
+	const size_t size = gn_air_unwrap(data, len, u->packet);
+
+	if (!size) {
+		u->refused++;
+	} else if (u->running) {
+		gn_node_receive(&u->node, iface, u->packet, size, u->now);
+	}
+}
+
+void gn_unit_mesh(struct gn_unit *u, const uint8_t *data, size_t len, int8_t strength, int64_t now)
+{
+	u->now = now;
+	u->received++;
+	if (len < 4 || memcmp(data, GN_PAIRING_MAGIC, 4) != 0) {
+		receive(u, GN_MESH, data, len);
+	} else if (u->role == GN_TERMINAL) {
+		gn_console_pairing(&u->is.terminal.console, data, len, strength, now);
+	} else if (u->is.adapter.open) {
+		gn_adapter_receive(&u->is.adapter.pairing, data, len, now);
+	}
+}
+
+void gn_unit_sent(struct gn_unit *u, int64_t now)
+{
+	u->now = now;
+	gn_air_sent(&u->mesh);
+}
+
+void gn_unit_link(struct gn_unit *u, const uint8_t mac[GN_MAC_SIZE], const uint8_t *data, size_t len, int64_t now)
+{
+	const bool hello = len == GN_HELLO_SIZE && !memcmp(data, gn_hello, GN_HELLO_SIZE);
+
+	u->now = now;
+	if (u->role == GN_TERMINAL) {
+		gn_tether_heard(&u->is.terminal.tether, now);
+	} else if (u->running) {
+		gn_stations_heard(&u->is.adapter.stations, mac, now);
+		if (hello) {
+			u->host.link_send(u->host.ctx, mac, gn_hello, GN_HELLO_SIZE);
+		} else {
+			/* Terminals that share an Adapter do not hear each other. But to the router all who
+			 * are on one interface do, so it would never pass anything on between them. */
+			for (size_t i = 0; i < u->is.adapter.stations.count; i++) {
+				if (memcmp(u->is.adapter.stations.station[i].mac, mac, GN_MAC_SIZE) != 0) {
+					u->host.link_send(u->host.ctx, u->is.adapter.stations.station[i].mac, data, len);
+				}
+			}
+		}
+		switch_link(u, true);
+	}
+	if (!hello) {
+		receive(u, GN_LINK, data, len);
+	}
+}
+
+void gn_unit_bytes(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now)
+{
+	u->now = now;
+	while (len--) {
+		gn_console_push(&u->is.terminal.console, *data++, now);
+	}
+}
+
+void gn_unit_found(struct gn_unit *u, const char *name, int8_t strength)
+{
+	gn_tether_found(&u->is.terminal.tether, name, strength);
+}
+
+void gn_unit_scanned(struct gn_unit *u, int64_t now)
+{
+	u->now = now;
+	gn_tether_scanned(&u->is.terminal.tether, now);
+}
+
+void gn_unit_joined(struct gn_unit *u, int64_t now)
+{
+	u->now = now;
+	gn_tether_joined(&u->is.terminal.tether, now);
+}
+
+void gn_unit_lost(struct gn_unit *u, int64_t now)
+{
+	u->now = now;
+	gn_tether_lost(&u->is.terminal.tether, now);
+}

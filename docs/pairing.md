@@ -58,12 +58,13 @@ the owner's key or messages, because those are in the Terminal.
 |---|---|---|
 | Of the other | address and public key | address and public key |
 | Wi-Fi | network name and passphrase | the same |
-| Its own address | had one | **gets it here**: the Terminal's with `UNIT` + 128 |
+| Its own address | had one | **gets it here**: the Terminal's with `UNIT` + 128. A second, third and fourth Adapter of the same Terminal get 32 more each, going around at 256 to 128 |
 
 - **They know each other's keys from the start.** There is no first contact that somebody else could get in on (D1), and both are acquaintances at once instead of after 24 hours (D9). So the Adapter forwards for its own Terminal on that Terminal's own allowance, not on the one all strangers share.
 - **The link is an encrypted Wi-Fi network of its own.** The passphrase is 128 random bits from the Adapter, in hexadecimal. The name is `GRIDNET-` and 8 digits from the hash of the Adapter's key.
 - **Several Terminals can share an Adapter**, for instance a family's. They all have the same passphrase, so taking it away from one means a new one for all: that is what "no" to the question above does.
 - **A Terminal remembers 4 Adapters**, for example at home and at work, and uses whichever it hears.
+- **When it shows no code, the blue light is on while a Terminal uses the Adapter.**
 - **An Adapter that has not been paired has no address and takes no part in the network.**
 
 Both sides store this before they say that it worked. If power fails in between,
@@ -87,7 +88,7 @@ and a packet's first byte is always 0.
 | 4 `SHOWING` | Adapter | `Na`, `Nb` 16B random. The light is flashing |
 | 5 `TRY` | Terminal | `Nb`, `Ya` 32B |
 | 6 `ANSWER` | Adapter | `Nb`, `Yb` 32B, sealed: nothing |
-| 7 `CLAIM` | Terminal | `Nb`, sealed: others out 1B, address 4B, key 32B |
+| 7 `CLAIM` | Terminal | `Nb`, sealed: 1B with bit 0 for others out and bits 1–2 for the number of the Adapter, 0–3; address 4B, key 32B |
 | 8 `GRANT` | Adapter | `Nb`, sealed: address 4B, key 32B, Wi-Fi key 16B |
 
 - **CPace**, initiator the Terminal: `PRS` is the four digits as bytes 1–6, `CI` is `"gridnet pairing v1" ‖ ID`, `sid` is `Na ‖ Nb`, `ADa` and `ADb` are empty.
@@ -112,7 +113,7 @@ an Adapter 368.
 ## Open
 
 - **How long the supercapacitor keeps the Adapter running after it is unplugged.** At 0.4 W it should be some 16 seconds. The green light is on the same supply, so it tells; this has not been measured.
-- **The lost Wi-Fi association** has to be noticed by the driver, which is not written.
+- **Whether Wi-Fi does what we expect of it.** The driver is written and has not run on a board.
 
 ---
 

@@ -42,6 +42,12 @@ void gn_pairing_wifi(const struct gn_pairing_link *link, char name[17], char pas
 size_t gn_pairing_add_link(struct gn_pairing_link links[GN_MAX_LINKS], size_t count,
 			   const struct gn_pairing_link *link);
 
+/* A Terminal can have several, and each needs an address of its own: `number` is 0-3. */
+struct gn_addr gn_pairing_adapter_address(struct gn_addr terminal, uint8_t number);
+/* For the next Adapter: one whose address none of the others has. If there is none, that of the
+ * oldest, which has to go. */
+uint8_t gn_pairing_free_number(struct gn_addr terminal, const struct gn_pairing_link *links, size_t count);
+
 /* Private to pairing.c from here to the next comment like this. */
 
 struct gn_pairing_session {
@@ -118,6 +124,7 @@ struct gn_terminal {
 	struct gn_addr address;
 	uint8_t key[GN_KEY_SIZE];
 	bool take_over;
+	uint8_t number;
 	uint8_t left;
 	int64_t send_at;
 	struct gn_pairing_session s;
@@ -129,8 +136,10 @@ void gn_terminal_init(struct gn_terminal *t, struct gn_addr address, const uint8
 		      const struct gn_terminal_callbacks *cb);
 /* Look for Adapters until told otherwise. */
 void gn_terminal_seek(struct gn_terminal *t, int64_t now);
-/* `take_over`: whoever was paired with it before no longer is. */
-void gn_terminal_choose(struct gn_terminal *t, const uint8_t id[GN_PAIRING_ID_SIZE], bool take_over, int64_t now);
+/* `take_over`: whoever was paired with it before no longer is. `number`: see
+ * gn_pairing_free_number(). */
+void gn_terminal_choose(struct gn_terminal *t, const uint8_t id[GN_PAIRING_ID_SIZE], bool take_over, uint8_t number,
+			int64_t now);
 /* `code` is text. False if that cannot be a code, or none is wanted. */
 bool gn_terminal_enter(struct gn_terminal *t, const char *code, int64_t now);
 void gn_terminal_stop(struct gn_terminal *t);
