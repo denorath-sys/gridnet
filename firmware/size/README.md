@@ -19,10 +19,10 @@ This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`,
 | LittleFS on the flash chip | 26.4 KB | 2.4 KB |
 | FAT on the SD card, with long file names | 19.0 KB | 1.1 KB |
 | Console link to the ESP32-C3 | 2.9 KB | 0.5 KB |
-| Forth, with access to its RAM chip | 11.1 KB | 2.0 KB |
-| **Firmware so far** | **79.1 KB** | **16.8 KB** |
+| Forth, with access to its RAM chip and to files | 14.5 KB | 2.4 KB |
+| **Firmware so far** | **82.5 KB** | **17.2 KB** |
 | Bootloader: signature check and reading FAT | 19.0 KB | not at the same time |
-| **Left** | **30 KB of 128** | **15 KB of 32** |
+| **Left** | **26 KB of 128** | **15 KB of 32** |
 
 What is left has to hold what nobody has written yet. These are guesses:
 
@@ -30,7 +30,7 @@ What is left has to hold what nobody has written yet. These are guesses:
 |---|---|---|
 | The bootloader's own SD driver and start-up | 3 KB | |
 | A copy of the 80×25 characters on the screen, with colours | | 4 KB |
-| Leaves for the user interface, display and keyboard | 26 KB | 11 KB |
+| Leaves for the user interface, display and keyboard | 23 KB | 11 KB |
 
 So it fits, but there is no room for waste.
 

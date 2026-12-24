@@ -70,7 +70,7 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 26 KB of flash and 11 KB of RAM for the
+**The rest fits the GD32VF103, with some 23 KB of flash and 11 KB of RAM for the
 user interface.** Zephyr, drivers, both filesystems, the console link, Forth
 and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
@@ -162,9 +162,9 @@ and the stacks. So applications can be much larger than the processor's 32 KB.
 
 | Parameter | Value |
 |---|---|
-| RAM in the processor | 2.0 KB |
-| Program, strings and variables | 112 KB together, and 16 KB for texts that arrive. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
-| Flash | 11.1 KB, with access to the RAM chip |
+| RAM in the processor | 2.1 KB, and 0.3 KB for files |
+| Program, strings and variables | 112 KB together, and 16 KB for texts that arrive, are read or put together. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
+| Flash | 14.5 KB, with access to the RAM chip and to files |
 | Numbers | 32 bits, wrap around |
 | Stack | 64 values, 64 calls, 16 loops |
 | Source text | Read once, a byte at a time, from flash or microSD |
@@ -183,17 +183,37 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 [`protocol.md`](protocol.md), "Forth Application Protocol".
 
 - **The address is proven, the text is not.** `APP_DATA` is encrypted, so the sender is who it says. But anybody can write an application of the same name that sends anything. Bytes that are no characters arrive as question marks.
-- **Texts that arrive** go to 16 KB of the 128, in pieces of 32 bytes. That is room for some 70 of the longest or 500 short ones at once. What is neither on the stack nor in a variable makes room when it is needed, so a shop can run for months. Looking for it takes some 0.2 s with a very large array, by calculation, otherwise much less.
+- **Texts that arrive**, like those from files or put together, go to 16 KB of the 128, in pieces of 32 bytes. That is room for some 70 of the longest or 500 short ones at once. What is neither on the stack nor in a variable makes room when it is needed, so a shop can run for months. Looking for it takes some 0.2 s with a very large array, by calculation, otherwise much less.
 - **More than 5 messages a second:** `SEND-MSG` waits. It used to be an error, and then six orders at once would have ended a shop that confirms each.
 - **An application does not learn whether its message arrived.** If that matters, let the other side answer.
 
 **For the UI task**, which is not written yet:
 
 - Keep what arrives for each application until it asks, also while it is not running, and limit how much. An application that is not installed must not fill the archive.
-- A message is gone once the application has taken it. If power fails then, only what the application has stored remains, and it cannot store anything yet.
+- A message is gone once the application has taken it. If power fails before it has stored it, it is lost. An application that confirms should store first and confirm then, as the shop in the [README](../README.md) does.
 - Put the application's name before what it sends and take it off what arrives: `gn_app_wrap()` and `gn_app_unwrap()` in [`app.h`](../firmware/src/forth/app.h). Send a broadcast as an ordinary `BROADCAST`, without the name.
 
-**Missing:** there are no words for files, and none to put strings together.
+**Files** ([`files.c`](../firmware/src/forth/files.c)) are rows of lines, each a text of
+up to 255 bytes. A file needs no opening and no creating.
+
+| Word | |
+|---|---|
+| `LINES ( file -- n )` | How many it has, 0 if there is no such file |
+| `GET-LINE ( n file -- text )` | Line `n`, from 0 |
+| `PUT-LINE ( text n file -- )` | Changes line `n`, or adds one if `n` is `LINES` |
+| `ERASE ( file -- )` | |
+
+- **A power cut** leaves a line as it was or as it should become, never half, and no other line is touched. The same goes for `ERASE`: all or nothing. Tested on the real LittleFS with some 1500 power cuts in the middle of writing and erasing.
+- **Names** are 1 to 8 of `A`–`Z`, `0`–`9` and `-`, so none leads out of the application's own directory.
+- **256 KB for each application** at most, in parts of 16 lines (4 KB).
+- **The flash chip wears out**, so after 1000 writes at once an application gets one every 5 s, and has to wait for it. At that rate, day and night, it takes more than ten years to wear out 1000 free blocks.
+- **Time**, by calculation from what LittleFS does and the flash chip's data sheet: 60 ms to write a line, 3 ms to read one, 0.7 s to erase 800. Writing can take up to 0.4 s, in which the UI task does nothing else.
+
+**Texts:** `JOIN`, `PART`, `POSITION`, `>TEXT`, `>CHAR` and `>NUMBER` put them
+together and take them apart ([`tools/forth-vm`](../tools/forth-vm/)).
+
+**Room for more words:** there is none without changing the VM: 64 is as many
+as it has a bit for (`replaced` in `forth.h`).
 
 ### Security Sandbox
 
@@ -204,7 +224,7 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 | Message size | Max 206 bytes per message, 134 for a broadcast |
 | Broadcast | Requires explicit BROADCAST permission |
 | Messages | An app gets only those for an app of its name |
-| Filesystem | Each app isolated to `/lfs/apps/<app_id>/` |
+| Filesystem | Each app isolated to `/lfs/apps/<name>/`, 256 KB, in the long run one write every 5 s |
 | Screen | Limited to 80×25 character area |
 
 These rules bound what an application can do on the device running it. They
@@ -212,8 +232,7 @@ are not a network security model — nothing here authenticates a *remote*
 sender. That is the network's job; the design and its simulator are in
 [`threat-model.md`](threat-model.md), and no firmware implements it yet.
 
-All of these are enforced except filesystem isolation: without words for files
-there is nothing to isolate yet. In addition, an application cannot name a memory
+All of these are enforced. In addition, an application cannot name a memory
 address at all. Its variables are numbered, every access is checked, and each value
 knows whether it is a number or a string.
 
@@ -364,7 +383,7 @@ that has been written yet.
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
-| Forth VM | 🚧 Written and tested on a PC; words for files are missing |
+| Forth VM | 🚧 Written and tested on a PC; the UI task that runs it is missing |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |

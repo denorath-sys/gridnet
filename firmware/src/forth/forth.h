@@ -9,9 +9,9 @@
  * Plain C99, no RTOS, no allocation.
  *
  * An application is not trusted. It has no way to name an address outside its own
- * variables: a value knows whether it is a number or a string, and strings come
- * from the source text and from messages only. What the memory chip returns is not
- * trusted either, nor what is in a message.
+ * variables: a value knows whether it is a number or a string, and only the VM makes
+ * strings. What the memory chip returns is not trusted either, nor what is in a
+ * message or a file.
  * An application can loop for ever, so it runs a number of steps at a time:
  *
  *     gn_forth_init(&f, &host, 128 * 1024);
@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "../protocol/packet.h"
+#include "app.h"
 
 #define GN_FORTH_STACK 64
 #define GN_FORTH_CALLS 64
@@ -46,12 +47,14 @@
 #define GN_FORTH_NAME_MAX 31
 #define GN_FORTH_STRING_MAX 255
 #define GN_FORTH_MEMORY_MAX (128 * 1024)
-#define GN_FORTH_TEXTS 8 /* one part in so many of the memory is for texts from messages */
+#define GN_FORTH_TEXTS 8 /* one part in so many of the memory is for texts from elsewhere than the source text */
 #define GN_FORTH_COLUMNS 80
 #define GN_FORTH_ROWS 25
 #define GN_FORTH_MESSAGE_MAX 206 /* and the name of the application, see app.h */
 #define GN_FORTH_BROADCAST_MAX 134
 #define GN_FORTH_RATE 5 /* messages in a second; SEND-MSG waits if there are more */
+#define GN_FORTH_WRITES 1000 /* to files, at once; PUT-LINE and ERASE wait if there are more */
+#define GN_FORTH_WRITE_EVERY 5000 /* ms, in the long run. The flash chip wears out */
 
 #define GN_FORTH_LINE 32
 #define GN_FORTH_LINES 16
@@ -82,6 +85,7 @@ enum gn_forth_error {
 	GN_FORTH_NO_ROOM,
 	GN_FORTH_NO_LOOP, /* I outside of one */
 	GN_FORTH_MEMORY, /* the chip does not work */
+	GN_FORTH_STORAGE, /* the files are full, or cannot be read or written */
 	/* Against the rules of the sandbox: */
 	GN_FORTH_MESSAGE_SIZE,
 	GN_FORTH_NO_BROADCAST,
@@ -108,6 +112,12 @@ struct gn_forth_host {
 	 * which is then removed. False if there is none. With `text` NULL it only says
 	 * whether there is one. */
 	bool (*receive)(void *ctx, struct gn_addr *from, uint8_t *text, size_t *len);
+	/* The files of this application, see files.h. */
+	void *files;
+	int32_t (*lines)(void *files, const struct gn_app_name *file);
+	bool (*get_line)(void *files, const struct gn_app_name *file, uint32_t line, uint8_t *text, size_t *len);
+	bool (*put_line)(void *files, const struct gn_app_name *file, uint32_t line, const uint8_t *text, size_t len);
+	bool (*erase)(void *files, const struct gn_app_name *file);
 	bool may_broadcast;
 };
 
@@ -145,6 +155,8 @@ struct gn_forth {
 
 	uint8_t sent; /* how many of sent_at are set */
 	int64_t sent_at[GN_FORTH_RATE]; /* oldest first */
+
+	int64_t written; /* when all writes so far will have been paid for */
 
 	uint64_t replaced; /* built-in words that the application has defined anew */
 	uint16_t bucket[GN_FORTH_BUCKETS];

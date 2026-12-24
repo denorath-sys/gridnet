@@ -181,3 +181,17 @@ int strcmp(const char *a, const char *b)
 	}
 	return (unsigned char)*a - (unsigned char)*b;
 }
+
+size_t strcspn(const char *s, const char *any)
+{
+	size_t n = 0;
+
+	for (; s[n]; n++) {
+		for (const char *a = any; *a; a++) {
+			if (s[n] == *a) {
+				return n;
+			}
+		}
+	}
+	return n;
+}
