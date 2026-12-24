@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * The Terminal's screens (docs/screens.md): conversations, writing, the address book,
- * pairing, the Terminal itself. 80 by 25 characters. Plain C99, no RTOS, no allocation.
+ * pairing, applications, the Terminal itself. 80 by 25 characters. Plain C99, no RTOS, no allocation.
  *
- * It keeps no copy of the screen, as the display has one. After an application has
- * drawn on it, gn_ui_redraw() makes everything anew.
+ * It keeps no copy of the screen, as the display has one. gn_ui_redraw() makes
+ * everything anew. Applications run in gn_ui_run().
  *
  *     reply:    if (!gn_post_reply(&post, r, now)) { gn_ui_reply(&ui, r); }
  *     news:     gn_post_news(&post, news); gn_ui_news(&ui, news);
@@ -20,6 +20,7 @@
 #define GRIDNET_UI_H
 
 #include "../archive/post.h"
+#include "apps.h"
 #include "contacts.h"
 
 #define GN_UI_WIDTH 80
@@ -78,6 +79,7 @@ struct gn_ui {
 	struct gn_post *post;
 	struct gn_screen *screen;
 	struct gn_contacts *contacts;
+	struct gn_apps *apps;
 
 	uint8_t view, before; /* and where Escape goes from the view of a person */
 	uint8_t draw;         /* what has to be drawn */
@@ -88,6 +90,7 @@ struct gn_ui {
 
 	uint8_t box;     /* chosen in the list of conversations */
 	uint8_t person;  /* chosen in the address book */
+	uint8_t app;     /* chosen in the list of applications */
 	uint8_t back;    /* so many letters further up in a conversation */
 	bool strangers;  /* the conversation is their broadcasts */
 	struct gn_addr who;
@@ -120,7 +123,7 @@ struct gn_ui {
 };
 
 void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archive *archive, struct gn_post *post,
-		struct gn_contacts *contacts);
+		struct gn_contacts *contacts, struct gn_apps *apps);
 void gn_ui_key(struct gn_ui *u, uint32_t key);
 void gn_ui_run(struct gn_ui *u, int64_t now);
 void gn_ui_redraw(struct gn_ui *u);

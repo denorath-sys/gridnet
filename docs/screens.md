@@ -70,6 +70,26 @@ A new Terminal asks for an address and does nothing else until it has one.
 Pairing is described in [`pairing.md`](pairing.md). The strongest signal comes first. If
 somebody uses the Adapter already, the Terminal asks whether they may go on.
 
+## Applications
+
+![The list of applications](screens/12-applications.png)
+
+**`A`** on the first screen shows them. **`C`** shows what is on the microSD card, in its
+directory `apps`, and Enter copies one. Names have up to 8 letters or digits, like
+`SHOP.FTH`; others do not appear.
+
+![An application](screens/13-application.png)
+
+An application has the whole screen. **Esc** leaves it and it goes on, so a shop takes
+orders while one reads messages. The first screen says that it is running. Enter in the
+list brings it back, `S` stops it. If it stops by itself, its last line says why, and
+where in the source text.
+
+- **`B`** allows an application to call everybody. Without it such an application is stopped when it tries.
+- **`D`** deletes it with all that it has stored.
+- **While it has the screen, nothing shows that a message has arrived.**
+- What it draws with lines and blocks appears as `+`, `=`, `|` and `#`.
+
 ## Day and night
 
 ![Messages by day](screens/10-day-messages.png)
@@ -118,16 +138,16 @@ have to be loaded into its memory for user-defined characters. That is for the d
 
 ## What it costs
 
-17 KB of flash, a quarter of that texts, and 1.4 KB of RAM. There is no copy of the
+22 KB of flash, some 4 KB of that texts, and 1.6 KB of RAM, besides Forth. There is no copy of the
 screen in RAM, because the display has one. So nothing can be read back from it: the
 interface draws from what is stored. The test compares the display after every key with
 one drawn anew.
 
 ## Open
 
-- **All texts are in English.** A second language needs some 4 KB of flash, which is not there, or room for the texts in the flash chip.
+- **All texts are in English.** A second language needs some 5 KB of flash, which is not there, or room for the texts in the flash chip.
 - **The clock** is set to local time and knows nothing of summer time.
-- **Running applications**: a list of them, starting and stopping.
+- **Applications from others** over the network, and starting one when the Terminal starts.
 - **Whoever is a stranger** cannot be blocked. Their messages can only be deleted.
 
 ---

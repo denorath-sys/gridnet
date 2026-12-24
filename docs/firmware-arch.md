@@ -70,8 +70,8 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 7 KB of flash and 11 KB of RAM for what is
-missing.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
+**The rest fits the GD32VF103, with some 6 KB of flash and 11 KB of RAM for the
+drivers of display and keyboard.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
 screens and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -135,7 +135,7 @@ LittleFS on 8MB SPI Flash:
 ├── mail/             ← the message archive, see below
 ├── contacts          ← address book, 32 bytes for each of up to 96 names
 ├── light             ← day or night, and the brightness of each
-├── apps/             ← Forth applications (.fth files)
+├── apps/             ← Forth applications: SHOP.FTH, and what it stores in SHOP/
 └── config/           ← user settings
 ```
 
@@ -143,7 +143,7 @@ microSD (if present):
 
 ```
 /sd/
-├── apps/             ← additional Forth apps
+├── apps/             ← applications to be copied, like shop.fth
 ├── games/            ← game data
 ├── media/            ← sounds, assets
 └── gridnet_update.bin ← firmware update (checked at boot, deleted after flashing)
@@ -194,11 +194,11 @@ and the stacks. So applications can be much larger than the processor's 32 KB.
 | Parameter | Value |
 |---|---|
 | RAM in the processor | 2.1 KB, and 0.3 KB for files |
-| Program, strings and variables | 112 KB together, and 16 KB for texts that arrive, are read or put together. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
+| Program, strings and variables | 110 KB together, 2 KB for its screen, and 16 KB for texts that arrive, are read or put together. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
 | Flash | 14.5 KB, with access to the RAM chip and to files |
 | Numbers | 32 bits, wrap around |
 | Stack | 64 values, 64 calls, 16 loops |
-| Source text | Read once, a byte at a time, from flash or microSD |
+| Source text | Read once, a byte at a time, from flash |
 
 An application that loops for ever does not block the UI task: it runs a number of
 steps at a time, and can be stopped between any two.
@@ -218,8 +218,12 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 - **More than 5 messages a second:** `SEND-MSG` waits. It used to be an error, and then six orders at once would have ended a shop that confirms each.
 - **An application does not learn whether its message arrived.** If that matters, let the other side answer.
 
-**For running applications**, which the UI task cannot do yet:
+**Running applications** ([`apps.c`](../firmware/src/ui/apps.c), and [`screens.md`](screens.md) for the user):
 
+- **They come from the microSD card**, are copied to the flash chip and run from there, so the card may be taken out. At most 64 KB of source text, and at most 32 applications. The copy gets its name only when it is complete: after a power cut there is the old one or the new one.
+- **One runs at a time**, as there is one RAM chip. It goes on while the user reads messages. What it draws goes to the last 2 KB of that chip, and from there to the display. After a restart of the Terminal the user has to start it again.
+- **Esc never reaches it**, so nobody can be locked in.
+- **A replaced application** keeps what it has stored, but not the permission to call everybody. Deleting it takes everything, also messages that wait for it.
 - The message archive keeps what arrives for each application: `gn_archive_has()` and `gn_archive_take()`. `gn_post_app_send()` sends, puts the name before it, and sends a broadcast as an ordinary `BROADCAST`, without the name.
 - A message is gone once the application has taken it. If power fails before it has stored it, it is lost. An application that confirms should store first and confirm then, as the shop in the [README](../README.md) does.
 
@@ -252,7 +256,7 @@ as it has a bit for (`replaced` in `forth.h`).
 | Address lock | App cannot change source address |
 | Rate limit | Max 5 packets/second per app; a faster one has to wait |
 | Message size | Max 206 bytes per message, 134 for a broadcast |
-| Broadcast | Requires explicit BROADCAST permission |
+| Broadcast | Only if the user has allowed it for this application, with `B` in the list |
 | Messages | An app gets only those for an app of its name |
 | Filesystem | Each app isolated to `/lfs/apps/<name>/`, 256 KB, in the long run one write every 5 s |
 | Screen | Limited to 80×25 character area |
@@ -268,7 +272,7 @@ knows whether it is a number or a string.
 
 ## App Distribution
 
-Forth apps (`.fth` files) can be sent peer-to-peer over the network — exactly like BBS-era program sharing. A neighbor shares their market order system, you receive it, it runs locally.
+Forth apps (`.fth` files) can be sent peer-to-peer over the network — exactly like BBS-era program sharing. A neighbor shares their market order system, you receive it, it runs locally. **The firmware cannot do that yet:** so far they come only from a microSD card.
 
 In the simulator, encryption proves which peer sent an application
 ([`threat-model.md`](threat-model.md) D10). It does not prove who wrote it:
@@ -414,8 +418,8 @@ that has been written yet.
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
 | Message archive | 🔄 Done and tested on a PC, an emulated RV32 and the real LittleFS ([`firmware/src/archive`](../firmware/src/archive/)) |
-| Screens | 🔄 Messages, people, pairing: done and tested on a PC ([`firmware/src/ui`](../firmware/src/ui/)), see [`screens.md`](screens.md). Running applications is missing |
-| Forth VM | 🚧 Written and tested on a PC; the UI task that runs it is missing |
+| Screens | 🔄 Messages, people, pairing, applications: done and tested on a PC ([`firmware/src/ui`](../firmware/src/ui/)), see [`screens.md`](screens.md) |
+| Forth VM | 🚧 Written and tested on a PC, with all that is needed to run applications |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |

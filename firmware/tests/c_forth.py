@@ -32,7 +32,7 @@ REMOVE = ctypes.CFUNCTYPE(flag, pointer, ctypes.c_char_p)
 
 class CFiles(ctypes.Structure):
     _fields_ = [("ctx", pointer), ("size", SIZE), ("read", FILE_READ), ("write", FILE_WRITE), ("remove", REMOVE),
-                ("count", COUNT), ("app", ctypes.c_char * 8),
+                ("count", COUNT), ("list", pointer), ("rename", pointer), ("app", ctypes.c_char * 8),
                 ("known", ctypes.c_char * 8), ("known_lines", i32), ("line", ctypes.c_uint8 * 256)]
 
 
@@ -90,7 +90,7 @@ class Disk:
             return -2 if self.dead() else sum(name.startswith(raw.decode() + "/") for name in self.files)
 
         return CFiles(None, SIZE(size_of), FILE_READ(read), FILE_WRITE(write), REMOVE(remove), COUNT(count),
-                      app.encode())
+                      None, None, app.encode())  # the last two are not for files.c
 
 
 class CHost(ctypes.Structure):

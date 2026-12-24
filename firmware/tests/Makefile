@@ -16,10 +16,10 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_ui $(TESTS)
-test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_ui $(TESTS)
+.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_ui $(TESTS)
+test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_ui $(TESTS)
 
-stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_ui: %: build/%
+stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_ui: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so
@@ -49,8 +49,8 @@ screens: build/stress_ui
 # Optional: what is stored on the flash chip on the real LittleFS, with power cuts.
 LITTLEFS_CC = $(CC) -std=c99 $(SANITIZE) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -D__ASSERT_ON=1 -DON_LITTLEFS \
 	$(addprefix -I,$(wildcard ../src/*)) -I$(LITTLEFS) -Ilittlefs ../src/forth/app.c $(LITTLEFS)/lfs.c $(LITTLEFS)/lfs_util.c
-.PHONY: littlefs littlefs_files littlefs_archive
-littlefs: littlefs_files littlefs_archive
+.PHONY: littlefs littlefs_files littlefs_archive littlefs_apps
+littlefs: littlefs_files littlefs_archive littlefs_apps
 littlefs_files:
 	@mkdir -p build
 	$(LITTLEFS_CC) littlefs/power.c ../src/forth/files.c -o build/$@
@@ -58,6 +58,12 @@ littlefs_files:
 littlefs_archive:
 	@mkdir -p build
 	$(LITTLEFS_CC) stress_archive.c ../src/archive/archive.c -o build/$@
+	./build/$@
+littlefs_apps:
+	@mkdir -p build
+	$(LITTLEFS_CC) -Wl,--gc-sections -ffunction-sections stress_apps.c ../src/ui/apps.c ../src/ui/text.c \
+		../src/archive/*.c ../src/forth/forth.c ../src/forth/files.c ../src/console/screen.c ../src/console/wire.c \
+		../src/protocol/crc16.c ../src/protocol/packet.c -o build/$@
 	./build/$@
 
 # Optional: the same on a bare 32-bit RISC-V under QEMU, built as for the chips.

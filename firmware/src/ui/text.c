@@ -66,6 +66,10 @@ uint8_t gn_text_cell(uint32_t c)
 	if (c == 0xD0 || c == 0xF0 || c == 0xDD || c == 0xFD || c == 0xDE || c == 0xFE) {
 		return '?';
 	}
+	if (c >= 0x2500 && c < 0x25A0) { /* lines and blocks, which applications draw with */
+		return c >= 0x2580 ? '#' : c == 0x2550 ? '=' : c == 0x2551 || c == 0x2502 || c == 0x2503 ? '|' :
+		       c <= 0x2501 ? '-' : '+';
+	}
 	return c < 0x7F || (c > 0xA0 && c < 0x100) ? (uint8_t)c : '?';
 }
 

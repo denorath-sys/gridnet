@@ -105,15 +105,53 @@ static bool disk_remove(void *ctx, const char *path)
 	return disk_change(d);
 }
 
+static bool disk_list(void *ctx, const char *path, void (*each)(void *to, const char *name), void *to)
+{
+	struct disk *d = ctx;
+	const size_t len = strlen(path);
+
+	for (int i = 0; d->cut && i < d->used; i++) {
+		const char *p = d->file[i].path;
+
+		if (d->file[i].data && !strncmp(p, path, len) && p[len] == '/' && !strchr(p + len + 1, '/')) {
+			each(to, p + len + 1);
+		}
+	}
+	return d->cut != 0;
+}
+
+static void disk_one_more(void *to, const char *name)
+{
+	(void)name;
+	++*(int32_t *)to;
+}
+
 static int32_t disk_count(void *ctx, const char *path)
 {
-	(void)ctx, (void)path;
-	return -2; /* not needed by them */
+	int32_t n = 0;
+
+	return disk_list(ctx, path, disk_one_more, &n) ? n : -2;
+}
+
+static bool disk_rename(void *ctx, const char *from, const char *to)
+{
+	struct disk *d = ctx;
+	int old = disk_find(d, to), i = disk_find(d, from);
+
+	if (!d->cut || i < 0 || (!disk_change(d) && !(d->broken && d->writes & 1))) {
+		return false;
+	}
+	if (old >= 0) {
+		free(d->file[old].data);
+		d->file[old].data = NULL;
+	}
+	memcpy(d->file[i].path, to, strlen(to) + 1);
+	return disk_change(d);
 }
 
 static struct gn_fs disk_fs(struct disk *d)
 {
-	return (struct gn_fs){d, disk_size, disk_read, disk_write, disk_remove, disk_count};
+	return (struct gn_fs){d, disk_size, disk_read, disk_write, disk_remove, disk_count, disk_list, disk_rename};
 }
 
 static void disk_clear(struct disk *d)

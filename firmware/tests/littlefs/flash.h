@@ -154,7 +154,31 @@ static int32_t fs_count(void *ctx, const char *path)
 	return lfs_dir_close(&lfs, &dir) || e ? -2 : n;
 }
 
-static const struct gn_fs flash_fs = {NULL, fs_size, fs_read, fs_write, fs_remove, fs_count};
+static bool fs_list(void *ctx, const char *path, void (*each)(void *to, const char *name), void *to)
+{
+	struct lfs_info info;
+	lfs_dir_t dir;
+	int e = lfs_dir_open(&lfs, &dir, inside(path));
+
+	(void)ctx;
+	if (e) {
+		return e == LFS_ERR_NOENT;
+	}
+	while ((e = lfs_dir_read(&lfs, &dir, &info)) > 0) {
+		if (info.type == LFS_TYPE_REG) {
+			each(to, info.name);
+		}
+	}
+	return !lfs_dir_close(&lfs, &dir) && !e;
+}
+
+static bool fs_rename(void *ctx, const char *from, const char *to)
+{
+	(void)ctx;
+	return !lfs_rename(&lfs, inside(from), inside(to));
+}
+
+static const struct gn_fs flash_fs = {NULL, fs_size, fs_read, fs_write, fs_remove, fs_count, fs_list, fs_rename};
 
 static bool mounted;
 
