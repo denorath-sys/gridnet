@@ -1,11 +1,11 @@
 # GRIDNET — The Terminal's keyboard
 
-**REV 0.2**
+**REV 0.3**
 
 64 keys. A controller of its own reads them and reports them to the
 GD32VF103, which knows what stands on each key: [`firmware/src/keyboard`](../firmware/src/keyboard/keyboard.h).
-That half is written and tried on a PC. The controller is chosen. **Its program and the board that carries the
-keys do not exist yet.**
+The controller's own program is [`firmware/keyboard-controller`](../firmware/keyboard-controller/main.c). Both are
+tried on a PC, together. **The board that carries the keys does not exist yet, and nothing has run on the chips.**
 
 ## Layout
 
@@ -63,6 +63,19 @@ so any number of them can be held without others seeming to be. Prices and figur
 
 It takes some 0.4 mA asleep at 8 MHz between two looks at the keys, and 10.5 µA in Stop mode, from which any key can wake it.
 
+### Its program
+
+1.2 KB of flash, without interrupts or an operating system. Every millisecond it looks at all keys. A change counts after
+5 ms without a bounce, and is at the GD32VF103 0.2 ms later. As soon as no key is down, it pulls all columns low and goes to Stop mode,
+where any key wakes it. A watchdog starts it anew if it hangs, and also every 4 s or so while it is stopped, which nobody notices.
+
+`make -C firmware/keyboard-controller` builds it. `make test` there runs the finished program on a stand-in for the
+chip, with bouncing keys wired to its pins, and gives what comes out to the GD32VF103's driver.
+
+**To be tried on the hardware:** whether an event wakes the chip as its maker's own code suggests, and what it takes then.
+
+### Wiring
+
 | Pin | Line | For |
 |---|---|---|
 | 6–13 | `PA0`–`PA7` | rows 0–7, inputs with the pull-ups of the chip (30–50 kΩ). Each has an interrupt line of its own, to wake up by |
@@ -84,6 +97,7 @@ What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.
 
 ## Open
 
+- **The line to `J10` pin 4 needs a pull-up** of 10 kΩ on the keyboard's board. It floats while the controller starts.
 - **The board with the keys, diodes, light and controller** is not drawn. The [BOM](../hardware/bom.md) has keys, diodes, lights and controller, but not the board and its small parts.
 - **`J10` on the Main Board is still labelled for the CH552G.** Only the name; the four wires stay as they are.
 - **The case has to be wider.** Twelve columns and four more, 18 mm each, take 288 mm, and the case was planned with 260 mm.
@@ -91,4 +105,4 @@ What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.
 
 ---
 
-Last updated: 2026 — REV 0.2
+Last updated: 2026 — REV 0.3
