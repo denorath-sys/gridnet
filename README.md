@@ -53,7 +53,7 @@ The user-facing device. ThinkPad-inspired clamshell form factor.
 | **Processor** | GD32VF103CBT6 — RISC-V, 108MHz, 32KB RAM, 128KB Flash |
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4GHz mesh + Bluetooth 5.0 LE |
 | **Display** | 5.0" IPS TFT LCD, 800×480, 450 cd/m², RA8875 controller (onboard SDRAM frame buffer), 256 colors, white backlight; amber on black by night, black on white by day |
-| **Keyboard** | 40 mechanical keys (Kailh LP), Turkish Q, amber LED backlight, red TrackPoint — see [`docs/keyboard.md`](docs/keyboard.md) |
+| **Keyboard** | 44 mechanical keys (Kailh LP), Turkish Q with arrows, amber LED backlight — see [`docs/keyboard.md`](docs/keyboard.md) |
 | **Right panel** | M1–M4 for the light + 4×4 numeric keypad + speaker |
 | **Speaker** | 1W / 8Ω + PAM8403 amplifier |
 | **Storage** | 8MB SPI Flash (LittleFS) + microSD slot |
@@ -76,7 +76,7 @@ Separate unit. Plugs directly into any wall outlet (Schuko). Connects to termina
 | **Power** | HLK-5M05 SMPS, 230VAC → 5VDC |
 | **Indicators** | 3× LED: Power / PLC / Wi-Fi |
 
-**Prototype BOM cost: ~$162.78 USD** for one Terminal plus one Adapter — ~$116.91 and ~$45.87 respectively (single unit, retail component pricing). See [`hardware/bom.md`](hardware/bom.md) REV 0.10 for the full breakdown, including why the earlier ~$112 and ~$166.65 figures were both wrong.
+**Prototype BOM cost: ~$162.83 USD** for one Terminal plus one Adapter — ~$116.96 and ~$45.87 respectively (single unit, retail component pricing). See [`hardware/bom.md`](hardware/bom.md) REV 0.10 for the full breakdown, including why the earlier ~$112 and ~$166.65 figures were both wrong.
 
 ---
 

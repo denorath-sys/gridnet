@@ -1,10 +1,10 @@
 # GRIDNET — The Terminal's keyboard
 
-**REV 0.1**
+**REV 0.2**
 
-60 keys and a pointing stick. A controller of its own reads them and reports them to the
+64 keys. A controller of its own reads them and reports them to the
 GD32VF103, which knows what stands on each key: [`firmware/src/keyboard`](../firmware/src/keyboard/keyboard.h).
-That half is written and tried on a PC. **The controller's program and the board that carries the
+That half is written and tried on a PC. The controller is chosen. **Its program and the board that carries the
 keys do not exist yet.**
 
 ## Layout
@@ -17,7 +17,7 @@ from the table that the test holds the driver to, with `make -C firmware/tests k
 - **Turkish Q.** All 32 letters have a key: the 29 of Turkish, and Q, W and X. `I` gives `ı`, `İ` gives `i`. In the screens, where letters are commands, both are the same.
 - **All characters of ASCII are there**, because Forth needs most of them.
 - **Shift and Fn have to be held.** There is no Caps Lock.
-- **The stick gives the four arrows.** So do 8, 4, 6 and 2 on the right with Fn.
+- **8, 4, 6 and 2 on the right are arrows too**, with Fn.
 - **M1 to M4** are for the light: day or night, darker, brighter, and the light of the keys on or off. They also work while one types and in applications. The user cannot give them another meaning yet; there is hardly any flash left for that.
 - **What is held repeats** after 0.4 s, 20 times a second: only the arrows, Backspace, darker and brighter. Letters do not, because one of them may be the answer to a question that comes next. Nor does Enter.
 
@@ -36,25 +36,59 @@ UART at 115200 baud, 8N1, on `J10`: the controller sends, and nothing is sent to
 | 36–39 | Esc, Fn, space, Tab |
 | 40–43 | M1 to M4 |
 | 44–59 | the block on the right, row by row |
-| 60–63 | the stick: up, down, left, right |
+| 60–63 | the arrows: up, down, left, right |
 
 The controller has to
 
 1. report every change at once, after removing the bouncing of the contacts (some 5 ms);
-2. report **every key that is down again, once in 100 ms**;
-3. make up to one direction from the stick, with a dead zone in the middle, and treat it as a key.
+2. report **every key that is down again, once in 100 ms**.
 
 The second rule repairs what the wire damages. A lost press comes 100 ms late. If the report that a
 key was let go is lost, the driver sees that nobody mentions the key any more, and forgets it after 0.35 to 0.7 s. That
 is also what happens when the cable comes off, so nothing repeats for ever.
 
+## The controller
+
+A **CH32V203K8T6** (WCH): RISC-V, 64 KB of flash, 20 KB of RAM, 26 lines, LQFP32 with 0.8 mm between the pins, 3.3V.
+$0.99 for one, 622 in stock at LCSC in December 2026. The keys form a plain matrix of 8 by 8 with a diode at each,
+so any number of them can be held without others seeming to be. Prices and figures are from LCSC and the data sheets:
+
+| | Lines | Price for one | |
+|---|---|---|---|
+| CH552G, in the BOM until now | 12, two of them USB | $0.50 | 64 keys and the UART need 17 lines |
+| CH552T | 16, two of them USB, and the reset pin | $0.63 | One line short. An 8051, with a compiler of its own |
+| CH32V003F4P6 | 18, with reset and the debug line | $0.31 | 16 are free, so it would need a trickier matrix. Not in stock |
+| STM32G030K6T6 | 30 | $1.27 | Fits, and is easier to get, with 8299 in stock: **the second choice.** But ARM, so another compiler |
+| **CH32V203K8T6** | 26, with the two debug lines and the boot pin | $0.99 | The compiler we have for the GD32VF103 builds for it |
+
+It takes some 0.4 mA asleep at 8 MHz between two looks at the keys, and 10.5 µA in Stop mode, from which any key can wake it.
+
+| Pin | Line | For |
+|---|---|---|
+| 6–13 | `PA0`–`PA7` | rows 0–7, inputs with the pull-ups of the chip (30–50 kΩ). Each has an interrupt line of its own, to wake up by |
+| 14, 15 | `PB0`, `PB1` | columns 0, 1 |
+| 26–30 | `PB3`–`PB7` | columns 2–6 |
+| 18 | `PA8` | column 7 |
+| 19 | `PA9`, `USART1_TX` | to `J10` pin 4 |
+| 20 | `PA10`, `USART1_RX` | to `J10` pin 3. Nothing uses it yet |
+| 23, 24 | `PA13`, `PA14` | programming |
+| 21, 22 | `PA11`, `PA12` | free; the chip's USB |
+
+One column at a time is low, the others float. The diode at each key points to its column. The number of a
+key is 8 × row + column.
+
+## Why there is no TrackPoint
+
+The Terminal was planned with a red pointing stick, for $2.50 and with an analogue output. No such part could be found.
+What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.55. All it would do here is replace four arrow keys, so there are four arrow keys.
+
 ## Open
 
-- **The controller has too few pins for a plain matrix.** 60 keys need at least 16 lines; a CH552G in its 16-pin package has not got them, next to supply, UART and the two inputs for the stick. With one diode for each key and every line used both ways, 9 lines are enough for up to 72 keys. Or a larger chip.
-- **The board with the keys, diodes, light and controller** is not drawn, and its parts are not in the [BOM](../hardware/bom.md).
+- **The board with the keys, diodes, light and controller** is not drawn. The [BOM](../hardware/bom.md) has keys, diodes, lights and controller, but not the board and its small parts.
+- **`J10` on the Main Board is still labelled for the CH552G.** Only the name; the four wires stay as they are.
 - **The case has to be wider.** Twelve columns and four more, 18 mm each, take 288 mm, and the case was planned with 260 mm.
 - **Bluetooth keyboards** come in through the ESP32-C3, which has nothing for them yet.
 
 ---
 
-Last updated: 2026 — REV 0.1
+Last updated: 2026 — REV 0.2

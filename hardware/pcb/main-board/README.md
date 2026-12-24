@@ -131,8 +131,6 @@ To know when building the parts outside this board:
 
 - The keyboard light gets 3.3V through `J11` without a resistor. **The
   resistors belong on the LED board.**
-- No analogue input is brought out for the TrackPoint. The keyboard controller
-  has to read it and send it over the same UART.
 - The nets are named after the usual STM32 names. In GigaDevice's documents
   `USART1` is `USART0`, `SPI1` is `SPI0`, `SPI2` is `SPI1` and `I2C1` is
   `I2C0`. `USART2` is the exception: it already is GigaDevice's name.
@@ -702,7 +700,7 @@ Net plan (high level)
 - **USART1:** MCU <-> ESP32-C3-MINI-1U (cross-connected TX/RX).
 - **SPI2:** MCU <-> RA8875 display module header (SCK/MISO/MOSI/CS/RESET/
   INT).
-- **USART2:** MCU <-> CH552G keyboard-controller header.
+- **USART2:** MCU <-> keyboard-controller header.
 - **Outputs:** KBD_BACKLIGHT_PWM (via 2N7002 low-side switch, drives
   external LED array) and AUDIO_PWM (via an RC filter into PAM8403D's
   audio input).

@@ -156,7 +156,7 @@ static void repeating(void)
 {
 	gn_keyboard_init(&k);
 	got_count = 0;
-	set(60, true); /* the stick up */
+	set(60, true); /* the arrow up */
 	run(390);
 	assert(got_count == 1);
 	run(300);
