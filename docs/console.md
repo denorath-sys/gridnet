@@ -151,7 +151,7 @@ cryptography, more if it has to erase flash.
 
 ## For the drivers
 
-- **The GD32VF103 should receive by DMA** into a ring of 512 bytes or more, or it loses bytes while drawing. Frames are then repeated, which is slow and not wrong.
+- **The GD32VF103 receives by interrupt** into a ring of 512 bytes. On the emulated board it loses none, not even while it stores a message. If it did, frames would be repeated, which is slow and not wrong.
 - **The ESP32-C3's receive interrupt has to run from RAM.** Its 128-byte FIFO is full after 11 ms, and erasing a sector takes longer.
 - **ESP-IDF must not log to this UART.**
 
@@ -159,13 +159,16 @@ cryptography, more if it has to erase flash.
 
 Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain, low for at least 10 ms ([`hardware/pcb/main-board/README.md`](../hardware/pcb/main-board/README.md)). Since REV 1.1 it can also hold `IO9` low with `PB9`, open drain, during that restart; the ESP32-C3 then starts its own loader instead of the firmware. A restart loses nothing that was confirmed, because the storage survives a power cut at any moment, and the screen side starts again with the next `HELLO`.
 
-- Pull it when the screen side reports silence (`silent()` in `screen.h`).
-- If the silence goes on, wait longer before each further pull. A module that never gets to finish starting is worse than a silent one.
+[`firmware/src/machine`](../firmware/src/machine/machine.h) does it:
+
+- It asks for the state every 30 s if there is nothing else to ask. Otherwise a hang would only be noticed when the user writes.
+- It pulls the line for 20 ms when the screen side reports silence (`silent()` in `screen.h`).
+- If the silence goes on, it waits longer before each further pull: 10 s, 20 s, 40 s, up to 11 minutes. A module that never gets to finish starting is worse than a silent one.
 - Not while new firmware is being written to the ESP32-C3. It is silent then too.
 
 ## Open
 
-- **The driver for that line** is not written yet. It waits for the board support, like the UART.
+- **`PB9`** is not used yet.
 - **Bluetooth keyboards** also come in through the ESP32-C3. There is nothing for them here yet.
 - **Forgetting an Adapter, or an address book entry's key**, is not possible yet.
 

@@ -1,0 +1,601 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Runs the Terminal's firmware, the very file that goes into the chip, on an emulated Main
+ * Board (chip.h, parts.h), with the stand-ins of firmware/tests for the display, the clock,
+ * the ESP32-C3 and the keyboard. See run.sh.
+ *
+ *     run <zephyr.elf> use [<directory for pictures>]
+ *     run <zephyr.elf> full <letters>                from each of 80 people, up to 128
+ *     run <zephyr.elf> cuts <seed> <how many>        the power fails at any time */
+#undef NDEBUG
+#include <assert.h>
+
+#include "ds3231.h"
+#include "esp32.h"
+#include "keys.h"
+#include "ra8875.h"
+#include "text.h"
+
+#include "chip.h"
+
+#define CLOCK 1798093800u /* Thu 24 Dec 2026 06:30 */
+
+static uint32_t state = 1;
+
+static uint32_t rnd(uint32_t below)
+{
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return state % below;
+}
+
+/* ---------------------------------- board --------------------------------- */
+
+static struct {
+	bool selected[4]; /* flash, memory, card, display */
+	bool radio_off, light;
+	uint64_t radio_off_at;
+	unsigned radio_pulls;
+	uint8_t out[128];
+	unsigned out_len;
+	bool fast;
+	uint64_t panel_at;
+} board;
+
+static void panel_time(void)
+{
+	const unsigned ms = (unsigned)((cycles - board.panel_at) / MS);
+
+	panel_wait(NULL, ms);
+	board.panel_at += ms * MS;
+}
+
+static bool open_drain(unsigned pin)
+{
+	const unsigned mode = pin_mode(1, pin);
+
+	if ((mode & 3) && (mode & 12) != 4) {
+		fail("PB%u may only be pulled low", pin);
+	}
+	return pin_high(1, pin);
+}
+
+static void board_pins(void)
+{
+	for (unsigned i = 0; i < 4; i++) {
+		const bool selected = i < 3 ? !pin_high(0, i) : !pin_high(1, 12);
+
+		if (selected && !board.selected[i]) {
+			board.out_len = 0;
+			flash.n = i == 0 ? 0 : flash.n;
+			sram.n = i == 1 ? 0 : sram.n;
+		} else if (!selected && board.selected[i]) {
+			if (cycles < chip.spi[i == 3].ready_at) {
+				fail("chip %u is let go in the middle of a byte", i);
+			}
+			if (i == 0) {
+				flash_released();
+			} else if (i == 3 && board.out_len && board.out[0] < 0x90 && board.out[0] != 0x40) {
+				panel_write(NULL, board.fast, board.out, board.out_len);
+			}
+		}
+		board.selected[i] = selected;
+	}
+	const bool driven = pin_mode(1, 1) & 3, held = driven && !pin_high(1, 1);
+
+	if (held != panel.held) {
+		panel_time();
+		if (!driven) {
+			panel.held = false; /* we have been reset ourselves */
+		} else {
+			panel_reset(NULL, held);
+		}
+	}
+	if (open_drain(6) != ds3231.scl || open_drain(7) != ds3231.sda) {
+		ds3231_wires(NULL, open_drain(6), open_drain(7));
+	}
+	if (!open_drain(9)) {
+		fail("the ESP32-C3 is put into its loader");
+	}
+	const bool off = !open_drain(8);
+
+	if (off && !board.radio_off) {
+		board.radio_off_at = cycles;
+		board.radio_pulls++;
+	} else if (!off && board.radio_off) {
+		if (cycles - board.radio_off_at < 10 * MS) {
+			fail("the ESP32-C3 is reset for too short a time");
+		}
+		esp.deaf = false;
+		esp.line.len = 0;
+	}
+	board.radio_off = off;
+	board.light = (pin_mode(1, 5) & 3) && pin_high(1, 5);
+}
+
+static uint8_t board_display(uint8_t out, uint32_t hz, unsigned mode)
+{
+	if (!board.selected[3]) {
+		fail("the display gets a byte without being selected");
+	}
+	if (mode != 3) {
+		fail("the display needs SPI mode 3");
+	}
+	panel_time();
+	board.fast = hz > 6600000;
+	if (hz > 20000000) {
+		fail("the display gets its bytes too fast");
+	}
+	if (board.out_len == sizeof(board.out)) {
+		fail("too long for the display");
+	}
+	board.out[board.out_len++] = out;
+	if (board.out_len == 2 && (board.out[0] == 0xC0 || board.out[0] == 0x40)) {
+		if (hz > 10000000) {
+			fail("the display is read too fast");
+		}
+		return panel_read(NULL, board.out[0]);
+	}
+	return 0xFF;
+}
+
+/* ------------------------------- the ESP32-C3 ----------------------------- */
+
+static void radio_sends(void *ctx, const uint8_t *data, size_t len)
+{
+	(void)ctx;
+	while (len-- && !board.radio_off) {
+		uart_send_in(0, *data++);
+	}
+}
+
+static uint8_t asked[GN_WIRE_MAX + 3];
+static size_t asked_len;
+static uint64_t answers_at;
+
+static void radio_gets(uint8_t byte)
+{
+	const size_t got = gn_line_push(&esp.line, byte);
+
+	if (got && !esp.deaf && !board.radio_off) {
+		memcpy(asked, esp.line.buf, got);
+		asked_len = got;
+		answers_at = cycles + 2 * MS + rnd(20 * MS);
+	}
+}
+
+static void board_tick(void)
+{
+	static unsigned ms;
+
+	if (++ms % 1000 == 0) {
+		ds3231_pass(1);
+		if (!board.radio_off) {
+			radio_news();
+		}
+	}
+	if (asked_len && cycles >= answers_at) {
+		const size_t len = asked_len;
+
+		asked_len = 0;
+		radio_answers(asked, len);
+	}
+}
+
+/* --------------------------------- somebody ------------------------------- */
+
+static void run(unsigned ms)
+{
+	run_until(cycles + ms * MS);
+}
+
+static void report(unsigned key, bool down)
+{
+	const uint8_t first = (uint8_t)(0x80 | (down ? 0x40 : 0) | key);
+
+	uart_send_in(1, first);
+	uart_send_in(1, (uint8_t)~first);
+}
+
+static void press(uint32_t c)
+{
+	bool shift, fn;
+	const unsigned key = key_for(c, &shift, &fn);
+
+	if (shift || fn) {
+		report(shift ? KEY_SHIFT : KEY_FN, true);
+	}
+	report(key, true);
+	run(40);
+	report(key, false);
+	if (shift || fn) {
+		report(shift ? KEY_SHIFT : KEY_FN, false);
+	}
+	run(40);
+}
+
+static void write_text(const char *text)
+{
+	while (*text) {
+		press((uint8_t)*text++);
+	}
+}
+
+static void show(void)
+{
+	char line[81];
+
+	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
+		panel_line(y, line);
+		printf("|%s|\n", line);
+	}
+}
+
+/* Milliseconds until it is there. */
+static unsigned wait_for(const char *text, unsigned most, int at)
+{
+	const uint64_t from = cycles;
+
+	while (!panel_shows(text)) {
+		if (cycles - from > most * MS) {
+			show();
+			fail("line %d: \"%s\" is not on the display", at, text);
+		}
+		run(10);
+	}
+	run(30); /* and the rest of the screen */
+	return (unsigned)((cycles - from) / MS) - 30;
+}
+#define WAIT_FOR(text, most) wait_for(text, most, __LINE__)
+
+static const char *shots, *firmware;
+
+static void shot(const char *name)
+{
+	char path[300];
+	FILE *f;
+
+	if (!shots) {
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/%s.screen", shots, name);
+	f = fopen(path, "wb");
+	assert(f);
+	fwrite(panel.dot, 1, sizeof(panel.dot), f);
+	fclose(f);
+}
+
+static void costs(const char *what, unsigned ms)
+{
+	printf("  %-44s %5u ms\n", what, ms);
+}
+
+static void off_and_on(void)
+{
+	panel_restart();
+	panel.fault = PANEL_RESTARTED;
+	esp.line.len = 0;
+	asked_len = 0;
+	power_up();
+}
+
+static void use(void)
+{
+	uint64_t slept, from;
+
+	board.radio_pulls = 0;
+	costs("the first start, with an empty flash chip", WAIT_FOR("Welcome.", 5000));
+	run(1500);
+	write_text("1.3.7.12");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("GRIDNET  01.03.07.12", 5000);
+	press('T');
+	write_text("2026-12-24 06:30");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("Thu 24 Dec  06:30", 2000);
+	assert(ds3231.shown / 60 == CLOCK / 60);
+	press(GN_KEY_ESCAPE);
+	WAIT_FOR("Press N to write", 1000);
+
+	arrives(ayse, GN_MSG, 2, true, 0, "Is the bridge open? We would come over with the pump this afternoon.");
+	costs("a message, from the radio to the display", WAIT_FOR("1 NEW", 5000));
+	press('P');
+	press('A');
+	write_text("1.3.7.15");
+	press(GN_KEY_ENTER);
+	write_text("Ayse");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("Ayse", 1000);
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
+	shot("messages");
+	press(GN_KEY_ENTER);
+	costs("opening a conversation", WAIT_FOR("Is the bridge open?", 3000) + 80);
+	write_text("Yes, until nine. Bring the long hose, too!");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("06:3", 5000);
+	run(4000);
+	shot("conversation");
+	assert(!esp.mails);
+
+	/* The radio hangs, and nobody touches a key. */
+	esp.deaf = true;
+	run(45000);
+	assert(board.radio_pulls == 1 && !esp.deaf);
+	run(3000);
+	assert(!panel_shows("DOES NOT ANSWER"));
+
+	/* The display restarts, and the keys get dark. */
+	panel_restart();
+	panel.fault = PANEL_RESTARTED;
+	costs("the display is back after a loss of power", WAIT_FOR("Is the bridge open?", 5000));
+	assert(board.light);
+	press(GN_KEY_KEYBOARD);
+	assert(!board.light);
+	press(GN_KEY_KEYBOARD);
+
+	/* An application from the card. */
+	press(GN_KEY_ESCAPE);
+	press('A');
+	WAIT_FOR("Applications", 2000);
+	press('C');
+	run(3000);
+	assert(!panel_shows("HELLO"));
+	sd_format();
+	sd_put("SHOP    FTH",
+	       ": TITLE\n  30 1 S\" \342\225\224\342\225\220\342\225\220\342\225\220 CORNER SHOP \342\225\220\342\225\220\342\225\220\342\225\227\" WRITE ;\n"
+	       ": ORDERS S\" ORDERS\" ;\n"
+	       ": ADD DUP LINES SWAP PUT-LINE ;\n"
+	       ": SHOW ORDERS LINES 0 DO 4 I 6 + I ORDERS GET-LINE WRITE LOOP ;\n"
+	       ": TAKE GET-MSG DUP S\"  wants \" JOIN ROT JOIN ORDERS ADD\n"
+	       "  SHOW S\" Thank you\" SWAP SEND-MSG ;\n"
+	       ": MAIN PAGE TITLE SHOW BEGIN MSG? IF TAKE THEN 200 WAIT AGAIN ;\n"
+	       "MAIN\n");
+	/* It fills the memory chip, reads it back, and then never stops. */
+	sd_put("MEMORY  FTH",
+	       "VARIABLE M 10000 ALLOT\n"
+	       ": RUN 10000 0 DO I 7 * M I + ! LOOP\n"
+	       "  0 10000 0 DO M I + @ I 7 * = IF 1 + THEN LOOP . .\" cells are right\" ;\n"
+	       "RUN : EVER BEGIN AGAIN ; EVER\n");
+	press('C');
+	WAIT_FOR("MEMORY", 3000);
+	press(GN_KEY_ENTER);
+	run(1500);
+	press('C');
+	run(1000);
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	run(1500);
+	WAIT_FOR("MEMORY", 100);
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	WAIT_FOR("CORNER SHOP", 2000);
+	arrives(ayse, GN_APP_DATA, GN_TRUST_PINNED, true, 0, "SHOPxxxx2 bread");
+	memset(esp.mail[esp.mails - 1].text + 4, 0, 4);
+	costs("a message, from the radio to an application", WAIT_FOR("01.03.07.15 wants 2 bread", 5000));
+	shot("application");
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_UP);
+	press(GN_KEY_ENTER);
+	press('Y');
+	costs("writing and reading 10000 cells in Forth", WAIT_FOR("10000cells are right", 30000));
+	/* While it computes, messages arrive and keys work. */
+	for (unsigned i = 0; i < 40; i++) {
+		char text[200];
+
+		snprintf(text, sizeof(text), "Number %u, and some more words, so that it is as long as people write them.", i);
+		arrives((struct gn_addr){{1, 3, (uint8_t)(1 + i % 5), 7}}, GN_MSG, 2, true, 0, text);
+	}
+	from = cycles;
+	while (esp.mails) {
+		run(100);
+		assert(cycles - from < 60000 * MS);
+	}
+	printf("  %-44s %5u ms each\n", "40 messages beside an application", (unsigned)((cycles - from) / MS / 40));
+	press(GN_KEY_ESCAPE);
+	WAIT_FOR("Applications", 1000);
+	press('S');
+	press(GN_KEY_ESCAPE);
+	WAIT_FOR("40 NEW", 2000);
+	press(GN_KEY_LIGHT);
+	run(300);
+	shot("by-day");
+	press(GN_KEY_LIGHT);
+
+	run(10000);
+	slept = chip.slept;
+	from = cycles;
+	run(20000);
+	printf("  with nothing to do it sleeps %.1f %% of the time\n", 100.0 * (double)(chip.slept - slept) / (double)(cycles - from));
+
+	/* Switched off and on. */
+	from = cycles;
+	off_and_on();
+	costs("a start", WAIT_FOR("GRIDNET  01.03.07.12", 5000));
+	WAIT_FOR("Ayse", 2000);
+	WAIT_FOR("Thu 24 Dec  06:3", 100);
+
+	/* The flash chip has no contact: nothing is lost by that. */
+	flash.dead = true;
+	off_and_on();
+	WAIT_FOR("cannot be read", 5000);
+	shot("no-memory");
+	press(GN_KEY_ENTER);
+	run(2000);
+	WAIT_FOR("cannot be read", 0);
+	flash.dead = false;
+	press(GN_KEY_ENTER);
+	WAIT_FOR("Ayse", 5000);
+
+	/* It loses contact while it is in use. */
+	flash.dead = true;
+	arrives(ayse, GN_MSG, 2, true, 0, "Are you still there?");
+	costs("noticing that the flash chip has gone", WAIT_FOR("does not take anything", 20000));
+	flash.dead = false;
+	WAIT_FOR("Are you still there?", 70000); /* it tries once in a minute */
+	run(1000);
+	assert(!esp.mails && !chip.resets_by_dog);
+
+	/* The program hangs: an endless loop, wherever it is. */
+	memset(&chip.op, 0, sizeof(chip.op));
+	memcpy(chip.rom + (chip.pc - 0x08000000), "\x01\xA0", 2);
+	from = cycles;
+	while (!chip.resets_by_dog) {
+		run(10);
+		assert(cycles - from < 20000 * MS);
+	}
+	costs("until the watchdog ends an endless loop", (unsigned)((cycles - from) / MS));
+	load_firmware(firmware);
+	memset(&chip.op, 0, sizeof(chip.op));
+	chip.resets_by_dog = 0;
+	reset();
+	WAIT_FOR("Are you still there?", 5000);
+}
+
+/* Somewhere in what it does, and mostly while the flash chip is at work. */
+static void cut(void)
+{
+	run(rnd(1500));
+	if (rnd(4)) {
+		const uint64_t end = cycles + 2000 * MS;
+
+		while (cycles >= flash.busy_until && cycles < end) {
+			run_until(cycles + 1000);
+		}
+		if (cycles < flash.busy_until) {
+			run_until(cycles + rnd((uint32_t)(flash.busy_until - cycles)));
+		}
+	}
+	off_and_on();
+}
+
+static void cuts(unsigned rounds)
+{
+	unsigned sent = 0, erased = 0;
+	char text[100];
+
+	for (unsigned i = rnd(4); i; i--) {
+		cut(); /* on the very first start: it may be about to prepare the chip */
+	}
+	for (;;) {
+		run(3000);
+		if (!panel_shows("cannot be read")) {
+			break;
+		}
+		write_text("erase");
+		erased++;
+	}
+	WAIT_FOR("Welcome.", 5000);
+	write_text("1.3.7.12");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("GRIDNET  01.03.07.12", 5000);
+	press(GN_KEY_ESCAPE);
+	for (unsigned i = 0; i < rounds; i++) {
+		for (unsigned n = 1 + rnd(3); n && sent < 99; n--) {
+			snprintf(text, sizeof(text), "Number %u, with a few more words behind it.", ++sent);
+			arrives((struct gn_addr){{1, 3, 1, (uint8_t)(1 + rnd(5))}}, GN_MSG, 2, true, 0, text);
+		}
+		cut();
+		WAIT_FOR("GRIDNET  01.03.07.12", 8000);
+		if (panel_shows("cannot be read")) {
+			fail("the files are lost after cut %u", i);
+		}
+	}
+	run(1000);
+	while (esp.mails) {
+		run(100);
+	}
+	run(3000);
+	snprintf(text, sizeof(text), " %u NEW ", sent);
+	if (!panel_shows(text)) {
+		show();
+		fail("of %u messages some are missing, or there twice", sent);
+	}
+	printf("  %u cuts, all of %u messages are there once; at the first start %u had to erase the chip\n", rounds, sent, erased);
+}
+
+/* How long everything takes with 80 people, for whom there is room, and so many letters from each. */
+static void full(unsigned letters)
+{
+	char text[GN_LETTER_MAX + 1];
+	uint64_t from;
+
+	WAIT_FOR("Welcome.", 5000);
+	write_text("1.3.7.12");
+	press(GN_KEY_ENTER);
+	WAIT_FOR("GRIDNET  01.03.07.12", 5000);
+	press(GN_KEY_ESCAPE);
+	for (unsigned i = 0; i < letters; i++) {
+		for (unsigned k = 0; k < 80; k++) {
+			while (esp.mails > 30) {
+				run(100);
+			}
+			memset(text, 'a' + (int)(k % 26), 150);
+			snprintf(text + 150, 50, " %u from %u", i, k);
+			arrives((struct gn_addr){{1, 3, 1, (uint8_t)(1 + k)}}, GN_MSG, 2, true, 0, text);
+		}
+	}
+	while (esp.mails) {
+		run(100);
+	}
+	run(3000);
+	printf("  80 people with %u letters each:\n", letters);
+	printf("  the longest turn of the loop: %.2f s\n", (double)longest_turn / 108e6);
+	from = cycles;
+	arrives(ayse, GN_MSG, 2, true, 0, "One more.");
+	WAIT_FOR("One more.", 20000);
+	costs("a message, from the radio to the display", (unsigned)((cycles - from) / MS));
+	longest_turn = 0;
+	flash.bytes_read = flash.reads = 0;
+	off_and_on();
+	costs("a start", WAIT_FOR("GRIDNET  01.03.07.12", 60000));
+	printf("  %lu bytes are read for it, in %lu pieces\n", flash.bytes_read, flash.reads);
+	assert(panel_shows("One more."));
+	run(3000);
+}
+
+static void report_state(void)
+{
+	for (unsigned i = 0; i < 4; i++) {
+		if (stack[i].size) {
+			printf("  %-20s %5u of %5u bytes used\n", stack[i].name, stack[i].base + stack[i].size - stack[i].lowest, stack[i].size);
+		}
+	}
+	printf("  lost bytes: %lu from the ESP32-C3, %lu from the keyboard; the watchdog bit %lu times\n",
+	       chip.uart[0].lost, chip.uart[1].lost, chip.resets_by_dog);
+	printf("  the longest turn of the loop: %.2f s\n", (double)longest_turn / 108e6);
+	printf("  %.0f s, %lu million instructions, flash: %lu pages, %lu sectors erased\n", (double)cycles / 108e6,
+	       chip.instructions / 1000000, flash.programs, flash.erases);
+}
+
+int main(int argc, char **argv)
+{
+	uint32_t size;
+
+	if (argc < 3) {
+		fprintf(stderr, "run <zephyr.elf> use [<directory>] | cuts <seed> <how many>\n");
+		return 2;
+	}
+	firmware = argv[1];
+	size = load_firmware(firmware);
+	memset(flash.data, 0xFF, sizeof(flash.data));
+	chip.uart[0].out = radio_gets;
+	ds3231_forget();
+	power_up();
+	if (!strcmp(argv[2], "use")) {
+		shots = argc > 3 ? argv[3] : NULL;
+		use();
+	}
+	if (!strcmp(argv[2], "cuts") && argc > 4) {
+		state = (uint32_t)atoi(argv[3]) * 7919 + 1;
+		cuts((unsigned)atoi(argv[4]));
+		return 0;
+	}
+	if (!strcmp(argv[2], "full") && argc > 3) {
+		full((unsigned)atoi(argv[3]));
+	}
+	assert(panel_brightness());
+	printf("  %u bytes of flash\n", size);
+	report_state();
+	return chip.resets_by_dog != 0;
+}

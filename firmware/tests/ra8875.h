@@ -218,4 +218,50 @@ static uint8_t panel_expects(const struct gn_palette *p, uint8_t cell, unsigned 
 	return cursor && y >= 16 ? (uint8_t)~colour : colour;
 }
 
+/* What somebody reads there: the character of a cell, whatever its colours. */
+static inline uint8_t panel_cell(unsigned column, unsigned row)
+{
+	uint8_t (*const dot)[800] = &panel.dot[2 + row * GN_CELL_HEIGHT];
+	const unsigned left = column * GN_CELL_WIDTH;
+	static const struct gn_palette ink_only = {0, {1, 1, 1}};
+
+	for (unsigned c = 0x20; c < 256; c++) {
+		bool same = c < 0x7F || c > 0xA0;
+
+		for (unsigned y = 0; same && y < GN_CELL_HEIGHT; y++) {
+			for (unsigned x = 1; same && x < GN_CELL_WIDTH; x++) {
+				/* Its first column is empty; the cursor turns the last rows around. */
+				same = (dot[y][left + x] != dot[y][left]) == panel_expects(&ink_only, (uint8_t)c, 1, x, y, false);
+			}
+		}
+		if (same) {
+			return (uint8_t)c;
+		}
+	}
+	return 0;
+}
+
+static inline void panel_line(unsigned row, char text[81])
+{
+	for (unsigned x = 0; x < 80; x++) {
+		const uint8_t c = panel_cell(x, row);
+
+		text[x] = (char)(c ? c : 0x7F);
+	}
+	text[80] = 0;
+}
+
+static inline bool panel_shows(const char *text)
+{
+	char line[81];
+
+	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
+		panel_line(y, line);
+		if (strstr(line, text)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 #endif

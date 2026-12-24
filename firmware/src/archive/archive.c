@@ -209,16 +209,21 @@ bool gn_archive_load(struct gn_archive *a, const struct gn_fs *fs)
 	if (size == -2) {
 		return false;
 	}
-	for (uint32_t at = size < 0 ? 0 : (uint32_t)size / ENTRY * ENTRY; at < GN_BOXES * ENTRY; at += ENTRY) {
-		if (!fs->write(fs->ctx, index_path, at, a->place, ENTRY)) {
+	/* The first time, zeros for all: at once, as each write may erase a block. */
+	for (uint32_t at = size < 0 ? 0 : (uint32_t)size / ENTRY * ENTRY, len; at < GN_BOXES * ENTRY; at += len) {
+		len = GN_BOXES * ENTRY - at < sizeof(a->box) ? GN_BOXES * ENTRY - at : sizeof(a->box);
+		if (!fs->write(fs->ctx, index_path, at, (const uint8_t *)a->box, len)) {
 			return false;
 		}
 	}
 	for (unsigned i = 0; i < GN_BOXES; i++) {
 		struct gn_box *b = &a->box[i];
-		uint8_t e[ENTRY];
+		const unsigned at_once = sizeof(a->place) / ENTRY; /* as finding a file takes long */
+		const uint8_t *e = a->place + i % at_once * ENTRY;
 
-		if (!fs->read(fs->ctx, index_path, i * ENTRY, e, ENTRY)) {
+		if (i % at_once == 0 &&
+		    !fs->read(fs->ctx, index_path, i * ENTRY, a->place,
+			      (GN_BOXES - i < at_once ? GN_BOXES - i : at_once) * ENTRY)) {
 			return false;
 		}
 		memcpy(b->key, e, 8);

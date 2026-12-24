@@ -255,7 +255,7 @@ the packet before repeating it.
 Ed25519 verification on the GD32VF103 (RV32IMAC, 108MHz, no accelerator) is
 roughly 10M cycles ≈ 93ms — about 1.5% CPU at ten neighbours advertising
 once a minute, which is affordable. **Its working set is not.** Ed25519
-needs 1–2KB of stack, and `ROUTER`'s task stack is 2048B total
+needs 1–2KB of stack, and routing with the keys does not fit its 32 KB either
 ([`firmware-arch.md`](firmware-arch.md)).
 
 The ESP32-C3 is the better home regardless: 160MHz, and some 400 KB of RAM.
