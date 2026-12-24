@@ -39,6 +39,8 @@ implementations take over, checked against the same RFC vectors.
 - **Limits on strangers** (`gridnet_sim/quota.py`) — the same document's D9.
 - **Encryption** (`gridnet_sim/sealing.py`) — D10: messages, app data and their
   acknowledgements are sealed to their recipient.
+- **Pairing** (`gridnet_sim/pairing.py`) — [`docs/pairing.md`](../../docs/pairing.md):
+  how a Terminal and its Adapter get to know each other.
 
 What it does **not** do, so its results are not read as more than they are:
 
@@ -56,8 +58,8 @@ python3 -m unittest discover -s tests -v
 
 Eight scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`, `outage`. 163 unit tests in `tests/` cover packet framing, flooding
-loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
+`channel-choice`, `outage`. 185 unit tests in `tests/` cover packet framing, flooding
+loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption, pairing and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
 
@@ -341,6 +343,7 @@ tools/protocol-sim/
 │   ├── quota.py            how much airtime others may cost us
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
+│   ├── pairing.py          a Terminal and its Adapter meet
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
 │   ├── inbox.py                received messages, until the Terminal fetches them
 │   ├── node.py                 forwarding, flooding, store-and-forward
@@ -356,6 +359,7 @@ tools/protocol-sim/
     ├── test_sealing.py
     ├── test_outage.py
     ├── test_packet.py
+    ├── test_pairing.py
     ├── test_flooding.py
     ├── test_forwarding.py
     ├── test_routing.py

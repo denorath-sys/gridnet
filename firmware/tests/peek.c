@@ -6,6 +6,7 @@
 #include "auth.h"
 #include "inbox.h"
 #include "node.h"
+#include "pairing.h"
 #include "storage.h"
 
 size_t peek_size(void);
@@ -180,4 +181,29 @@ void peek_inbox_init(struct gn_inbox *in, struct gn_storage *s, struct gn_auth *
 	in->storage = s;
 	in->auth = a;
 	in->arrived = arrived;
+}
+
+size_t peek_adapter_size(void);
+size_t peek_terminal_size(void);
+const uint8_t *peek_adapter_id(const struct gn_adapter *a);
+int peek_adapter_tries(const struct gn_adapter *a);
+
+size_t peek_adapter_size(void)
+{
+	return sizeof(struct gn_adapter);
+}
+
+size_t peek_terminal_size(void)
+{
+	return sizeof(struct gn_terminal);
+}
+
+const uint8_t *peek_adapter_id(const struct gn_adapter *a)
+{
+	return a->id;
+}
+
+int peek_adapter_tries(const struct gn_adapter *a)
+{
+	return a->tries;
 }

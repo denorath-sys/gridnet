@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.8**
+**REV 0.9**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -18,6 +18,7 @@ REV 0.6 comes from storing it: in D7 a message is safe before it counts as
 delivered, and D9 limits how many are taken.
 REV 0.7 adds to D9 how many messages may wait to be read.
 REV 0.8 puts the user's key in the Terminal instead of the Adapter (D5).
+REV 0.9 adds how the two are paired (D11).
 
 ## Scope
 
@@ -419,6 +420,18 @@ Considered and left out: a fresh key per message, sent along with it, would
 protect past messages if the *sender's* key leaks later. It costs 32 bytes on
 each and does nothing for a leaked recipient key.
 
+### D11 — Pairing takes someone who can see the Adapter (REV 0.9)
+
+A Terminal and its Adapter get each other's keys, and a Wi-Fi passphrase, by a
+short code that the Adapter's light flashes and the user types in. The code goes
+into CPace, so a recording of the whole exchange is no help in finding it, and
+guessing live gets 5 tries in 1,296 each time the Adapter gets power. Afterwards
+both are acquaintances (D9), and neither had to trust a first contact (D1).
+
+Somebody who gets in uses the Adapter's airtime and can lock its owner out until
+they pair again. The user's key and messages are in the Terminal (D5).
+[`pairing.md`](pairing.md) has the protocol and what was considered instead.
+
 ## What this does not fix
 
 Three things stay broken after all of the above, and stating them is the
@@ -514,4 +527,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.8
+Last updated: 2026 — REV 0.9

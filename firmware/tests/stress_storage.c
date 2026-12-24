@@ -107,6 +107,8 @@ struct model {
 	bool has_identity, introduced;
 	struct gn_addr address;
 	uint8_t seed[GN_SEED_SIZE];
+	size_t links;
+	struct gn_pairing_link link[GN_MAX_LINKS]; /* zero beyond `links`; it has no padding */
 	uint32_t seq;
 	uint8_t week;
 	struct gn_peer_record peer[GN_MAX_PEERS];
@@ -140,7 +142,8 @@ static int by_slot_and_seq(const void *a, const void *b)
 static bool equal(const struct model *a, const struct model *b)
 {
 	if (a->has_identity != b->has_identity || memcmp(&a->address, &b->address, 4) != 0 ||
-	    memcmp(a->seed, b->seed, GN_SEED_SIZE) != 0 || a->seq != b->seq || a->introduced != b->introduced ||
+	    memcmp(a->seed, b->seed, GN_SEED_SIZE) != 0 || a->links != b->links ||
+	    memcmp(a->link, b->link, sizeof(a->link)) != 0 || a->seq != b->seq || a->introduced != b->introduced ||
 	    a->week != b->week || a->numbers != b->numbers ||
 	    memcmp(a->number, b->number, a->numbers * sizeof(a->number[0])) != 0) {
 		return false;
@@ -215,6 +218,8 @@ static void read_back(bool restart)
 	memset(&cfg, 0, sizeof(cfg));
 	assert(gn_storage_mount(s, &flash));
 	found.has_identity = gn_storage_identity(s, &found.address, found.seed);
+	memset(found.link, 0, sizeof(found.link));
+	found.links = gn_storage_links(s, found.link);
 	gn_storage_load_auth(s, &auth);
 	gn_storage_load_config(s, &cfg);
 	found.seq = cfg.seq;
@@ -387,6 +392,13 @@ static void operate(uint32_t peers, uint32_t messages, uint32_t numbers, uint32_
 		after.address.b[3] = (uint8_t)rnd(256);
 		after.seed[rnd(GN_SEED_SIZE)] = (uint8_t)rnd(256);
 		assert(gn_storage_set_identity(&running, after.address, after.seed));
+	} else if (what < 73) {
+		memset(after.link, 0, sizeof(after.link));
+		after.links = rnd(GN_MAX_LINKS + 1);
+		for (size_t i = 0; i < after.links * sizeof(after.link[0]); i++) {
+			((uint8_t *)after.link)[i] = (uint8_t)rnd(256);
+		}
+		assert(gn_storage_set_links(&running, after.link, after.links));
 	} else if (!after.message[at].used) {
 		struct gn_message *m = &after.message[at].msg;
 
@@ -424,6 +436,8 @@ static void worst_case(uint32_t bad)
 	before.seq = 1;
 	after = before;
 	read_back(true);
+	after.links = GN_MAX_LINKS;
+	assert(gn_storage_set_links(&running, after.link, after.links));
 	for (uint32_t i = 0; i < GN_MAX_PEERS; i++) {
 		after.used[i] = true;
 		after.peer[i].seen = true;

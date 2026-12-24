@@ -1,6 +1,6 @@
 # GRIDNET — The Two Channels
 
-**REV 0.2**
+**REV 0.3**
 
 [`protocol.md`](protocol.md) ranks the channels: powerline first, Wi-Fi mesh
 second, the mesh used when "line damaged or PLC failed". The README frames
@@ -203,6 +203,9 @@ used twice gives away encrypted text ([`threat-model.md`](threat-model.md) D10).
 - **The link comes back**, with mains or with the USB-C cable: the mesh goes off again. During an outage the cable is needed for the powerline only, for reaching places that radio does not.
 - **Away from home** is the same as an outage.
 
+How the two get to know each other, and what keeps others off the link, is in
+[`pairing.md`](pairing.md).
+
 What tells them apart is the Wi-Fi association being lost, not a message. The
 driver should wait some seconds before it believes it either way.
 
@@ -230,10 +233,6 @@ real walls, and ESP-NOW's effective throughput for small frames are all
 taken from general knowledge and datasheet-class reasoning. All three want
 the same prototype survey that [`routing.md`](routing.md) already asks for.
 
-**How a Terminal and an Adapter are paired**, and so who may use the link.
-Everything on it is signed or encrypted as anywhere else, but a stranger who
-associates would have their traffic carried as if it were next door.
-
 **Wi-Fi weakens the threat model's physical anchor.**
 [`threat-model.md`](threat-model.md) leans on the fact that transmitting
 requires being plugged into the same conductor. Radio crosses walls and
@@ -247,4 +246,4 @@ within it. Everything beyond that is radio.
 
 ---
 
-Last updated: 2026 — REV 0.2
+Last updated: 2026 — REV 0.3
