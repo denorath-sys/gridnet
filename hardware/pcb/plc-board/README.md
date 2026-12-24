@@ -1,6 +1,50 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 0.9 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 1.0 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
+
+What changed in REV 1.0
+------------------------
+
+**The board up to REV 0.9 would not have worked and would have been dangerous.** That came out when it was prepared for
+ordering and read against the figures of ST's application note AN4068, which had not been at hand before. None was made.
+
+| What was wrong | Effect | Now |
+|---|---|---|
+| `D1`, P6KE250CA, straight across 230 V | Conducts at every peak (325 V) and burns | P6KE15CA behind `C17`, where there are only some volts |
+| **No fuse** | Nothing ends a short circuit | `F1`, 1 A slow, ceramic, with holder and cover, before everything else |
+| No bleeder | `C17` stays charged, on the pins of the plug | `R22`, 1 MΩ, 1600 V |
+| `D5`–`D8` and the three LEDs reversed | The board never gets power | Turned round |
+| The amplifier's bias missing | Idles at 10.8 of 12 V, hardly any signal | `C25`, `C27`, `R23`, `R24`: 6 V |
+| No compensation | 17° phase margin by calculation | `C28`, `C29`: 87° |
+| No clamps at the modem | A surge goes into it | `D9`, `D10`, `D11` |
+| `RX_IN` shorted to ground for DC by the coil | Its bias is lost | `C24` in series |
+| `VDDIO` at 5 V | 5 V on the ESP32-C3's 3.3 V pins | 3.3 V |
+| Pull-ups for `TXD`, `TCK`, `T_REQ` and `IO8` missing | Undefined levels | `R25`–`R28` |
+| Reserved pins straight on the supply | The data sheet wants a resistor | 10 kΩ each, but pin 47 |
+| Bulk capacitors of the ST7580's supplies missing | Noise, perhaps no start | `C26`, `C30`–`C35`, as in AN4068 |
+| `R11` 10 Ω | 2.2 W in a 1206 | 100 Ω |
+| `C7`, a 1 F coin type with some 30 Ω | Cannot give the current | 1.5 F with 0.16 Ω |
+
+Also:
+
+- **`R29`/`R30`** tell the ESP32-C3 on `IO3` whether the mains supply works. The firmware does not use it yet.
+- **`J2`** has `IO9` and `EN` as well: without them nothing could be written into the module.
+- **`J3` is gone.** It was the ST7580's JTAG, which ST keeps for itself; AN4068 leaves the pins open.
+- **`C17`'s footprint** was drawn for a case 5 mm wide. A real one is 8 mm.
+- **`R12`** is 20 kΩ, so VCC is 12.6 V. 19.1 kΩ was nowhere in stock.
+- **The board is 100 × 92 mm**, for the fuse, with four M3 holes. **`H1` and `H2` stand among the mains tracks and take plastic screws only.**
+- **In2.Cu is shared**: +3.3 V in the upper part, where the ST7580 is, and +5 V below.
+- **Printed on the board**: warning, fuse, the names of `J2`'s pins, and each designator that has room. For the others see the drawing layer `F.Fab`.
+- **`route.sh` stops now** on any ERC error, on two names for one net, and when `check_netlist.py` finds that one of the points above is broken again.
+
+What to look at before ordering, and what to measure on the first one: [`docs/bring-up.md`](../../../docs/bring-up.md).
+
+**Routed again from the start.** Freerouting, then `finish_routing.py`, which had two connections left to close. KiCad's
+check of rules, unconnected items and agreement with the drawing finds nothing, and the barrier is clean at 7.96 mm on
+all four layers. The mains tracks are laid by hand in `build_pcb.py` and 1 mm wide. `/ST_PA_OUT` stayed at 0.2 mm over
+37 mm: 0.09 Ω, next to a line of some ohms.
+
+**What is described below about REV 0.9 and earlier is history** where it disagrees with this.
 
 What changed in REV 0.9
 ------------------------
@@ -489,7 +533,7 @@ Three sources feed one 5V rail, ORed with Schottky diodes:
                        ├──►┤◄── +5V ──┬──► AMS1117-3.3 ──► +3V3
   Terminal ─► USB-C ───┘              │
                                       └──► MT3608 boost ──► +12V ──► ST7580 VCC
-                                 10Ω ─┴─ 1F supercap
+                                 100Ω ─┴─ 1.5F supercap
 ```
 
 - **ORing with Schottkys** (`D5`/`D6`) rather than an ideal-diode
@@ -501,17 +545,13 @@ Three sources feed one 5V rail, ORed with Schottky diodes:
   on the HLK-5M05's *isolated secondary*. The user handles this cable, so
   the isolation barrier docs/electrical-safety.md calls non-negotiable is
   what stands between them and the mains side.
-- **`C7`, the 1F supercapacitor**, charges through `R11` (~500mA inrush
-  limit) and discharges through `D7`, keeping the resistor out of the
-  discharge path. Its job is not to keep the adapter running — it is to
-  keep the ESP32-C3 alive long enough to tell the Terminal over Wi-Fi
-  that mains has gone, so the Terminal can put "connect the adapter
-  cable" on screen. 6.4J per farad between 5V and the boost's ~3.5V
-  minimum; a couple of seconds of Wi-Fi is well under 1J.
+- **`C7`, the 1.5F supercapacitor**, charges through `R11` (100Ω) and
+  discharges through `D7`. It keeps the ESP32-C3 alive for some 4 to 5
+  seconds, long enough to tell the Terminal that mains has gone. The
+  arithmetic is in docs/plc-adapter-power.md.
 - **`U5`, the MT3608 boost**, is a real KiCad library part, not a custom
   symbol. Values from its own datasheet: `VREF` = 0.6V and
-  `VOUT = VREF × (1 + R1/R2)`, so 12V needs R1/R2 = 19 — 19.1k/1k gives
-  12.06V. 22µH inductor (its recommended 4.7–22µH range), 22µF ceramic in
+  `VOUT = VREF × (1 + R1/R2)`: 20k/1k gives 12.6V. 22µH inductor (its recommended 4.7–22µH range), 22µF ceramic in
   and out, plus 100µF bulk on 12V to ride transmit bursts. It's an
   asynchronous boost, so the rectifier `D8` is external.
 
@@ -540,10 +580,9 @@ resistor means the effective ceiling differs slightly between
 modulations, which is fine for a backstop, and it's a digital output so
 leaving it open is safe.
 
-What *is* built and ERC-clean:
+What *is* built and ERC-clean (as of REV 0.3; REV 1.0 above corrects it):
 
-- Mains input (`J1`) with Layers 1-2 protection: TVS (`D_TVS`,
-  P6KE250CA) and MOV (`Varistor`, S20K275) across L/N.
+- Mains input (`J1`) with its protection, since rebuilt.
 - HLK-5M05 AC-DC supply, isolated 5V output.
 - ST7580: every digital, control, clock, and power/ground pin that the
   datasheet fully specifies — UART to the ESP32, JTAG debug header,
@@ -661,8 +700,8 @@ each reflects a real judgment call:
 Net plan (high level)
 ----------------------
 
-- **Mains protection:** `AC_L`/`AC_N` (from `J1`) — TVS and MOV both
-  shunt across the pair, not in series with it.
+- **Mains protection:** `J1` → `F1` → `AC_L`. Behind the fuse the varistor `RV1` and
+  the bleeder `R22` across `AC_L`/`AC_N`. `D1` is behind `C17`.
 - **Power:** `AC_L`/`AC_N` → HLK-5M05 → `+5V` (isolated secondary,
   becomes this board's logic ground reference) → AMS1117-3.3 → `+3V3`
   for the ESP32.
@@ -675,6 +714,7 @@ Net plan (high level)
   "What is built" above.
 - **Status LEDs:** Power → `+5V` direct. PLC → ST7580 `PL_TX_ON` direct.
   Wi-Fi → ESP32 `IO8` (active-low sink).
+- **Levels:** `VDDIO` and all pull-ups at `+3V3`.
 
 What's not done yet
 --------------------
@@ -709,8 +749,6 @@ What's not done yet
   dissipating area on the bottom side" is not established — that area's
   size is not given — and wants a thermal check on the prototype under
   sustained transmit.
-- **`FB1`'s part.** The BOM now states the requirement (≥1.5 A, low DCR),
-  but no part is chosen.
 - **The escape rule against the fab's numbers.** 0.15mm/0.15mm inside
   `U4_ESCAPE` is well inside JLCPCB's standard four-layer process (0.09mm),
   but confirm it against whichever house actually builds the board.
@@ -730,9 +768,3 @@ What's not done yet
   changing that means changing four component values — and docs/protocol.md
   now describes that band throughout. What remains is the conducted-emission
   sweep any EN 50065-1 claim depends on, which needs a prototype.
-- **`J1`'s replacement**: the BOM's `J1` (Schuko-plug + LED wiring) isn't
-  in this schematic pass — the mains connector here (also called `J1` in
-  the generated schematic, a coincidental naming collision, not the same
-  connector) stands in for wherever the Adapter's own plug wiring
-  attaches, and the status LEDs are wired directly to the board's power
-  rails rather than through a separate interface connector.

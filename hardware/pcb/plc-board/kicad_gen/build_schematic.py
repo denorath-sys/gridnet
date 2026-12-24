@@ -2,23 +2,15 @@
 (BOM's "Board 1", the PLC Adapter's PCB) schematic, wired per the net plan
 in this directory's README.md.
 
-Scope (see README.md's "What this covers, and what it deliberately
-doesn't" for the reasoning): mains protection (TVS + MOV), the AC-DC
-supply (HLK-5M05), the Terminal power inlet and source ORing, the
-supercapacitor hold-up, the 5V->12V boost feeding the ST7580's VCC, the
-ST7580's fully-datasheet-specified digital/control/clock/ground pins and
-its output current limit, the ESP32-C3-MINI-1 host, and the status LEDs
-+ connectors.
+It has everything the Adapter does electrically: fuse, varistor and AC-DC
+supply (HLK-5M05), the Terminal's 5V inlet with the source ORing, the
+supercapacitor, the 5V->12V boost for the ST7580's VCC, the ST7580 with its
+transmit and receive filters and the coupling to the mains, the ESP32-C3-MINI-1
+and the LEDs. The circuit around the ST7580 follows ST's application note
+AN4068, figures 4 to 6, with the filter values moved to GRIDNET's band; see
+docs/plc-coupling.md. check_netlist.py holds what must not be broken here.
 
-The inverter that earlier revisions deferred is not deferred any more --
-it is gone. docs/plc-adapter-power.md has the reasoning: the 24V
-injection sits well outside EN 50065-1's limits, and its other job
-(powering neighbouring adapters) is now done by the Terminal over a
-cable. What is left of it is a properly-supplied ST7580 power amplifier.
-
-Still deliberately unbuilt: the PA output network and line coupling.
-That now waits on one specific document (ST's AN4068 reference coupling
-circuit) rather than on open design questions.
+There is no inverter and no 24V on the wire: docs/plc-adapter-power.md.
 """
 
 from __future__ import annotations
@@ -34,10 +26,7 @@ def build() -> Schematic:
     sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT)
 
     # ------------------------------------------------------------------ #
-    # Mains input + protection (Layers 1-2 of docs/electrical-safety.md's
-    # three-layer protection circuit -- Layer 3, the relay + optocoupler
-    # that isolates the *inverter* from the line, is deferred along with
-    # the inverter itself; see README.md)
+    # Mains input + protection: docs/electrical-safety.md
     # ------------------------------------------------------------------ #
 
     mains = sch.place(
@@ -45,18 +34,35 @@ def build() -> Schematic:
         footprint_override="TerminalBlock:TerminalBlock_Wuerth_691311400102_P7.62mm",
         ref="J1",
     )
-    sch.pwr_flag(mains, "1", "AC_L")  # externally sourced from the wall outlet
-    sch.pwr_flag(mains, "2", "AC_N")
+    sch.pwr_flag(mains, "2", "AC_L_IN")  # externally sourced from the wall outlet
+    sch.pwr_flag(mains, "1", "AC_N")
+    # A Schuko plug goes in either way round, so "L" and "N" are names for the
+    # two wires and no more. F1 clears a short between them; there is no PE.
 
-    tvs = sch.place("Device:D_TVS", "D", "P6KE250CA", 55, 25, footprint_override="Diode_THT:D_5W_P10.16mm_Horizontal", ref="D1")
-    sch.net(tvs, "1", "AC_L")
-    sch.net(tvs, "2", "AC_N")
+    # F1 comes before everything else on the board. RV1 fails short, and the
+    # HLK-5M05's datasheet calls a fuse and a varistor "basic protective
+    # circuits (must be connected)" and names a 1 A / 250 VAC slow-blow part.
+    # 5x20 mm ceramic, so the 1500 A breaking capacity suits a wall socket; a
+    # glass fuse of this size breaks 35 A.
+    fuse = sch.place("Device:Fuse", "F", "T1AH 250V", 40, 20,
+                     footprint_override="Fuse:Fuseholder_Cylinder-5x20mm_Stelvio-Kontek_PTF78_Horizontal_Open", ref="F1")
+    sch.net(fuse, "1", "AC_L_IN")
+    sch.net(fuse, "2", "AC_L")
+    sch.bare_pwr_flag(45, 15, "AC_L")  # the wall outlet again, through F1
 
     # S20K275: "S20" = 20mm disc; closest real KiCad footprint is the
     # 21.5mm/10mm-pitch one (no exact-20mm option in the bundled library).
     mov = sch.place("Device:Varistor", "RV", "S20K275", 55, 40, footprint_override="Varistor:RV_Disc_D21.5mm_W7.5mm_P10mm", ref="RV1")
     sch.net(mov, "1", "AC_L")
     sch.net(mov, "2", "AC_N")
+
+    # Bleeder. C17 holds the mains peak after the plug is pulled, and the
+    # plug's pins can be touched. 1M x 150nF = 0.15 s, so it is below 60 V
+    # within 0.3 s. One high-voltage part (1600 V) and not an ordinary 0207
+    # resistor, which is rated for less than the mains peak plus a surge.
+    bleed = sch.place("Device:R", "R", "1M VR25", 70, 25, footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R22")
+    sch.net(bleed, "1", "AC_L")
+    sch.net(bleed, "2", "AC_N")
 
     # ------------------------------------------------------------------ #
     # AC-DC supply: HLK-5M05, isolated 230VAC -> 5VDC. -Vout becomes this
@@ -121,11 +127,21 @@ def build() -> Schematic:
         sch.no_connect(usb, p)  # D+/D- -- power-only inlet, no USB data on this board
 
     or_psu = sch.place("Device:D_Schottky", "D", "SS34", 70, 60, footprint_override="Diode_SMD:D_SMA", ref="D5")
-    sch.net(or_psu, "1", "PSU_5V")
-    sch.net(or_psu, "2", "+5V")
+    # KiCad's diode symbols and footprints number the cathode 1 and the anode
+    # 2. Every diode on this sheet had the two swapped up to REV 0.9.
+    sch.net(or_psu, "2", "PSU_5V")
+    sch.net(or_psu, "1", "+5V")
+    # Tells the ESP32-C3 whether mains is there: PSU_5V is ahead of D5, so the
+    # Terminal's cable and the supercapacitor do not reach it. 5V -> 2.98V.
+    ac_top = sch.place("Device:R", "R", "68k", 55, 85, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R29")
+    ac_bot = sch.place("Device:R", "R", "100k", 65, 85, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R30")
+    sch.net(ac_top, "1", "PSU_5V")
+    sch.net(ac_top, "2", "MAINS_OK")
+    sch.net(ac_bot, "1", "MAINS_OK")
+    sch.power_pin(ac_bot, "2", "GND")
     or_usb = sch.place("Device:D_Schottky", "D", "SS34", 70, 70, footprint_override="Diode_SMD:D_SMA", ref="D6")
-    sch.net(or_usb, "1", "USB_5V")
-    sch.net(or_usb, "2", "+5V")
+    sch.net(or_usb, "2", "USB_5V")
+    sch.net(or_usb, "1", "+5V")
     # +5V used to be driven straight off the HLK-5M05's output pin. Now both
     # sources reach it through the ORing diodes, which are passive, so no
     # power-output pin sits on the net any more even though it is genuinely
@@ -138,27 +154,31 @@ def build() -> Schematic:
     # Its job is not to keep the adapter running -- it is to keep the
     # ESP32-C3 alive long enough to tell the Terminal over Wi-Fi that mains
     # has gone, so the Terminal can put "connect the adapter cable" on
-    # screen. Usable energy between the 5V rail and the boost's ~3.5V input
-    # minimum is 1/2*C*(5^2 - 3.5^2) = 6.4J per farad; a couple of seconds
-    # of Wi-Fi activity is well under 1J.
+    # screen. The AMS1117 is what ends it: 3.3V needs about 4.3V in, and the
+    # module still runs at 3.0V. See docs/plc-adapter-power.md.
     #
-    # It charges through R11 (~500mA inrush limit at 5V) and discharges into
+    # C7 is a pair of cells with a low series resistance (0.16 ohm). A 5.5V
+    # coin type has some 30 ohm and could not carry the ESP32-C3's 350mA.
+    #
+    # It charges through R11 and discharges into
     # the rail through D7, so the resistor is not in the discharge path.
     # ------------------------------------------------------------------ #
 
-    sc_r = sch.place("Device:R", "R", "10R", 100, 60, footprint_override="Resistor_SMD:R_1206_3216Metric", ref="R11")
+    sc_r = sch.place("Device:R", "R", "100R", 100, 60, footprint_override="Resistor_SMD:R_1206_3216Metric", ref="R11")
     sch.net(sc_r, "1", "+5V")
     sch.net(sc_r, "2", "SUPERCAP")
+    # 100R: 47 mA at first, 0.22 W, inside a 1206's rating however long the
+    # charge takes (some 6 minutes). At 10R it began at 2.2 W.
     supercap = sch.place(
-        "Device:C_Polarized", "C", "1F 5.5V", 100, 72,
-        footprint_override="Capacitor_THT:CP_Radial_D10.0mm_P5.00mm",
+        "Device:C_Polarized", "C", "1.5F 5.4V", 100, 72,
+        footprint_override="gridnet_footprints:CP_Eaton_PHV-5R4V155-R",
         ref="C7",
     )
     sch.net(supercap, "1", "SUPERCAP")
     sch.power_pin(supercap, "2", "GND")
     sc_d = sch.place("Device:D_Schottky", "D", "SS34", 115, 60, footprint_override="Diode_SMD:D_SMA", ref="D7")
-    sch.net(sc_d, "1", "SUPERCAP")
-    sch.net(sc_d, "2", "+5V")
+    sch.net(sc_d, "2", "SUPERCAP")
+    sch.net(sc_d, "1", "+5V")
 
     # ------------------------------------------------------------------ #
     # 5V -> 12V boost for the ST7580's VCC rail
@@ -169,7 +189,7 @@ def build() -> Schematic:
     #
     # MT3608 is a real KiCad library part, not a custom symbol. Values come
     # from its own datasheet: VREF = 0.6V and VOUT = VREF*(1 + R1/R2), so 12V
-    # needs R1/R2 = 19 -- 19.1k/1k gives 12.06V. Recommended inductor is
+    # needs R1/R2 near 19 -- 20k/1k gives 12.6V, and unlike 19.1k everybody has it. Recommended inductor is
     # 4.7-22uH with 22uF ceramic in and out. It is an asynchronous boost, so
     # the rectifier (D8) is external.
     # ------------------------------------------------------------------ #
@@ -183,8 +203,8 @@ def build() -> Schematic:
     sch.net(boost_l, "1", "+5V")
     sch.net(boost_l, "2", "BOOST_SW")
     boost_d = sch.place("Device:D_Schottky", "D", "SS34", 155, 50, footprint_override="Diode_SMD:D_SMA", ref="D8")
-    sch.net(boost_d, "1", "BOOST_SW")
-    sch.net(boost_d, "2", "+12V")
+    sch.net(boost_d, "2", "BOOST_SW")
+    sch.net(boost_d, "1", "+12V")
     # +12V reaches the rail through D8, a passive part, so nothing on this
     # sheet looks like a power *output* to ERC even though the rail is
     # genuinely driven. Flagged rather than left as a false error.
@@ -203,7 +223,7 @@ def build() -> Schematic:
     )
     sch.net(boost_bulk, "1", "+12V")
     sch.power_pin(boost_bulk, "2", "GND")
-    fb_top = sch.place("Device:R", "R", "19.1k", 165, 75, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R12")
+    fb_top = sch.place("Device:R", "R", "20k", 165, 75, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R12")
     sch.net(fb_top, "1", "+12V")
     sch.net(fb_top, "2", "BOOST_FB")
     fb_bot = sch.place("Device:R", "R", "1k", 165, 85, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R13")
@@ -218,16 +238,17 @@ def build() -> Schematic:
 
     pwr_led = sch.place("Device:LED", "D", "LED (green)", 120, 25, footprint_override="LED_THT:LED_D5.0mm", ref="D2")
     pwr_led_r = sch.place("Device:R", "R", "1k", 120, 35, footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R1")
-    sch.power_pin(pwr_led, "1", "+5V")
-    sch.net(pwr_led, "2", "PWR_LED_R")
+    sch.power_pin(pwr_led, "2", "+5V")
+    sch.net(pwr_led, "1", "PWR_LED_R")
     sch.net(pwr_led_r, "1", "PWR_LED_R")
     sch.power_pin(pwr_led_r, "2", "GND")
 
     plc_led = sch.place("Device:LED", "D", "LED (amber)", 140, 25, footprint_override="LED_THT:LED_D5.0mm", ref="D3")
-    plc_led_r = sch.place("Device:R", "R", "1k", 140, 35, footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R2")
-    sch.net(plc_led_r, "1", "PLC_LED")
+    # Lit by PL_TX_ON itself: high while the modem transmits, up to 4 mA.
+    plc_led_r = sch.place("Device:R", "R", "330R", 140, 35, footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R2")
     sch.net(plc_led, "2", "PLC_LED")
-    sch.power_pin(plc_led, "1", "+5V")
+    sch.net(plc_led, "1", "PLC_LED_R")
+    sch.net(plc_led_r, "1", "PLC_LED_R")
     sch.power_pin(plc_led_r, "2", "GND")
 
     # Wi-Fi LED is GPIO-driven (ESP32 IO8), not hardwired, so firmware can
@@ -236,8 +257,8 @@ def build() -> Schematic:
     wifi_led = sch.place("Device:LED", "D", "LED (blue)", 160, 25, footprint_override="LED_THT:LED_D5.0mm", ref="D4")
     wifi_led_r = sch.place("Device:R", "R", "330R", 160, 35, footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R3")
     sch.net(wifi_led_r, "1", "WIFI_LED_CTRL")
-    sch.net(wifi_led, "2", "WIFI_LED_CTRL")
-    sch.power_pin(wifi_led, "1", "+5V")
+    sch.net(wifi_led, "1", "WIFI_LED_CTRL")
+    sch.power_pin(wifi_led, "2", "+5V")
     sch.net(wifi_led_r, "2", "WIFI_LED_GPIO")
 
     # ------------------------------------------------------------------ #
@@ -297,19 +318,24 @@ def build() -> Schematic:
     sch.net(esp, "21", "ST_T_REQ")   # IO7
 
     sch.net(esp, "22", "WIFI_LED_GPIO")  # IO8, sinks current to light WIFI_LED (active-low)
-    for p in ("12", "13", "16", "6"):
-        sch.no_connect(esp, p)  # IO0, IO1, IO10, IO3 -- spare GPIOs
+    # IO8 has to be high for the ROM's download mode, and has no pull-up of
+    # its own. D4 alone would hold it at some 2.3V.
+    io8_r = sch.place("Device:R", "R", "10k", 245, 40, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R28")
+    sch.net(io8_r, "1", "WIFI_LED_GPIO")
+    sch.net(io8_r, "2", "+3V3")
+    sch.net(esp, "6", "MAINS_OK")  # IO3
+    for p in ("12", "13", "16"):
+        sch.no_connect(esp, p)  # IO0, IO1, IO10 -- spare GPIOs
     for p in ("26", "27"):
         sch.no_connect(esp, p)  # IO18/USB_D-, IO19/USB_D+ -- no USB connector on this board
 
     # UART0 (U0RXD/U0TXD) flashing header -- without this or a USB
-    # connector, there would be no way to program the ESP32 at all. Minimal
-    # 4-pin header (TX/RX/GND/3V3); putting IO9 (BOOT) into download mode
-    # for a first flash is done externally (jumper to GND during power-up),
-    # same as most bare ESP32 module carrier boards.
+    # connector, there would be no way to program the ESP32 at all. IO9 and EN
+    # are on it too: the first flash needs IO9 at GND while EN rises, and both
+    # were on pads under the module's edge only.
     prog = sch.place(
-        "Connector_Generic:Conn_01x04", "J", "ESP32_UART0_PROGRAMMING", 200, 20,
-        footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+        "Connector_Generic:Conn_01x06", "J", "ESP32_UART0_PROGRAMMING", 200, 20,
+        footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
         ref="J2",
     )
     sch.net(esp, "31", "ESP_U0TXD")
@@ -318,13 +344,15 @@ def build() -> Schematic:
     sch.net(prog, "2", "ESP_U0RXD")
     sch.power_pin(prog, "3", "GND")
     sch.net(prog, "4", "+3V3")
+    sch.net(prog, "5", "ESP_IO9")
+    sch.net(prog, "6", "ESP_EN")
 
     # ------------------------------------------------------------------ #
-    # ST7580 -- well-specified pins only (digital control, clock, all
-    # power/ground rails per the datasheet's own Figure 8/9 scheme). The
-    # PA/AFE/line-coupling section (PA_OUT, PA_IN+/-, TX_OUT, RX_IN, CL,
-    # CL_SEL, ZC_IN) and VCC itself are deliberately left unconnected --
-    # see README.md's "What this covers, and what it deliberately doesn't".
+    # ST7580. Its VDDIO is +3V3, not +5V: the datasheet allows 3.3V to 5V, and
+    # the ESP32-C3 on the other end is a 3.3V part whose pins do not take 5V,
+    # and whose 3.3V does not reach 0.65 x 5V = 3.25V with any margin. It was
+    # +5V up to REV 0.9. The circuit follows ST's reference design (AN4068,
+    # Figures 4 and 5).
     # ------------------------------------------------------------------ #
 
     st = sch.place("gridnet_parts:ST7580", "U", "ST7580", 300, 90, ref="U4")
@@ -336,52 +364,54 @@ def build() -> Schematic:
     sch.net(st, "38", "ST_T_REQ")
     reset_r = sch.place("Device:R", "R", "10k", 270, 60, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R6")
     sch.net(reset_r, "1", "ST_RESETN")
-    sch.net(reset_r, "2", "+5V")  # VDDIO-referenced pull-up; VDDIO == +5V on this board
+    sch.net(reset_r, "2", "+3V3")
 
     # UART baud rate select: BR1=1, BR0=1 -> 57600 (Table 3 of the datasheet)
     br1_r = sch.place("Device:R", "R", "10k", 330, 60, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R7")
     sch.net(st, "39", "ST_BR1")
     sch.net(br1_r, "1", "ST_BR1")
-    sch.net(br1_r, "2", "+5V")
+    sch.net(br1_r, "2", "+3V3")
     br0_r = sch.place("Device:R", "R", "10k", 345, 60, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R8")
     sch.net(st, "40", "ST_BR0")
     sch.net(br0_r, "1", "ST_BR0")
-    sch.net(br0_r, "2", "+5V")
+    sch.net(br0_r, "2", "+3V3")
 
-    # PL_TX_ON drives the PLC status LED directly (High-Z reset state,
-    # digital output, matches the LED's forward current at 5V through 1k)
+    # PL_TX_ON drives the PLC status LED directly.
     sch.net(st, "41", "PLC_LED")
     sch.no_connect(st, "37")  # PL_RX_ON -- one PLC activity signal (TX) is enough, see README.md
 
-    # JTAG debug header, mirroring the Main Board's SWD header pattern
-    jtag = sch.place(
-        "Connector_Generic:Conn_01x05", "J", "ST7580_JTAG_DEBUG", 300, 140,
-        footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
-        ref="J3",
-    )
-    sch.net(jtag, "1", "+5V")
-    sch.net(st, "4", "ST_TRSTN")
-    sch.net(jtag, "2", "ST_TRSTN")
-    sch.net(st, "5", "ST_TMS")
-    sch.net(jtag, "3", "ST_TMS")
+    # JTAG is ST's own, for the firmware in the chip's ROM. AN4068 leaves these
+    # four open (they have pull-ups inside) and pulls TCK up, as below. There
+    # was a header, J3, up to REV 0.9; without TDO it could not have worked.
+    for p in ("4", "5", "8", "9"):
+        sch.no_connect(st, p)  # TRSTN, TMS, TDO, TDI
     sch.net(st, "7", "ST_TCK")
-    sch.net(jtag, "4", "ST_TCK")
-    sch.net(st, "9", "ST_TDI")
-    sch.net(jtag, "5", "ST_TDI")
-    sch.net(st, "8", "ST_TDO")
-    sch.no_connect(st, "8")  # TDO left off the 5-pin header (debug-in only); see README.md
 
-    # Reserved pins, per the datasheet's own pin table
-    for p in ("31", "42", "43", "44", "48"):
-        sch.net(st, p, "+5V")  # "pull up to VDDIO" -- tied directly, same net either way
-    sch.net(st, "47", "+5V")  # "connect to VDDIO"
+    # "External pull-up to VDDIO required" (datasheet Table 2): TXD and TCK are
+    # High-Z after reset. T_REQ and TXD also have to be high, not floating,
+    # while the ESP32-C3 starts.
+    for ref, net, x in (("R25", "ST_TXD", 255), ("R26", "ST_TCK", 285), ("R27", "ST_T_REQ", 315)):
+        pull = sch.place("Device:R", "R", "10k", x, 40, footprint_override="Resistor_SMD:R_0603_1608Metric", ref=ref)
+        sch.net(pull, "1", net)
+        sch.net(pull, "2", "+3V3")
+
+    # Reserved pins. "Pull up to VDDIO" for all but 47: AN4068 shows them to be
+    # the chip's serial memory pins (SCLK, SCL, SDA, MISO, Q), some of which it
+    # can drive, so each has its own resistor and none is tied to the rail.
+    for i, (pin, ref) in enumerate((("31", "R32"), ("42", "R33"), ("43", "R34"), ("44", "R35"), ("48", "R36"))):
+        net = f"ST_RSV{pin}"
+        pull = sch.place("Device:R", "R", "10k", 365 + 10 * i, 60, footprint_override="Resistor_SMD:R_0603_1608Metric", ref=ref)
+        sch.net(st, pin, net)
+        sch.net(pull, "1", net)
+        sch.net(pull, "2", "+3V3")
+    sch.net(st, "47", "+3V3")  # "connect to VDDIO"
     for p in ("29", "30", "32"):
         sch.no_connect(st, p)  # NC
 
     # Power/ground scheme -- Figure 8 (supply structure) + Figure 9
     # (ground scheme) of the datasheet, reproduced exactly.
     for p in ("3", "28", "34"):
-        sch.net(st, p, "+5V")  # VDDIO x3
+        sch.net(st, p, "+3V3")  # VDDIO x3
     for p in ("6", "14", "33", "45"):
         sch.power_pin(st, p, "GND")  # GND x4 (digital ground)
 
@@ -391,7 +421,7 @@ def build() -> Schematic:
     sch.net(st, "35", "ST_VSSA")
     sch.net(st, "25", "ST_VSSA")  # VSS
     sch.net(st, "49", "ST_VSSA")  # exposed pad
-    fb1 = sch.place("Device:FerriteBead", "FB", "FB", 340, 100, footprint_override="Inductor_SMD:L_0805_2012Metric", ref="FB1")
+    fb1 = sch.place("Device:FerriteBead", "FB", "30R 3A", 340, 100, footprint_override="Inductor_SMD:L_0805_2012Metric", ref="FB1")
     sch.net(fb1, "1", "ST_VSSA")
     sch.power_pin(fb1, "2", "GND")
     # ST_VSSA is a real ground (bridged to GND above), just not via a power
@@ -423,9 +453,29 @@ def build() -> Schematic:
     sch.bare_pwr_flag(320, 105, "ST_VDD_B")
     sch.bare_pwr_flag(300, 105, "ST_VDD_REG_1V8")
 
+    # Bulk and VDDIO decoupling, value for value from AN4068 Figure 5. The two
+    # internal regulators had 100nF (1.8V) and 1uF (VCCA) up to REV 0.9; ST
+    # gives them 10uF each.
+    for i, (ref, value, net, gnd, fp) in enumerate([
+        ("C23", "100nF", "+3V3", "GND", C0603),            # VDDIO, pin 28/34
+        ("C30", "100nF", "+3V3", "GND", C0603),            # VDDIO, pin 47/3
+        ("C31", "10uF", "+3V3", "GND", C0805),             # VDDIO bulk
+        ("C32", "10uF", "ST_VDD_REG_1V8", "GND", C0805),   # 1.8V regulator
+        ("C33", "4.7uF", "ST_VDD_PLL", "ST_VSSA", C0805),
+        ("C34", "100nF", "ST_VCCA", "ST_VSSA", C0603),
+        ("C35", "100pF C0G", "ST_CL", "ST_VSSA", C0603),
+        ("C26", "10uF 25V", "+12V", "ST_VSSA", "Capacitor_SMD:C_1206_3216Metric"),  # VCC, to VSS
+    ]):
+        cap = sch.place("Device:C", "C", value, 180 + 15 * i, 270, footprint_override=fp, ref=ref)
+        sch.net(cap, "1", net)
+        if gnd == "GND":
+            sch.power_pin(cap, "2", "GND")
+        else:
+            sch.net(cap, "2", gnd)
+
     # VDD_PLL: ferrite bead from VDD (pin 11's local rail) + its own
     # decoupling cap referenced to VSSA (both per Figure 8).
-    fb2 = sch.place("Device:FerriteBead", "FB", "FB", 280, 120, footprint_override="Inductor_SMD:L_0805_2012Metric", ref="FB2")
+    fb2 = sch.place("Device:FerriteBead", "FB", "330R 1.5A", 280, 120, footprint_override="Inductor_SMD:L_0805_2012Metric", ref="FB2")
     sch.net(fb2, "1", "ST_VDD_A")
     sch.net(st, "16", "ST_VDD_PLL")
     sch.net(fb2, "2", "ST_VDD_PLL")
@@ -436,7 +486,7 @@ def build() -> Schematic:
 
     # VCCA: local decoupling to VSSA only, no external drive (internally
     # generated from VCC, which this design doesn't supply -- see below).
-    vcca_c = sch.place("Device:C", "C", "1uF", 320, 120, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C6")
+    vcca_c = sch.place("Device:C", "C", "10uF", 320, 120, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C6")
     sch.net(st, "17", "ST_VCCA")
     sch.net(vcca_c, "1", "ST_VCCA")
     sch.net(vcca_c, "2", "ST_VSSA")
@@ -507,8 +557,21 @@ def build() -> Schematic:
     # is 1.14x of 140 kHz).
     tx_r = sch.place("Device:R", "R", "1k", 250, 160, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R15")
     tx_c = sch.place("Device:C", "C", "1nF C0G", 265, 170, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C12")
+    # The amplifier has to idle at half its supply. C25 takes TX_OUT's own DC
+    # (VCCA/2 = 2.5V) away, R23/R24 put VCC/2 in its place, and C27 below makes
+    # the gain 1 at DC. Without the three, as up to REV 0.9, PA_OUT would sit at
+    # 2.5V x 4.3 = 10.8V of its 12V and clip nearly every positive half wave.
+    tx_cin = sch.place("Device:C", "C", "100nF", 60, 300, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C25")
+    bias_t = sch.place("Device:R", "R", "47k", 85, 300, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R23")
+    bias_b = sch.place("Device:R", "R", "47k", 110, 300, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R24")
     sch.net(st, "20", "ST_TX_OUT")
-    sch.net(tx_r, "1", "ST_TX_OUT")
+    sch.net(tx_cin, "1", "ST_TX_OUT")
+    sch.net(tx_cin, "2", "ST_TX_BIAS")
+    sch.net(bias_t, "1", "+12V")
+    sch.net(bias_t, "2", "ST_TX_BIAS")
+    sch.net(bias_b, "1", "ST_TX_BIAS")
+    sch.net(bias_b, "2", "ST_VSSA")
+    sch.net(tx_r, "1", "ST_TX_BIAS")
     sch.net(tx_r, "2", "ST_TX_FILT")
     sch.net(tx_c, "1", "ST_TX_FILT")
     sch.net(tx_c, "2", "ST_VSSA")
@@ -547,7 +610,16 @@ def build() -> Schematic:
     sch.net(gain_rfb, "1", "ST_PA_OUT")
     sch.net(gain_rfb, "2", "ST_PA_IN_N")
     sch.net(gain_rgnd, "1", "ST_PA_IN_N")
-    sch.net(gain_rgnd, "2", "ST_VSSA")
+    sch.net(gain_rgnd, "2", "ST_PA_GAIN")
+    # C28 and C29 are AN4068's C16 and C9. They keep the loop stable against
+    # the 10pF at PA_IN-: 7.7k with 10pF is a pole at 2MHz inside a 100MHz
+    # amplifier's loop.
+    for ref, value, x, a, b in (("C27", "100nF", 260, "ST_PA_GAIN", "ST_VSSA"),
+                                ("C28", "27pF C0G", 285, "ST_PA_IN_N", "ST_PA_GAIN"),
+                                ("C29", "4.7pF C0G", 310, "ST_PA_OUT", "ST_PA_IN_N")):
+        cap = sch.place("Device:C", "C", value, x, 300, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref=ref)
+        sch.net(cap, "1", a)
+        sch.net(cap, "2", b)
 
     # -- Line coupling (AN4068 7.1.3) ------------------------------------ #
     # C16 blocks DC out of the transformer primary; T1 is the isolation
@@ -573,7 +645,7 @@ def build() -> Schematic:
     )
     line_c = sch.place(
         "Device:C", "C", "150nF X1", 435, 165,
-        footprint_override="Capacitor_THT:C_Rect_L16.5mm_W5.0mm_P15.00mm_MKT", ref="C17",
+        footprint_override="Capacitor_THT:C_Rect_L18.0mm_W8.0mm_P15.00mm_FKS3_FKP3", ref="C17",
     )
     sch.net(dc_block, "1", "ST_PA_OUT")
     sch.net(dc_block, "2", "PLC_COUPLING")
@@ -585,6 +657,24 @@ def build() -> Schematic:
     sch.net(line_c, "1", "PLC_LINE_X1")
     sch.net(line_c, "2", "AC_L")
     sch.net(coupling_t, "7", "AC_N")
+
+    # Surge protection of this path, as AN4068 section 8.3 asks for and its
+    # Figure 6 draws it. D1 is behind C17, where only the signal and a few
+    # millivolts of 50 Hz are, so 12.8 V standoff is enough. It clamps what a
+    # surge pushes through C17; D9 and D10 take what still gets through T1 to
+    # the supply rails. RV1 alone does not protect the modem.
+    #
+    # D1 was a P6KE250CA from L to N up to REV 0.9. That part begins to conduct
+    # at 237 V and the mains peak is 325 V: it would have burned at once.
+    tvs = sch.place("Device:D_TVS", "D", "P6KE15CA", 185, 300, footprint_override="Diode_THT:D_5W_P10.16mm_Horizontal", ref="D1")
+    sch.net(tvs, "1", "PLC_LINE_X1")
+    sch.net(tvs, "2", "AC_N")
+    clamp_hi = sch.place("Device:D_Schottky", "D", "STPS1L30A", 210, 300, footprint_override="Diode_SMD:D_SMA", ref="D9")
+    clamp_lo = sch.place("Device:D_Schottky", "D", "STPS1L30A", 235, 300, footprint_override="Diode_SMD:D_SMA", ref="D10")
+    sch.net(clamp_hi, "1", "+12V")
+    sch.net(clamp_hi, "2", "ST_PA_OUT")
+    sch.net(clamp_lo, "1", "ST_PA_OUT")
+    sch.net(clamp_lo, "2", "ST_VSSA")
 
     # -- Reception passive filter (AN4068 7.1.2) ------------------------- #
     # A series resistor into a parallel L-C to analog ground: high impedance
@@ -600,19 +690,25 @@ def build() -> Schematic:
     # lands on 150R with a 12nF/150uH pair, which is the E-series-friendly
     # solution and one fewer part to justify.
     #
-    # No DC blocking capacitor here, and none in AN4068 either: RX_IN's
-    # absolute maximum range is -(VCCA+0.3) to VCC+0.3 (datasheet section
-    # 3.1), i.e. it expects a signal that swings below ground, so the pin is
-    # meant to sit at 0 V DC. The transformer primary would ground it anyway.
+    # C24 (AN4068's C6) keeps RX_IN's own bias, VCCA/2, off the inductor.
+    # D11 clamps the tank. Behind R20 a surge is some 0.2 A, so a small part
+    # does it, and its 35pF does not move the resonance; AN4068's SM6T6V8CA
+    # has about 3nF, a quarter of C15.
     rx_r = sch.place("Device:R", "R", "150R", 350, 195, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R20")
     rx_l = sch.place("Device:L", "L", "150uH", 370, 205, footprint_override="Inductor_SMD:L_1210_3225Metric", ref="L2")
     rx_c = sch.place("Device:C", "C", "12nF", 390, 205, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C15")
     sch.net(rx_r, "1", "PLC_COUPLING")
-    sch.net(rx_r, "2", "ST_RX_IN")
+    rx_cs = sch.place("Device:C", "C", "10nF", 135, 300, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C24")
+    rx_d = sch.place("Device:D_TVS", "D", "PESD5V0S1BA", 160, 300, footprint_override="Diode_SMD:D_SOD-323", ref="D11")
+    sch.net(rx_r, "2", "PLC_RX")
+    sch.net(rx_cs, "1", "PLC_RX")
+    sch.net(rx_cs, "2", "ST_RX_IN")
     sch.net(st, "19", "ST_RX_IN")
-    sch.net(rx_l, "1", "ST_RX_IN")
+    sch.net(rx_d, "1", "PLC_RX")
+    sch.net(rx_d, "2", "ST_VSSA")
+    sch.net(rx_l, "1", "PLC_RX")
     sch.net(rx_l, "2", "ST_VSSA")
-    sch.net(rx_c, "1", "ST_RX_IN")
+    sch.net(rx_c, "1", "PLC_RX")
     sch.net(rx_c, "2", "ST_VSSA")
 
     # -- Deliberately not built -------------------------------------------#
@@ -630,8 +726,8 @@ def build() -> Schematic:
     # differ. Not used here -- one fixed resistor means the effective RMS
     # ceiling differs slightly between modulations, acceptable for a
     # backstop. It is a digital output, so leaving it open is safe.
-    for p in ("18", "36"):
-        sch.no_connect(st, p)  # ZC_IN, CL_SEL
+    sch.net(st, "18", "ST_VSSA")  # ZC_IN: "if not used connect to VSSA"
+    sch.no_connect(st, "36")      # CL_SEL
 
     return sch
 

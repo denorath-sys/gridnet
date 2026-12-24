@@ -1,8 +1,17 @@
 # GRIDNET — Bill of Materials (BOM)
 
-**REV 0.10 — Prototype (Single Unit, Retail Pricing)**
-*(revision ten, following 0.9 — not 0.1)*
+**REV 0.11 — Prototype (Single Unit, Retail Pricing)**
+*(revision eleven, following 0.10)*
 
+> **For ordering, use the `parts.csv` in each board's directory and not this file**
+> ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
+> [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
+> `production.py` checks them against the board. The prices here are for an idea of the cost.
+> What is hard to get is in [`docs/bring-up.md`](../docs/bring-up.md).
+>
+> **REV 0.11 note:** Board 1 has a fuse, a bleeder and clamps, and the TVS P6KE250CA across the
+> mains is gone. The prices of the parts that changed are estimates.
+>
 > **REV 0.10 note:** `J1` is no longer an estimate. It is Würth 691311400102,
 > the part the PCB footprint has been using all along
 > (`TerminalBlock_Wuerth_691311400102_P7.62mm`) — WR-TBL 3114, 2-pole, 7.62mm,
@@ -62,7 +71,7 @@
 > [`hardware/pcb/plc-board/README.md`](pcb/plc-board/README.md) for the four two-layer routing runs that
 > established this. The PCB line below moves from 2 to 4 layers accordingly.
 
-## Board 1 — PLC / Power Board (100×80mm)
+## Board 1 — PLC / Power Board (100×92mm)
 
 **This board *is* the PLC Adapter's electronics.** Everything the Adapter does
 electrically happens here: mains input and protection, the AC-DC supply, the
@@ -80,27 +89,27 @@ checked against the schematic directly.
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
 | 1 | PLC SoC | ST7580 | `U4` — CENELEC EN50065, OFDM/FSK, 9–148kHz | 1 | $5.70 | $5.70 |
-| 2 | Wi-Fi module | ESP32-C3-MINI-1 | `U2` — Wi-Fi AP for the Terminal's link, and UART host for the ST7580. Plain MINI-1, not the "U" variant Board 2 uses: this board has no external antenna, so the on-module PCB antenna is the right choice | 1 | $0.80 | $0.80 |
-| 3 | TVS Diode | P6KE250CA | `D1` — bidirectional, 250V — surge protection (Layer 1) | 1 | $0.60 | $0.60 |
-| 4 | MOV | S20K275 | `RV1` — 275V varistor — overvoltage protection (Layer 2) | 1 | $0.40 | $0.40 |
+| 2 | Wi-Fi module | ESP32-C3-MINI-1-H4X | `U2` — Wi-Fi AP for the Terminal's link, and UART host for the ST7580. Plain MINI-1, not the "U" variant Board 2 uses: the antenna is on the module. The `-N4` of earlier lists is no longer recommended by Espressif and out of stock | 1 | $2.50 | $2.50 |
+| 3 | Fuse, varistor, bleeder | Littelfuse 0215001.MXP + holder XFCN PTF-77, TDK B72220S0271K101, Vishay VR25 1M | `F1` T1AH 250V ceramic, `RV1` S20K275, `R22` 1600V | 1 set | $1.80 | $1.80 |
+| 4 | Clamps | P6KE15CA, 2× STPS1L30A, PESD5V0S1BA | `D1` behind `C17` at the transformer; `D9`, `D10`, `D11` at the ST7580 | 1 set | $0.70 | $0.70 |
 | 5 | SMPS Module | HLK-5M05 | `U1` — 230VAC → 5VDC, 1A, isolated | 1 | $3.50 | $3.50 |
-| 6 | Boost converter | MT3608 | `U5` — 5V → 12V for the ST7580's VCC/PA rail, 2A switch | 1 | $0.30 | $0.30 |
+| 6 | Boost converter | MT3608 | `U5` — 5V → 12.6V for the ST7580's VCC/PA rail | 1 | $0.30 | $0.30 |
 | 7 | LDO | AMS1117-3.3 | `U3` — 3.3V rail for the ESP32-C3 | 1 | $0.15 | $0.15 |
 | 8 | Crystal | 8MHz | `Y1` — ST7580 clock reference | 1 | $0.15 | $0.15 |
-| 9 | Boost inductor | 22µH, 2A saturation | `L1` — MT3608 switching inductor | 1 | $0.20 | $0.20 |
+| 9 | Boost inductor | 22µH, 1.8A | `L1` — MT3608 switching inductor | 1 | $0.20 | $0.20 |
 | 10 | Schottky diodes | SS34 | `D5`–`D8` — source ORing (2), supercap discharge (1), boost rectifier (1) | 4 | $0.10 | $0.40 |
-| 11 | Supercapacitor | NAT 1F 5.5V | `C7` — hold-up so the ESP32 can tell the Terminal mains has gone | 1 | $1.20 | $1.20 |
+| 11 | Supercapacitor | Eaton PHV-5R4V155-R | `C7` — 1.5F 5.4V, 0.16Ω. Hold-up so the ESP32 can tell the Terminal mains has gone | 1 | $4.50 | $4.50 |
 | 12 | USB-C receptacle | TYPE-C-31-M-12 | `J4` (`TERMINAL_5V_IN`) — 5V inlet from the Terminal's battery during an outage | 1 | $0.40 | $0.40 |
 | 13 | Coupling transformer | Würth Elektronik 750510231 | `T1` — PLC line coupling, 1:1 ±1%, 1mH, leakage ≤1µH, 30pF interwinding — the exact part AN4068 names (alternate: TDK SRW13EP-X05H002). REV 0.5 carried "WE-PLCC series, confirm against the application note"; that note has now been read, and every AN4068 Table 4 line is met except withstanding voltage, where Würth quotes 2000VAC/1s against Table 4's ≥4kV impulse figure — confirm with Würth before ordering ([`docs/plc-coupling.md`](../docs/plc-coupling.md)) | 1 | $2.00 | $2.00 |
-| 14 | Coupling inductor | 12µH, ≥2A saturation, ≤0.1Ω DCR | `L3` — series element of the line coupling resonance with item 15; the saturation and DCR figures are AN4068's own selection criteria, not preferences — insertion loss and distortion into a heavily loaded line depend on them | 1 | $0.30 | $0.30 |
+| 14 | Coupling inductor | Würth 7447779112 | `L3` — 12µH, 2.4A saturation, 58mΩ; AN4068 asks for ≥2A and ≤0.1Ω | 1 | $2.00 | $2.00 |
 | 15 | X1 safety capacitor | 150nF X1 MKP, p=15mm | `C17` — series coupling into the live conductor. X1 grade is a safety requirement, not a filter one: this part sits between the board's analog ground and 230V | 1 | $0.60 | $0.60 |
-| 16 | Coupling passives | 150µH + 12nF (Rx resonance), 10µF/50V X5R (DC block), 68pF/1nF C0G + 5.1k/22k/33k/10k/1k/150R (Tx active filter) | `L2`, `C15`, `C16`, `C12`–`C14` and the Tx filter resistor network — the rest of the line coupling, values rescaled from AN4068's A-band reference design to GRIDNET's 95–140kHz band, see [`docs/plc-coupling.md`](../docs/plc-coupling.md) | 1 set | $0.80 | $0.80 |
+| 16 | Coupling passives | 150µH + 12nF (Rx resonance), 10µF/50V X5R (DC block), 68pF/1nF C0G + 5.1k/22k/33k/10k/1k/150R (Tx active filter) | `L2` (TDK NLCV32T-151K, 6.1Ω), `C15`, `C16`, `C12`–`C14`, `C24`, `C25`, `C27`–`C29` and the Tx filter resistor network — the rest of the line coupling, values rescaled from AN4068's A-band reference design to GRIDNET's 95–140kHz band, see [`docs/plc-coupling.md`](../docs/plc-coupling.md) | 1 set | $0.80 | $0.80 |
 | 17 | Mains header | Würth Elektronik 691311400102 | `J1` (`MAINS_L_N`) — WR-TBL series 3114, closed vertical PCB header, 2-pole, 7.62mm pitch, 300V / 20A (UL), 1600 VAC withstanding. The pitch is not a preference: the 5.08mm placeholder left 2.08mm between its own pads against the `Mains` netclass's standards-derived 2.5mm L-to-N rule, so it failed DRC on its own connector. The current rating is irrelevant here — the HLK-5M05 draws about 30mA at 230V — the pitch is what the clearance rule buys. This is the part the PCB footprint already uses | 1 | $0.42 | $0.42 |
 | 18 | Mains header mating plug | Würth Elektronik 691351400002 | Female plug for item 17 — the Schuko plug's L/N wires terminate here, and it plugs onto `J1`. **A pluggable header is only half a connector**; this part was missing from the BOM entirely through REV 0.9, so the board could have been fabricated with no way to attach mains wiring. Kept pluggable rather than swapped for a one-piece block because being able to detach mains from the board without desoldering is worth $1.25 during prototype bring-up | 1 | $1.25 | $1.25 |
 | 19 | Status LEDs | — | `D2`/`D3`/`D4` — Power (green, always-on), PLC (amber, driven by the ST7580's `PL_TX_ON`), Wi-Fi (blue, GPIO-driven so firmware can show real status). On-board and wired to the rails directly, not brought out to a separate header | 3 | $0.10 | $0.30 |
-| 20 | Programming / debug headers | — | `J2` (ESP32-C3 UART0 — without this there is no way to flash the module at all) and `J3` (ST7580 JTAG) | 2 | $0.20 | $0.40 |
-| 21 | Passive components | — | Remaining bulk/bypass R, C, L and ferrite beads (`C1`–`C6`, `C8`–`C11`, `C18`–`C22`, `R21`, `FB1`–`FB2`, `R1`–`R20` less the coupling network above). **`FB1` is not a signal bead**: it is the ST7580's VSS–GND bridge (datasheet Figure 9), and the PA's DC supply current returns through it, since the 12V boost is GND-referenced — choose an 0805 part rated ≥1.5A with low DC resistance (I(PA_OUT)MAX is 1A) | — | $1.50 | $1.50 |
-| | | | | | **Board 1 Total** | **~$21.37** |
+| 20 | Programming header | — | `J2` (ESP32-C3 UART0 with `IO9` and `EN`) — without it nothing can be written into the module | 1 | $0.20 | $0.20 |
+| 21 | Passive components | — | All the rest. **`FB1` is not a signal bead**: it is the ST7580's VSS–GND bridge, and the amplifier's supply current returns through it. Murata BLM21PG300SN1D, 30Ω, 3A; `FB2` is BLM21PG331SN1D | — | $2.00 | $2.00 |
+| | | | | | **Board 1 Total** | **~$29.87** |
 
 > **On the one-piece alternative.** Würth 691214410002 (WR-TBL 2144, 7.62mm
 > horizontal entry, rising cage clamp) would replace both items above with a
@@ -215,7 +224,7 @@ of this file.
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
 | 1 | Schuko plug | — | Direct wall mount, 230V. Wires to Board 1's `J1` | 1 | $1.50 | $1.50 |
-| 2 | Enclosure | Mat black ABS | Compact square, ~110×90×30mm — sized for Board 1's 100×80mm PCB plus the Schuko plug and wall clearance; REV 0.4's ~80×80×40mm estimate predates that PCB size and never got reconciled against it, unlike the other REV 0.4 numbers listed in "Design Notes — REV History" below | 1 | $3.00 | $3.00 |
+| 2 | Enclosure | Mat black ABS | ~120×110×45mm inside for Board 1's 100×92mm PCB and its fuse holder and `U1`; not drawn yet. Insulating, closed, with strain relief if there is a cable. Earlier revisions said ~110×90×30mm, for a board of 100×80mm; REV 0.4's ~80×80×40mm estimate predates that PCB size and never got reconciled against it, unlike the other REV 0.4 numbers listed in "Design Notes — REV History" below | 1 | $3.00 | $3.00 |
 | | | | | | **Adapter Non-PCB Total** | **~$4.50** |
 
 ## PCB Manufacturing (JLCPCB, 5 units each)
@@ -228,7 +237,7 @@ an estimate from its size and not an offer.
 
 | Board | Size | Layers | Qty | Cost |
 |---|---|---|---|---|
-| Board 1 — PLC / Power Board | 100×80mm | 4 — see [`hardware/pcb/plc-board/README.md`](pcb/plc-board/README.md) | 5 pcs | ~$20.00 |
+| Board 1 — PLC / Power Board | 100×92mm | 4 — see [`hardware/pcb/plc-board/README.md`](pcb/plc-board/README.md) | 5 pcs | ~$20.00 |
 | Board 2 — Main Board | 100×80mm | 2 — 1.6mm FR-4, 1oz copper, per `STACKUP` in `build_pcb.py` | 5 pcs | ~$8.00 |
 | Keyboard board | 292×85mm | 2 | 5 pcs | ~$30.00 |
 | | | | **PCB Total** | **~$58.00** |
@@ -248,11 +257,11 @@ Grouped by the two products this project actually builds.
 | Keyboard board fabrication | ~$30.00 |
 | *Terminal subtotal* | *~$148.04* |
 | **PLC Adapter** | |
-| Board 1 — PLC / Power | ~$21.37 |
+| Board 1 — PLC / Power | ~$29.87 |
 | Non-PCB parts (plug, enclosure) | ~$4.50 |
 | Board 1 fabrication | ~$20.00 |
-| *Adapter subtotal* | *~$45.87* |
-| **TOTAL (single prototype, one of each)** | **~$193.91** |
+| *Adapter subtotal* | *~$54.37* |
+| **TOTAL (single prototype, one of each)** | **~$202.41** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -262,7 +271,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, and the board that carries the keys makes it **~$193.91**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) makes it **~$202.41**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

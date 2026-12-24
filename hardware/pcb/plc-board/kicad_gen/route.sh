@@ -30,8 +30,23 @@ echo "== regenerating symbol library and schematic =="
 python3 build_library.py
 python3 build_schematic.py
 
+echo "== electrical rules =="
+# multiple_net_names is only a warning to KiCad, but on this generated sheet it
+# means two labels landed on each other and shorted two nets.
+kicad-cli sch erc "$SCHEMATIC" --severity-all --format json -o "$WORK/erc.json" >/dev/null
+python3 - "$WORK/erc.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+bad = [v for sheet in report["sheets"] for v in sheet["violations"]
+       if v["severity"] == "error" or v["type"] == "multiple_net_names"]
+for v in bad:
+    print(" ", v["type"], v["description"])
+sys.exit(1 if bad else 0)
+PY
+
 echo "== exporting netlist =="
 kicad-cli sch export netlist "$SCHEMATIC" --format kicadsexpr -o /tmp/plc-board.net
+python3 check_netlist.py /tmp/plc-board.net
 
 for attempt in $(seq 1 "$ATTEMPTS"); do
     echo "== attempt $attempt/$ATTEMPTS: placement =="

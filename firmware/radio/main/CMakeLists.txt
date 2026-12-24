@@ -6,6 +6,12 @@ if(CONFIG_GRIDNET_EMULATED)
 else()
 	set(air air_wifi.c)
 endif()
+if(CONFIG_GRIDNET_BENCH)
+	idf_component_register(SRCS bench.c ${src}/plc/plc.c
+		PRIV_REQUIRES esp_timer esp_driver_uart esp_driver_gpio esp_hw_support)
+	target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu11 -Wall -Wextra -Wshadow)
+	return()
+endif()
 idf_component_register(
 	SRCS main.c ${air}
 	     ${src}/plc/plc.c

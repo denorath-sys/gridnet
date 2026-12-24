@@ -6,6 +6,8 @@ menu "GRIDNET"
 			bool "The Terminal's (Main Board, U2)"
 		config GRIDNET_ADAPTER
 			bool "The Adapter's (PLC board)"
+		config GRIDNET_BENCH
+			bool "The Adapter's, for the first start of a board (docs/bring-up.md)"
 	endchoice
 	config GRIDNET_EMULATED
 		bool "Radio over UART1, for ../emulator"

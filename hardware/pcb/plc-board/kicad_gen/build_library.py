@@ -71,7 +71,7 @@ def main() -> None:
                 Pin("28", "VDDIO", "pwr", "right"),
                 Pin("29", "NC", "nc", "right"),
                 Pin("30", "NC", "nc", "right"),
-                Pin("31", "RESERVED0", "pwr", "right"),  # pull-up to VDDIO
+                Pin("31", "RESERVED0", "in", "right"),  # pull-up to VDDIO
                 Pin("32", "NC", "nc", "right"),
                 Pin("33", "GND", "pwr", "right"),
                 Pin("34", "VDDIO", "pwr", "right"),

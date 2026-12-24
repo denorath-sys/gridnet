@@ -1,5 +1,5 @@
 GRIDNET — Electrical Safety and Regulatory Analysis
-REV 0.8
+REV 0.9
 
 Overview
 --------
@@ -8,6 +8,10 @@ GRIDNET couples a low-voltage signal onto household mains wiring in the
 CENELEC signalling band, through a transformer, to carry data between
 adapters. This document covers what that means for connected equipment,
 for people, and for regulatory compliance.
+
+**REV 0.9 is a correction of the protection circuit.** Up to then the Adapter's board had a TVS diode P6KE250CA
+straight across the mains and no fuse. That diode conducts above some 250 V, and the peak of 230 V is 325 V:
+it would have burned at the first plugging in, with nothing to stop it. No board was made. See "Protection circuit".
 
 **REV 0.7 corrects the signal limit:** the one given so far is for the A-band, which
 GRIDNET does not use. See "EN 50065-1 signal levels".
@@ -60,17 +64,17 @@ from ST's application note AN4068 and the values of our coupling network:
 
 | | Between line and neutral |
 |---|---|
-| Typical | 119.5 dB(µV), 0.94 Vrms |
-| With every tolerance at its worst | 121.6 dB(µV), 1.20 Vrms |
+| Typical | 117.6 dB(µV), 0.76 Vrms |
+| With every tolerance at its worst | 119.7 dB(µV), 0.97 Vrms |
 | The limit, if it is what we think | 122 dB(µV), 1.26 Vrms |
 
 By ST's AN1714, the measuring network of the standard shows 6 dB less than there is between
-line and neutral, so what is measured there should be 113.5 to 115.6. Some sources give
+line and neutral, so what is measured there should be 111.6 to 113.7. Some sources give
 the limit as 116 instead of 122, and that would be met as well. The gain goes with every
 packet, the modem says with which one it has sent, and it is reset if that was higher.
 
 **None of this is measured, and it is no claim of conformance.** The first
-prototype needs its level checked before it stays on the mains.
+prototype needs its level checked before it stays on the mains: [`bring-up.md`](bring-up.md), first without any mains.
 
 The hardware current limit described in
 hardware/pcb/plc-board/README.md protects the chip and does not hold the
@@ -160,17 +164,21 @@ Terminal cable is the newest thing depending on it.
 Protection circuit
 ------------------
 
-The adapter includes two layers of line protection.
+In the order in which the mains meets it (`hardware/pcb/plc-board`):
 
-**Layer 1 — Transient suppression.** TVS diode P6KE250CA (bidirectional,
-250V clamp), absorbing fast voltage spikes from lightning and switching
-transients. Response time under 1 ns.
+| Part | Where | What it does |
+|---|---|---|
+| **Fuse** `F1`, T1AH 250 V | First, before everything else | Slow, 1 A, ceramic: it can break 1500 A. A glass fuse of this size breaks 35 A and does not belong in a wall socket. In a holder with a cover |
+| **Varistor** `RV1`, S20K275 | Across the mains, behind the fuse | Takes surges. A varistor at its end becomes a short circuit; then the fuse goes |
+| **Bleeder** `R22`, 1 MΩ, 1600 V | Across the mains | Empties `C17` when the plug is pulled: below 60 V within 0.3 s, because its pins can be touched |
+| **X1 capacitor** `C17`, 150 nF | In series with the transformer | Keeps the 230 V away from the transformer |
+| **TVS** `D1`, P6KE15CA | Behind `C17`, across the transformer | Takes what a surge pushes through `C17`. There are only some volts of signal here |
+| `D9`, `D10`, `D11` | On the isolated side | Keep what still gets through within what the ST7580 stands |
 
-**Layer 2 — Sustained overvoltage.** MOV S20K275 (275V varistor),
-handling sustained overvoltage conditions and self-resetting once the
-overvoltage clears.
+This is what the data sheet of the HLK-5M05 and ST's application note AN4068 ask for. There is no thermal fuse at the varistor;
+a product would want one.
 
-Both are built in the schematic (hardware/pcb/plc-board).
+**Not a layer of safety for people.** All this protects the parts and prevents fire. What protects people is the barrier described above.
 
 **Layer 3 has been removed.** Earlier revisions specified a relay
 (HK19F), an optocoupler (PC817) and a voltage-sensing circuit whose sole
@@ -219,6 +227,6 @@ keeps it alive long enough to tell the Terminal that mains has gone so the
 Terminal can prompt for the cable. Networking continues normally on
 battery power; nothing is injected onto the wire.
 
-Last updated: 2026 — REV 0.8
+Last updated: 2026 — REV 0.9
 See also: docs/plc-adapter-power.md — the power architecture and the
 analysis behind this revision

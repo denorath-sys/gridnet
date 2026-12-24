@@ -22,6 +22,7 @@ How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usual
 | [`../src/plc/plc.c`](../src/plc/plc.h) | The powerline modem of the Adapter |
 | [`main/main.c`](main/main.c) | Flash, UART, the modem's pins, light, watchdog, and the one task that does everything |
 | [`main/air_wifi.c`](main/air_wifi.c) | ESP-NOW and Wi-Fi |
+| [`main/bench.c`](main/bench.c) | The bench program, instead of all the above but the driver of the modem |
 | [`partitions.csv`](partitions.csv) | The flash: two places for the program, 256 KB for the node's storage |
 
 Bluetooth is missing.
@@ -34,7 +35,8 @@ firmware/radio/build.sh /tmp/gridnet-radio
 
 This needs git, `cmake`, `ninja-build` and Python 3 with `venv`, and downloads ESP-IDF and its compiler (some 3 GB). It makes
 `terminal.bin` and `adapter.bin`, each for the whole flash of a new board, to be written to address 0: through the USB-C
-connector in the Terminal, through the header for UART0 in the Adapter.
+connector in the Terminal, through the header for UART0 in the Adapter. A third one, `bench.bin`, is for the
+[first start of an Adapter's board](../../docs/bring-up.md): it reports how the modem is, and sends when it is told to.
 
 **That erases the node's private key and what it has stored.** To replace only the program, write
 `build_terminal/gridnet_radio.bin` or `build_adapter/gridnet_radio.bin` to 0x20000.

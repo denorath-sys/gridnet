@@ -750,6 +750,16 @@ def drop_via_to_plane(
     def adds_nothing(x: float, y: float) -> bool:
         return any((x - sx) ** 2 + (y - sy) ** 2 < (r + clear) ** 2 for sx, sy, r in occupied)
 
+    # In2.Cu is shared by two planes, so a free via site is not yet a via into
+    # this net's plane.
+    fills = [zone.GetFilledPolysList(zone.GetLayer()) for zone in board.Zones()
+             if not zone.GetIsRuleArea() and zone.GetNetCode() == net.GetNetCode()
+             and zone.GetLayer() not in LAYERS]
+
+    def in_plane(x: float, y: float) -> bool:
+        point = pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+        return any(fill.Contains(point) for fill in fills)
+
     # Sweep outwards. Near beats far, for inductance and for board area alike.
     for radius in [r / 10 for r in range(8, 121, 2)]:
         for angle in range(0, 360, 10):
@@ -760,7 +770,7 @@ def drop_via_to_plane(
                 continue
             if any(via_blocked[i][gx, gy] for i in range(len(LAYERS))):
                 continue
-            if adds_nothing(x, y):
+            if adds_nothing(x, y) or not in_plane(x, y):
                 continue
             path = grid.route(origin, origin_layers, (x, y), list(range(len(LAYERS))), net.GetNetCode())
             if path is None:

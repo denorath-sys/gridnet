@@ -80,15 +80,15 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 | Part | Status |
 |---|---|
 | Main Board | ✅ Schematic and layout done, checked against the makers' data sheets, no design rule violations. Waits for a human look at the autorouted copper |
-| Adapter's board | ✅ Schematic and four-layer layout done, no design rule errors. Waits for a human look at the analogue copper, a part for one ferrite (`FB1`), and the mains clearances checked against the standard |
+| Adapter's board | ✅ Schematic and four-layer layout done, no design rule errors. Repaired in December 2026: the earlier drawing had no fuse and could not have worked. Waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances checked against the standard |
 | Keyboard board | ✅ Drawn and routed, KiCad's design rules pass. None made yet |
 | Protocol | ✅ Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
 | Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
 | Firmware: still missing | 📋 Bluetooth |
 | Case | 📋 Only the outer size is estimated |
-| Prototype | 📋 **The next step** |
-| Transmit level | 🔄 Set to about 0.94 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
+| Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First somebody has to review the boards |
+| Transmit level | 🔄 Set to about 0.76 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
 | Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. A prototype has to tell |
 
 The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-arch.md`](docs/firmware-arch.md) and the README of each board.
@@ -119,9 +119,9 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Powerline modem** | ST7580 at 110 kHz (CENELEC band B), 4800 bit/s |
 | **Wireless** | ESP32-C3. The Terminal reaches it by Wi-Fi, once [paired](docs/pairing.md) by a code that its light flashes |
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. In a power cut: USB-C from the Terminal |
-| **Protection** | TVS P6KE250CA and MOV S20K275 |
+| **Protection** | Fuse, varistor S20K275, and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $194** at single-unit prices, $148.04 and $45.87. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $202** at single-unit prices, $148.04 and $54.37. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 
@@ -208,10 +208,10 @@ It needs a C compiler and Python 3; see [`firmware/README.md`](firmware/README.m
 
 GRIDNET puts a low-voltage signal on the mains through a transformer. It does not energise the wire.
 
-- **The signal is small.** For the band in use, EN 50065-1 appears to allow general equipment 1.26 Vrms. The ST7580 could deliver 4.95 Vrms, so the firmware turns it down to about 0.94. That is calculated, not measured yet.
+- **The signal is small.** For the band in use, EN 50065-1 appears to allow general equipment 1.26 Vrms. The ST7580 could deliver 4.95 Vrms, so the firmware turns it down to about 0.76. That is calculated, not measured yet.
 - **It sits at 110 kHz**, 2200 times the grid frequency, where household power supplies filter it out. Smart meters and HomePlug work in the same way.
 - **Galvanic isolation is what protects the user.** The ST7580 reaches the line only through the coupling transformer, and the HLK-5M05 is an isolated supply. The USB-C cable to the Terminal sits on that isolated secondary, and people touch it while the Adapter is in a wall socket.
-- **Two protection layers**: TVS (P6KE250CA) for transients, MOV (S20K275) for sustained overvoltage.
+- **Protection**: a fuse before everything else, a varistor for surges, and clamps around the modem.
 
 ⚠️ **Not certified, and not measured.** GRIDNET cannot claim to meet EN 50065-1 before the emissions of a prototype have
 been measured. The Adapter is connected to the mains. Do not build it without experience with mains voltage.
@@ -238,7 +238,7 @@ They are listed here so that nobody has to discover them.
 
 | Path | Contents |
 |---|---|
-| [`docs/`](docs/) | [Protocol](docs/protocol.md) · [routing](docs/routing.md) · [channels](docs/channels.md) · [threat model](docs/threat-model.md) · [pairing](docs/pairing.md) · [between the two processors](docs/console.md) · [firmware](docs/firmware-arch.md) · [screens](docs/screens.md) · [keyboard](docs/keyboard.md) · [electrical safety](docs/electrical-safety.md) · [Adapter's power](docs/plc-adapter-power.md) · [line coupling](docs/plc-coupling.md) |
+| [`docs/`](docs/) | [Protocol](docs/protocol.md) · [routing](docs/routing.md) · [channels](docs/channels.md) · [threat model](docs/threat-model.md) · [pairing](docs/pairing.md) · [between the two processors](docs/console.md) · [firmware](docs/firmware-arch.md) · [screens](docs/screens.md) · [keyboard](docs/keyboard.md) · [electrical safety](docs/electrical-safety.md) · [Adapter's power](docs/plc-adapter-power.md) · [line coupling](docs/plc-coupling.md) · [building a prototype](docs/bring-up.md) |
 | [`hardware/`](hardware/) | KiCad projects of the three boards, and the [bill of materials](hardware/bom.md) |
 | [`firmware/`](firmware/) | The firmware in C, its tests, and the keyboard controller's program |
 | [`tools/`](tools/) | [Protocol simulator](tools/protocol-sim/) and [Forth prototype](tools/forth-vm/), in Python |
@@ -248,7 +248,7 @@ They are listed here so that nobody has to discover them.
 
 ## Looking For
 
-- Someone to **review the boards** before they are made, above all the analogue part around the ST7580
+- Someone to **review the boards** before they are made, above all the Adapter's mains side and the analogue part around the ST7580 ([what to look at](docs/bring-up.md#0-the-review))
 - Anyone with **field experience in powerline communication**
 - **Firmware developers**: Zephyr on RISC-V, ESP32-C3
 - People who would **run a node in their building**
