@@ -274,6 +274,11 @@ REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
     # on L2's.
     "R6": (0.0, 2.9),
     "C15": (0.0, -2.86),
+    # Away from U2, D6 and C22, and C19 away from C20.
+    "C18": (0.0, -2.86),
+    "C19": (0.0, -4.7),
+    "C20": (-3.36, 0.0),
+    "C21": (3.36, 0.0),
 }
 
 # Ground pour / stitching geometry
@@ -1383,6 +1388,9 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "J2": (78.0, 28.0, 0, "ESP32_UART0_PROGRAMMING"),
     "R4": (86.0, 18.77, 0, "10k"),          # EN pull-up
     "R5": (73.0, 31.77, 0, "10k"),          # IO9/BOOT pull-up
+    "C18": (82.75, 20.25, 180, "1uF"),      # EN delay
+    "C22": (90.25, 19.5, 90, "100nF"),      # U2 supply
+    "C21": (92.25, 19.25, 90, "10uF"),      # U2 supply
     "R9": (90.5, 64.78, 0, "5.1k"),         # USB-C CC1 pull-down
     "R10": (95.0, 64.78, 0, "5.1k"),        # USB-C CC2 pull-down
 
@@ -1402,6 +1410,9 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R12": (79.0, 51.77, 0, "19.1k"),       # boost feedback, top
     "R13": (80.0, 54.77, 0, "1k"),          # boost feedback, bottom
     "U3": (57.42, 40.15, 0, "AMS1117-3.3"),   # 3V3 for the ESP32
+
+    "C19": (50.25, 42.75, 180, "22uF 10V tantalum"),  # U3 output, for its stability
+    "C20": (53.75, 46.25, 270, "10uF"),      # U3 input
 
     # --- User-facing, at the board edges ---------------------------------- #
     "J4": (92.0, 72.0, 0, "TERMINAL_5V_IN"),   # USB-C from the Terminal

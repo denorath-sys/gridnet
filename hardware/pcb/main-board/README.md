@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 0.9 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.0 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -18,11 +18,12 @@ layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
 
-REV 0.9 lets the MCU restart the ESP32-C3 and adds the delay capacitor its
-`EN` pin was missing. See "The ESP32-C3's reset line". That work also turned
-up two faults that are **not fixed yet and stop this board from being
-built**: the IP5306's ground is not connected, and the supplies have almost
-no capacitors. See "What's not done yet".
+REV 1.0 repairs the power supplies, which could not have worked: the 5V
+chip had no ground, and nearly all capacitors were missing. See "The power
+section, read against the datasheets". The board was routed again for it.
+
+REV 0.9 let the MCU restart the ESP32-C3 and added the delay capacitor its
+`EN` pin was missing. See "The ESP32-C3's reset line".
 
 REV 0.8 continues the pre-fab review with two findings that the REV 0.7
 pass created the conditions to see, both about things the board *claimed*
@@ -73,6 +74,42 @@ across the sheet); the PCB script places real footprints using each
 part's actual courtyard geometry (measured via `pcbnew`, not guessed) so
 placement is collision-free from the start. `kicad_gen/route.sh` drives
 the whole sequence end to end; see "Regenerating / validating" below.
+
+The power section, read against the datasheets
+----------------------------------------------
+
+REV 0.9 found two faults here. Checking every supply pin against the makers'
+datasheets found seven more. All are fixed.
+
+| What was wrong | Effect | Now |
+|---|---|---|
+| `U2` (IP5306): its only ground is the pad under the package, and the footprint had no such pad | No 5V | Footprint with the pad, 9 vias under it for current and heat |
+| Almost no supply capacitors | Regulators unstable, chips reset at random | 26 added, table below |
+| `R14` + `C4`: the datasheet has 2R + 10uF from **BAT** to ground; the board had 0.5R + 22uF from **SW** | About 10W in a 0603 resistor | On BAT, with the datasheet's values |
+| Power button straight from `KEY` to ground | `KEY` also drives a torch LED; the datasheet has 10k in series | `R17` 10k |
+| Battery LED between `LED1` and +5V, `LED2`/`LED3` open | Reversed, never lit | The datasheet's one-LED circuit: LED to ground, `LED2` and `LED3` to BAT |
+| Charging LED reversed | Never lit | Turned round |
+| `U5` pin 1 (`VBAT`) to ground, against the comment beside it | The MCU's backup domain had no supply | To `+3V3_MCU` |
+| `U10` (PAM8403) `MUTE` to ground; it is active low | No sound, ever | To +5V |
+| `U10` `VREF` tied to the inputs | The signal cancels itself | `VREF` has only its capacitor. The signal enters `INL` through `C31` and `R16`, which sets the gain to 2.4: the MCU's full 3.3V swing gives 1W in 8Ω |
+
+| Capacitors | Where | Value from |
+|---|---|---|
+| `C5`, `C7`, `C8` 22uF; `C9` 22uF | IP5306 output; battery side | Datasheet, Figure 7 |
+| `C10`, `C11` 4.7uF | MCP73831 input and output | Datasheet, 4.7uF minimum |
+| `C14`, `C15` 22uF **tantalum** | AMS1117 outputs | Datasheet, "Stability". Do not replace with ceramic ones: they have too little series resistance |
+| `C12`, `C13` 10uF | AMS1117 inputs | Usual practice |
+| `C16`–`C19` 100nF, `C20` 4.7uF | MCU, one per supply pin (`C16` also serves `VBAT`) | Usual practice |
+| `C21` 10uF, `C22` 100nF | ESP32-C3 module | Usual practice |
+| `C23`–`C25` 100nF, `C26` 10uF | Flash, SRAM, clock, microSD | Usual practice |
+| `C27`–`C29` 1uF, `C30` 1uF, `C32` 22uF | PAM8403 supplies, `VREF`, bulk | Datasheet |
+| `C33` 10uF | Display connector | Usual practice |
+
+Each sits at the free spot nearest to its pin, found by script: 2 to 4mm for
+the chips, 6mm for `C14`.
+
+Read for this: IP5306 V1.10, PAM8403 DS36439 Rev. 2-3, MCP73831 DS20001984G,
+AMS1117 (Advanced Monolithic Systems).
 
 The ESP32-C3's reset line
 -------------------------
@@ -273,8 +310,8 @@ The IP5306 switching loop
 --------------------------
 
 Independent of the drift above: even under the *intended* refdes
-mapping, the inductor commit put `L1`, the RC snubber and the VOUT
-decoupling cap in the open band below the MCU (y=62–68mm) rather than
+mapping, the inductor commit put `L1`, the RC network and the VOUT
+capacitor in the open band below the MCU (y=62–68mm) rather than
 next to the IP5306 at (11.5, 5.8). Its stated reason — that the CR2032
 holder's real 27x24mm courtyard fills the power-tree column from y=50
 down — is true but solved the wrong problem: the parts did not need to
@@ -289,8 +326,8 @@ Re-placed tight around `U2`, whose BAT/SW/VOUT pins (6/7/8) are all on
 its right-hand side:
 
 - `L1` immediately to its right, ~1mm courtyard gap
-- `C5` (VOUT decoupling), `R14` + `C4` (the SW-node snubber) on the row
-  just below
+- `C5`, `C7` and `C8` (VOUT) just above
+- `C9`, `R14` and `C4` (BAT) at the far end of `L1`
 
 `SW1` (the PWR_KEY button) moved out to the MCU column to make room. It
 is a momentary switch on a static input, so distance costs it nothing —
@@ -314,16 +351,18 @@ Sizing is IPC-2221's external-layer curve at 1oz copper and a 10°C rise:
 |---|---|---|---|
 | `Power_Batt` | `/VBATT`, `/IP5306_SW` | 0.8mm | The board draws 355mA at 5V (docs/firmware-arch.md REV 0.6), ~545mA battery-side, ~0.7A peak with boost ripple, plus the MCP73831's 450mA charge current on the same net. Sized towards the IP5306's own 2.4A rating instead: 0.8mm carries 2.03A at 10°C and the full 2.4A at roughly 15°C |
 | `Power_5V` | `+5V`, `VBUS` | 0.4mm | 355mA system plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 0.9A design maximum |
-| (default) | `GND`, `/+3V3_MCU`, `/+3V3_RF`, signals | 0.2mm | see below |
+| `Power_3V3` | `/+3V3_MCU`, `/+3V3_RF` | 0.3mm | The widest that still leaves an LQFP-48 pad with 0.2mm clearance |
+| (default) | `GND`, signals | 0.2mm | see below |
 
 **Why the battery class is not 1.0mm** (the exact 2.4A/10°C width): `U2`
-is an SOP-8 whose pads are only 0.60mm across the trace direction. A
+is an SOP-8 type whose pads are only 0.60mm across the trace direction. A
 1.0mm trace would have to neck down at both ends of the shortest and
 most critical segment on the net. At 0.8mm, Freerouting necks to 0.601mm
 for the last 1.4mm into the pad and runs full width everywhere else,
 which is the right answer.
 
-**Why GND and the 3V3 rails deliberately have no class.** GND's current
+**Why GND has no class, and the 3V3 rails only 0.3mm** (since REV 1.0; none
+before). GND's current
 is carried by the pours, not the traces. `+3V3_MCU` carries ~150mA and
 `+3V3_RF` peaks near 350mA on ESP32-C3 transmit — both well inside
 0.2mm's 0.74A. A first cut of the table gave all three 0.4mm "for
@@ -475,15 +514,10 @@ Added per that reference circuit:
 - **L1, 1uH** (`Inductor_SMD:L_6.3x6.3_H3` — a generic shielded power
   inductor footprint, not a specific vendor part; the datasheet doesn't
   specify one either) between `SW` and `BAT`/`/VBATT`.
-- **R14 (0.5R) + C4 (22uF) in series**, from the `SW`/`L1` junction to
-  GND — the datasheet's `R4`/`C2`, a small RC snubber damping switching
-  ringing on the `SW` node. This carries only transient ringing current,
-  not the inductor's main current, so a standard 0603/0805 pair is fine
-  even though the inductor itself is a boost-converter-current part.
-- **C5, 22uF** at `VOUT`/`+5V`, directly at the IC — the datasheet's
-  figure uses a 4x22uF bank there; simplified to one cap here, the same
-  simplification style already used for the mono audio path elsewhere in
-  this design.
+- **R14 + C4 in series**, then drawn from `SW` to GND. That was a misreading
+  of the figure; REV 1.0 moved them to `BAT`.
+- **C5, 22uF** at `VOUT`/`+5V`, directly at the IC. The figure has three;
+  REV 1.0 added the other two.
 
 All three were new components when the inductor was added, and were
 first placed in the open board area below the MCU cluster rather than in
@@ -573,7 +607,7 @@ spell out)
   itself runs through `L1`, a 1uH inductor on `SW` shared with the
   charger — see "IP5306 boost inductor" above.
 - **Mono audio.** PAM8403D is a stereo amplifier, but hardware/bom.md
-  specs one 1W/8Ω speaker. INL, INR, and VREF are all tied to the same
+  specs one 1W/8Ω speaker. INL gets the
   filtered PWM node, and only the left channel output (LOUT+/LOUT-) is
   wired to the speaker connector; the right channel is `no_connect`.
 - **CC1/CC2 strapped 5.1k to GND.** Fixed "UFP sink" strapping so any
@@ -631,19 +665,18 @@ Current ERC result (after the datasheet-verification pin fixes, the
 IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
 connectors, and adding the reset line): **499 violations, 0 errors.**
-Before the reset line the same installation reported 488; the difference is
-the new parts' share of the first two kinds.
+REV 1.0 adds 29 parts and their share of the first two kinds: now **678**.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
-- `endpoint_off_grid` (361) — cosmetic, wire/pin endpoints not snapped to
+- `endpoint_off_grid` (483) — cosmetic, wire/pin endpoints not snapped to
   KiCad's visual grid
-- `lib_symbol_issues` (132) — artifact of validating without this
+- `lib_symbol_issues` (190) — artifact of validating without this
   environment's full symbol-library table registered
 - `pin_to_pin` (4) — intentional: each SPI flash/SRAM's `~WP`/`~HOLD` pins
   are tied directly to its own VCC pin (both real, both correct — not a
   wiring bug)
-- `footprint_link_issues` (2) — same cause as `lib_symbol_issues`: this
+- `footprint_link_issues` (1) — same cause as `lib_symbol_issues`: this
   headless environment doesn't have `gridnet_footprints` registered as a
   project footprint library, so ERC can't confirm the link; the footprint
   itself loads and places fine (see "Real ESP32-C3-MINI-1U footprint"
@@ -679,10 +712,14 @@ Current DRC result (routed and poured board): **0 violations, 0
 unconnected items** — clean at every severity, including the
 `drill_out_of_range` warnings that dogged earlier revisions (those
 traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
-away with the real footprint). 48 footprints, 87 nets, 819 tracks, 240
-vias, both GND pours filled (F.Cu 6371mm², B.Cu 6945mm²).
+away with the real footprint). 77 footprints, 90 nets, 1042 tracks, 265
+vias, both GND pours filled (F.Cu 6260mm², B.Cu 6894mm²).
 
-REV 0.9's board is the REV 0.8 board plus `C6`, `R15` and the copper of
+REV 1.0 is a full `route.sh` run: with 29 new parts there was no point in
+keeping the old copper. `place_reference_texts()` now also moves designators
+that would print over a pad or under a part.
+
+REV 0.9's board was the REV 0.8 board plus `C6`, `R15` and the copper of
 `/ESP_RESET` and `/ESP_EN` beside them, minus one stitching via that was in
 the way. `finish_routing.py` found the long run. Every other track, via and
 pad was compared with REV 0.8 and is unchanged.
@@ -842,20 +879,12 @@ PCB placement notes
 What's not done yet
 --------------------
 
-**Before this board can be built** (both found during REV 0.9, both in the
-board since the start):
-
-- **The IP5306 has no ground.** Its only ground is the pad under the package
-  (pin 9 in the schematic), but `U2`'s footprint is a plain SOP-8 without that
-  pad. The 5V supply cannot work. DRC does not notice, because there is no pad
-  that could be unconnected; only `kicad-cli pcb drc --schematic-parity` says
-  "No pad found for pin 9 (GND)". It needs the footprint with the pad, and vias
-  under it for the heat.
-- **The supplies have almost no capacitors.** The whole board has six, and
-  only `C5` is on a supply. Missing are the output capacitors of `U3` and `U4`
-  (the AMS1117 needs one to be stable), a capacitor on the battery side of the
-  IP5306 and at the charger, and one at each supply pin of the MCU, the module,
-  the memories, the clock, the card and the amplifier.
+- **The IP5306 switches itself off** when its output gives less than 45mA for
+  32 seconds. The Terminal draws more while it is awake (355mA in
+  `docs/firmware-arch.md`), but a sleep mode would go below that and lose
+  power. It has to be settled before there is one.
+- **The PAM8403 is "not recommended for new design"**; its maker names the
+  PAM8406. Still easy to buy, but worth a look before a production run.
 
 REV 0.8 closed the item that used to head this list — RF layout around
 the antenna path — by establishing that there is no RF net on this board

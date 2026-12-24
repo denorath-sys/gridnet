@@ -1,6 +1,21 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 0.7 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 0.8 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
+
+What changed in REV 0.8
+------------------------
+
+**The ESP32-C3's supply got its missing capacitors.** The `+3V3` rail had none.
+
+- `C19`, 22uF **tantalum**, at the output of `U3`. The AMS1117 needs it to be
+  stable; a ceramic one has too little series resistance.
+- `C20` 10uF at `U3`'s input, `C21` 10uF and `C22` 100nF at the module.
+- `C18` 1uF at `EN`, the power-up delay Espressif advises next to `R4`.
+
+They were added to the routed board: every earlier track, via and pad was
+compared and is unchanged. 67 parts, 764 track segments, 175 vias, DRC 0
+violations and 0 unconnected, isolation barrier clean, ERC 504 warnings and 0
+errors.
 
 What changed in REV 0.7
 ------------------------
@@ -656,10 +671,6 @@ Net plan (high level)
 What's not done yet
 --------------------
 
-- **Two capacitors are missing around `U2`** (found while adding the Main
-  Board's reset line): 1uF from `ESP_EN` to ground, which Espressif advises next
-  to the 10k pull-up `R4`, and an output capacitor for the `+3V3` regulator
-  `U3`, which an AMS1117 needs to be stable.
 - **A conducted-emission measurement.** The coupling network is built and
   its arithmetic checks out, but harmonic suppression is inherently weaker
   in B+C than in the A band — a 95 kHz carrier puts its second harmonic at
