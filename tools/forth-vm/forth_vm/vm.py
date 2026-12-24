@@ -5,8 +5,7 @@ language-semantics prototype, not a from-scratch embedded VM implementation):
 
 - Colon definitions compile to a nested list of ops (e.g. an IF compiles to
   `('IF', true_branch, false_branch)` holding its own sub-lists), not linear
-  threaded code with branch/jump offsets. Real Forth (and the eventual
-  embedded port) uses the latter for compactness — a flat instruction stream
+  threaded code with branch/jump offsets. Real Forth (and firmware/src/forth) uses the latter for compactness — a flat instruction stream
   is far cheaper on ~2KB RAM than a tree of Python lists. The nested form is
   easier to get right and to test, which matters more here: this prototype's
   job is pinning down word behavior and the sandbox model, not the compiled
@@ -21,16 +20,28 @@ language-semantics prototype, not a from-scratch embedded VM implementation):
 - Booleans follow the ANS Forth convention: TRUE is -1 (all bits set), FALSE
   is 0 — not Python's True/False — so AND/OR/XOR/INVERT double as both
   logical and bitwise operators, same as real Forth.
+- Numbers are 32 bits wide and wrap around, names have at most 31 bytes, and
+  stack, calls, loops and nesting have the limits of the firmware's VM
+  (firmware/src/forth), which is held to this one: same program, same result.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Iterator, List, Optional, Tuple, Union
 
 Token = Tuple[str, str]  # ("WORD", text), ("STR", text), or ("STRLIT", text)
 
 TRUE = -1
 FALSE = 0
+
+MAX_STACK = 64
+MAX_CALLS = 64
+MAX_LOOPS = 16
+MAX_NESTING = 16
+MAX_NAME = 31
+MAX_STRING = 255
+MAX_CELLS = 26000  # about what 128 KB have room for, without any program
 
 CONTROL_WORDS = {"IF", "ELSE", "THEN", "BEGIN", "UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP"}
 
@@ -49,10 +60,29 @@ class StepLimitExceeded(ForthError):
     want a watchdog timer at the RTOS level)."""
 
 
+def upper(text: str) -> str:
+    """Capitals, for the letters A to Z only: the terminal has no Unicode tables."""
+    return "".join(chr(ord(c) - 32) if "a" <= c <= "z" else c for c in text)
+
+
+def _is_space(char: str) -> bool:
+    return char in " \t\n\v\f\r"
+
+
+def _string(text: str) -> str:
+    if len(text.encode("utf-8")) > MAX_STRING:
+        raise ForthError(f"string is longer than {MAX_STRING} bytes")
+    return text
+
+
+def wrap(value: int) -> int:
+    return (value + 2**31) % 2**32 - 2**31
+
+
 def tokenize(text: str) -> Iterator[Token]:
     i, n = 0, len(text)
     while i < n:
-        while i < n and text[i].isspace():
+        while i < n and _is_space(text[i]):
             i += 1
         if i >= n:
             return
@@ -62,7 +92,7 @@ def tokenize(text: str) -> Iterator[Token]:
                 raise ForthError("unterminated ( comment )")
             i = close + 1
             continue
-        if text[i] == "\\" and (i + 1 >= n or text[i + 1].isspace()):
+        if text[i] == "\\" and (i + 1 >= n or _is_space(text[i + 1])):
             newline = text.find("\n", i)
             i = n if newline == -1 else newline + 1
             continue
@@ -73,7 +103,7 @@ def tokenize(text: str) -> Iterator[Token]:
             close = text.find('"', start)
             if close == -1:
                 raise ForthError('unterminated ." string"')
-            yield ("STR", text[start:close])
+            yield ("STR", _string(text[start:close]))
             i = close + 1
             continue
         if text[i : i + 2].upper() == 'S"':
@@ -83,25 +113,31 @@ def tokenize(text: str) -> Iterator[Token]:
             close = text.find('"', start)
             if close == -1:
                 raise ForthError('unterminated S" string"')
-            yield ("STRLIT", text[start:close])
+            yield ("STRLIT", _string(text[start:close]))
             i = close + 1
             continue
         j = i
-        while j < n and not text[j].isspace():
+        while j < n and not _is_space(text[j]):
             j += 1
+        if len(text[i:j].encode("utf-8")) > MAX_NAME:
+            raise ForthError(f"word is longer than {MAX_NAME} bytes")
         yield ("WORD", text[i:j])
         i = j
 
 
 def _parse_number(token: str):
-    try:
-        return int(token)
-    except ValueError:
-        pass
-    try:
-        return float(token)
-    except ValueError:
+    if not re.fullmatch(r"[+-]?[0-9]+", token):
         return None
+    value = int(token)
+    if value != wrap(value):
+        raise ForthError(f"{token} does not fit in 32 bits")
+    return value
+
+
+def character(code: int) -> str:
+    if not 0 <= code <= 0x10FFFF or 0xD800 <= code < 0xE000:
+        raise ForthError(f"{code} is not a character")
+    return chr(code)
 
 
 Op = Union[Tuple[str, ...], object]
@@ -113,6 +149,8 @@ class ForthVM:
         self.memory: List[object] = []
         self.dictionary: dict = {}
         self.loop_stack: List[int] = []
+        self._calls = 0
+        self._nesting = 0
         self._output = output if output is not None else []
         self.step_limit = step_limit
         self._steps = 0
@@ -124,7 +162,12 @@ class ForthVM:
 
     def run(self, text: str) -> None:
         tokens = tokenize(text)
-        self._interpret(tokens)
+        try:
+            self._interpret(tokens)
+        except ForthError:
+            self.stack.clear()
+            self._calls = 0
+            raise
 
     @property
     def output(self) -> str:
@@ -138,7 +181,21 @@ class ForthVM:
             raise ForthError("stack underflow")
         return self.stack.pop()
 
+    def pop_number(self) -> int:
+        value = self.pop()
+        if not isinstance(value, int):
+            raise ForthError("a string where a number is needed")
+        return value
+
+    def cell(self) -> int:
+        addr = self.pop_number()
+        if not 0 <= addr < len(self.memory):
+            raise ForthError(f"no variable at {addr}")
+        return addr
+
     def push(self, value) -> None:
+        if len(self.stack) >= MAX_STACK:
+            raise ForthError("stack overflow")
         self.stack.append(value)
 
     # ------------------------------------------------------------------ #
@@ -153,7 +210,7 @@ class ForthVM:
             if kind == "STRLIT":
                 self.push(text)
                 continue
-            word = text.upper()
+            word = upper(text)
             if word == ":":
                 self._define_word(tokens)
             elif word == "VARIABLE":
@@ -172,10 +229,11 @@ class ForthVM:
             raise ForthError(f"unexpected end of input after {context}") from None
         if kind != "WORD":
             raise ForthError(f"expected a name after {context}, got a string literal")
-        return text.upper()
+        return upper(text)
 
     def _define_word(self, tokens: Iterator[Token]) -> None:
         name = self._next_word(tokens, ":")
+        self._nesting = 0
         body = self._compile_body(tokens, stop_words=(";",))
         if body.stop != ";":
             raise ForthError(f"unterminated : {name} definition (missing ;)")
@@ -211,16 +269,23 @@ class ForthVM:
             if kind == "STRLIT":
                 ops.append(("LIT", text))
                 continue
-            word = text.upper()
+            word = upper(text)
             if word in stop_words:
                 return ForthVM._Body(ops, word)
+            if word in ("IF", "BEGIN", "DO"):
+                self._nesting += 1
+                if self._nesting > MAX_NESTING:
+                    raise ForthError("nested too deeply")
             if word == "IF":
                 ops.append(self._compile_if(tokens))
+                self._nesting -= 1
             elif word == "BEGIN":
                 ops.append(self._compile_begin(tokens))
+                self._nesting -= 1
             elif word == "DO":
                 body = self._compile_body(tokens, stop_words=("LOOP",))
                 ops.append(("DO", body.ops))
+                self._nesting -= 1
             elif word in (";", "ELSE", "THEN", "UNTIL", "WHILE", "REPEAT", "AGAIN", "LOOP"):
                 raise ForthError(f"{word} without matching opener")
             elif word == ":":
@@ -304,8 +369,10 @@ class ForthVM:
                 self._exec_ops(body)
         elif kind == "DO":
             _, body = op
-            start = self.pop()
-            limit = self.pop()
+            start = self.pop_number()
+            limit = self.pop_number()
+            if start < limit and len(self.loop_stack) >= MAX_LOOPS:
+                raise ForthError("too many loops inside each other")
             index = start
             while index < limit:
                 self.loop_stack.append(index)
@@ -325,7 +392,11 @@ class ForthVM:
         if tag == "BUILTIN":
             payload(self)
         else:
+            if self._calls == MAX_CALLS:
+                raise ForthError("too many calls inside each other")
+            self._calls += 1
             self._exec_ops(payload)
+            self._calls -= 1
 
     # ------------------------------------------------------------------ #
     # Builtins
@@ -341,16 +412,19 @@ class ForthVM:
 
         def binop(name, fn):
             def impl(vm):
-                b = vm.pop()
-                a = vm.pop()
-                vm.push(fn(a, b))
+                b = vm.pop_number()
+                a = vm.pop_number()
+                try:
+                    vm.push(wrap(fn(a, b)))
+                except ZeroDivisionError:
+                    raise ForthError("division by zero") from None
 
             self.dictionary[name] = ("BUILTIN", impl)
 
-        def cmp(name, fn):
+        def cmp(name, fn, of_strings=False):
             def impl(vm):
-                b = vm.pop()
-                a = vm.pop()
+                b = vm.pop() if of_strings else vm.pop_number()
+                a = vm.pop() if of_strings else vm.pop_number()
                 vm.push(TRUE if fn(a, b) else FALSE)
 
             self.dictionary[name] = ("BUILTIN", impl)
@@ -363,8 +437,8 @@ class ForthVM:
         binop("MOD", lambda a, b: a % b)
 
         # Comparison — ANS Forth booleans: TRUE=-1, FALSE=0
-        cmp("=", lambda a, b: a == b)
-        cmp("<>", lambda a, b: a != b)
+        cmp("=", lambda a, b: a == b, of_strings=True)
+        cmp("<>", lambda a, b: a != b, of_strings=True)
         cmp("<", lambda a, b: a < b)
         cmp(">", lambda a, b: a > b)
         cmp("<=", lambda a, b: a <= b)
@@ -377,11 +451,11 @@ class ForthVM:
 
         @word("INVERT")
         def _invert(vm):
-            vm.push(~vm.pop())
+            vm.push(~vm.pop_number())
 
         @word("NEGATE")
         def _negate(vm):
-            vm.push(-vm.pop())
+            vm.push(wrap(-vm.pop_number()))
 
         # Stack manipulation
         @word("DUP")
@@ -421,14 +495,21 @@ class ForthVM:
         # Memory
         @word("@")
         def _fetch(vm):
-            addr = vm.pop()
-            vm.push(vm.memory[addr])
+            vm.push(vm.memory[vm.cell()])
 
         @word("!")
         def _store(vm):
-            addr = vm.pop()
-            value = vm.pop()
-            vm.memory[addr] = value
+            addr = vm.cell()
+            vm.memory[addr] = vm.pop()
+
+        @word("ALLOT")
+        def _allot(vm):
+            count = vm.pop_number()
+            if count < 0:
+                raise ForthError("ALLOT of less than nothing")
+            if len(vm.memory) + count > MAX_CELLS:
+                raise ForthError("memory is full")
+            vm.memory.extend([0] * count)
 
         # Loop index
         @word("I")
@@ -444,7 +525,7 @@ class ForthVM:
 
         @word("EMIT")
         def _emit(vm):
-            vm._output.append(chr(vm.pop()))
+            vm._output.append(character(vm.pop_number()))
 
         @word("CR")
         def _cr(vm):

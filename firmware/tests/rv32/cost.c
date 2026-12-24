@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* What the cryptography costs on a 32-bit RISC-V: instructions, which QEMU
+/* What the cryptography and the Forth VM cost on a 32-bit RISC-V: instructions, which QEMU
  * counts exactly, and stack. Time on the chip is more than one cycle for each,
  * and depends on the flash cache; only the hardware can tell. */
 #include <stdio.h>
@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "auth.h"
+#include "forth.h"
 #include "monocypher.h"
 #include "node.h"
 #include "pairing.h"
@@ -57,6 +58,50 @@ static void do_pair(void)
 	gn_cpace_generator(g, code, 4, nonces, 26, nonces, 32);
 	crypto_x25519(ours, secret, g);
 	result = gn_cpace_key(isk, nonces, 32, secret, theirs, theirs, ours, nonces, 0, nonces, 0);
+}
+
+/* The Forth VM: how much for each word, and how often it needs the memory chip. */
+static struct gn_forth forth;
+static uint8_t chip[128 * 1024];
+static const char *program;
+static unsigned transfers, words;
+
+static bool chip_read(void *ctx, uint32_t addr, uint8_t *data)
+{
+	(void)ctx;
+	transfers++;
+	memcpy(data, chip + addr, GN_FORTH_LINE);
+	return true;
+}
+
+static bool chip_write(void *ctx, uint32_t addr, const uint8_t *data)
+{
+	(void)ctx;
+	transfers++;
+	memcpy(chip + addr, data, GN_FORTH_LINE);
+	return true;
+}
+
+static int source(void *ctx)
+{
+	(void)ctx;
+	return *program ? (uint8_t)*program++ : -1;
+}
+
+static void print(void *ctx, const uint8_t *text, size_t len)
+{
+	(void)ctx, (void)text, (void)len;
+}
+
+static unsigned at_a_time;
+
+static void do_forth(void)
+{
+	transfers = words = 0;
+	while (gn_forth_run(&forth, 0, at_a_time) == GN_FORTH_BUSY) {
+		words += at_a_time;
+	}
+	result = (int)forth.error;
 }
 
 static unsigned instructions(void)
@@ -130,5 +175,29 @@ int main(void)
 	measure("open them, first from this peer", do_judge, GN_TRUST_PINNED);
 	measure("open them, key known", do_judge, GN_TRUST_PINNED);
 	measure("pair", do_pair, 1);
+
+	{
+		static const char *const programs[][2] = {
+			{"count to 10000", ": X 10000 0 DO LOOP ; X"},
+			{"20th Fibonacci number, recursively", ": FIB DUP 2 < IF DROP 1 ELSE DUP 1 - FIB SWAP 2 - FIB + THEN ; 20 FIB ."},
+			{"primes below 5000, with an array",
+			 "VARIABLE A 4999 ALLOT VARIABLE N : MARK DUP DUP + BEGIN DUP 5000 < WHILE 1 OVER A + ! OVER + REPEAT DROP DROP ; "
+			 ": X 5000 2 DO A I + @ 0 = IF N @ 1 + N ! I MARK THEN LOOP N @ . ; X"},
+		};
+		static const struct gn_forth_host host = {0, chip_read, chip_write, source, print, 0, 0, 0, 0, false};
+
+		for (unsigned i = 0; i < sizeof(programs) / sizeof(programs[0]); i++) {
+			gn_forth_init(&forth, &host, sizeof(chip));
+			program = programs[i][1];
+			at_a_time = 1; /* to count them */
+			do_forth();
+			gn_forth_init(&forth, &host, sizeof(chip));
+			program = programs[i][1];
+			at_a_time = 1000;
+			measure(programs[i][0], do_forth, 0);
+			words = words / 1000 * 1000;
+			printf("    about %u words, %u transfers of 32 bytes\n", words, transfers);
+		}
+	}
 	return 0;
 }

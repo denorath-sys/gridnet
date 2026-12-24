@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "auth.h"
+#include "forth.h"
 #include "inbox.h"
 #include "node.h"
 #include "pairing.h"
@@ -206,4 +207,46 @@ const uint8_t *peek_adapter_id(const struct gn_adapter *a)
 int peek_adapter_tries(const struct gn_adapter *a)
 {
 	return a->tries;
+}
+
+size_t peek_forth_size(void);
+size_t peek_forth_depth(const struct gn_forth *f);
+int peek_forth_stack(const struct gn_forth *f, size_t i, int32_t *value, uint8_t *text);
+
+size_t peek_forth_size(void)
+{
+	return sizeof(struct gn_forth);
+}
+
+size_t peek_forth_depth(const struct gn_forth *f)
+{
+	return f->depth;
+}
+
+static uint8_t forth_byte(const struct gn_forth *f, uint32_t addr)
+{
+	uint32_t line = addr / GN_FORTH_LINE;
+	uint8_t data[GN_FORTH_LINE];
+
+	if (f->tag[line % GN_FORTH_LINES] == line + 1) {
+		return f->cache[line % GN_FORTH_LINES][addr % GN_FORTH_LINE];
+	}
+	f->host.read(f->host.ctx, line * GN_FORTH_LINE, data);
+	return data[addr % GN_FORTH_LINE];
+}
+
+/* The length of the string, or -1 for a number. */
+int peek_forth_stack(const struct gn_forth *f, size_t i, int32_t *value, uint8_t *text)
+{
+	int len;
+
+	*value = f->stack[i];
+	if (!(f->is_string[i / 8] >> i % 8 & 1)) {
+		return -1;
+	}
+	len = forth_byte(f, (uint32_t)*value);
+	for (int k = 0; k < len; k++) {
+		text[k] = forth_byte(f, (uint32_t)(*value + 1 + k));
+	}
+	return len;
 }

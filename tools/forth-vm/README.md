@@ -1,7 +1,8 @@
 # GRIDNET Forth VM
 
 A Forth interpreter — the language-semantics and sandbox-model prototype
-for the application VM described in
+for the application VM in [`firmware/src/forth`](../../firmware/src/forth/), whose
+tests hold it to this one: same program, same result. It is described in
 [`docs/firmware-arch.md`](../../docs/firmware-arch.md) ("Forth VM" section)
 and [`docs/protocol.md`](../../docs/protocol.md) (`APP_DATA` / Forth
 Application Protocol). Two layers:
@@ -28,7 +29,7 @@ Five examples in `run_demo.py`: `factorial`, `fizzbuzz`, `fibonacci` (core
 VM — recursion, `DO`/`LOOP`, `IF`/`ELSE`), `corner-shop` (a single `ORDER`
 call — draws the menu, sends nothing), and `corner-shop-loop` (the actual
 `BEGIN ORDER 1000 WAIT AGAIN` main loop from the top-level README, now
-genuinely running — see "GRIDNET words" below). 61 unit tests across
+genuinely running — see "GRIDNET words" below). 79 unit tests across
 `tests/test_vm.py` (core) and `tests/test_gridnet.py` (GRIDNET words) cover
 the tokenizer, every word group, error paths, and the sandbox rules.
 
@@ -41,7 +42,7 @@ the tokenizer, every word group, error paths, and the sandbox rules.
 | Bitwise/logical | `AND OR XOR INVERT` |
 | Stack | `DUP DROP SWAP OVER ROT` |
 | Control flow | `IF ELSE THEN` · `BEGIN UNTIL` · `BEGIN WHILE REPEAT` · `BEGIN AGAIN` · `DO LOOP` + `I` |
-| Definitions | `: name ... ;` · `VARIABLE name` · `n CONSTANT name` · `@` `!` |
+| Definitions | `: name ... ;` · `VARIABLE name` · `n CONSTANT name` · `@` `!` · `n ALLOT` (n more cells behind the last variable: an array) |
 | Output | `.` `EMIT` `CR` `." string"` (prints immediately) · `S" string"` (pushes the string as a value) |
 | Comments | `( ... )` and `\ to end of line` |
 
@@ -67,7 +68,7 @@ intentionally-infinite app.
 | `KEY?` | `( -- flag )` | `TRUE` if a keystroke is queued, else `FALSE` — standard ANS semantics |
 | `BROADCAST` | `( -- addr )` | pushes the broadcast address (`FF.FF.FF.FF`, per `docs/protocol.md`) |
 | `WAIT` | `( ms -- )` | advances the VM's *virtual* clock (`vm.now`) — no real sleeping |
-| `SEND-MSG` | `( payload dst -- )` | sandbox-checked send (see below); `payload` is a string or a raw int (e.g. a keycode) |
+| `SEND-MSG` | `( payload dst -- )` | sandbox-checked send (see below); `payload` is a string, or a number that is sent as one character (e.g. a key) |
 
 A host feeds keystrokes with `vm.feed_keys("12")` (simulating a user typing)
 and reads what an app tried to send via `vm.outbox` (a list of
@@ -111,7 +112,7 @@ is a boolean check, in real Forth and here, not "the key that was pressed"
 README's line was illustrative pseudocode; this is its faithful working
 equivalent, run in `run_demo.py`'s `corner-shop-loop` example.
 
-## Design simplifications (prototype vs. eventual embedded VM)
+## Design simplifications
 
 Deliberate scope choices, not oversights — see `forth_vm/vm.py`'s and
 `forth_vm/gridnet.py`'s module docstrings for the full reasoning:
@@ -119,13 +120,13 @@ Deliberate scope choices, not oversights — see `forth_vm/vm.py`'s and
 - **Nested-list compilation, not threaded code.** A `: ... ;` definition
   compiles to a tree of Python tuples (e.g. `IF` holds its own true/false
   branch lists) rather than a flat instruction stream with branch/jump
-  offsets. Real Forth — and the eventual embedded port — uses the latter
+  offsets. Real Forth — and the firmware — uses the latter
   because it's far cheaper on ~2KB RAM. The nested form is easier to get
   right and test, which is what this prototype is actually for.
 - **Late binding.** A word call resolves by dictionary lookup at
   *execution* time, not bound to a specific definition at *compile* time.
   Real Forth binds at compile time, so redefining a word later doesn't
-  retroactively change already-compiled callers; here it does (see
+  retroactively change already-compiled callers; here, and in the firmware, it does (see
   `test_redefinition_uses_latest_definition`). This is also exactly what
   makes plain-name recursion work without a dedicated `RECURSE` word.
 - **No `RECURSE`, `>R`/`R>`/`R@`, `DOES>`, or `EXIT`.** Not needed for the
@@ -136,12 +137,8 @@ Deliberate scope choices, not oversights — see `forth_vm/vm.py`'s and
   run off `vm.now`, a float the host advances — not `time.sleep()`. Keeps
   sandbox tests exact and instant (no real waiting for a 1-second rate-limit
   window to pass).
-- **`SEND-MSG` payload is a string or int, not raw bytes.** A string covers
-  ordinary app messages (order text, etc); a bare int covers sending a raw
-  value like a keycode directly without round-tripping it through text.
-  Real firmware ships actual bytes; this is close enough to validate the
-  sandbox rules (size, rate, broadcast permission) without needing a byte-
-  buffer/encoding layer this prototype doesn't otherwise have a use for.
+- **Numbers are 32 bits wide**, strings have at most 255 bytes, words 31, and the
+  stack has 64 places: what the firmware has room for.
 
 ## Repository layout
 

@@ -16,6 +16,7 @@
 &spi0 { cs-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>, <&gpioa 1 GPIO_ACTIVE_LOW>, <&gpioa 2 GPIO_ACTIVE_LOW>;
   nor: w25q64@0 { compatible = "jedec,spi-nor"; reg = <0>; spi-max-frequency = <27000000>; jedec-id = [ef 40 17]; size = <67108864>;
     partitions { compatible = "fixed-partitions"; #address-cells=<1>; #size-cells=<1>; storage: partition@0 { reg = <0 0x800000>; label="lfs"; }; }; };
+  sram: sram@1 { compatible = "vnd,spi-device"; reg = <1>; spi-max-frequency = <20000000>; };
   sdhc0: sdhc@2 { compatible = "zephyr,sdhc-spi-slot"; reg = <2>; spi-max-frequency = <24000000>;
     mmc { compatible = "zephyr,sdmmc-disk"; disk-name = "SD"; }; }; };
 &spi1 { ra8875: d@0 { compatible = "vnd,spi-device"; reg = <0>; spi-max-frequency = <10000000>; }; };

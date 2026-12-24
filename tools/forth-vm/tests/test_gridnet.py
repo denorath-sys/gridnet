@@ -5,11 +5,14 @@ from forth_vm.gridnet import (
     MAX_BROADCAST_SIZE,
     MAX_MESSAGE_SIZE,
     RATE_LIMIT_MAX,
-    RATE_LIMIT_WINDOW,
     GridnetVM,
     SandboxViolation,
 )
 from forth_vm.vm import ForthError
+
+
+def send(vm, text, dst):
+    vm.run(f'S" {text}" S" {dst}" SEND-MSG')
 
 
 class TestScreen(unittest.TestCase):
@@ -74,45 +77,57 @@ class TestSendMsgSandbox(unittest.TestCase):
         sent = vm.outbox[0]
         self.assertEqual(sent.src, "01.03.07.11")
         self.assertEqual(sent.dst, "01.03.07.12")
-        self.assertEqual(sent.payload, "order: bread")
+        self.assertEqual(sent.payload, b"order: bread")
 
     def test_no_word_exists_to_change_the_source_address(self):
         # "Address lock" is enforced by omission: there's simply no builtin
         # that writes to vm.address, so a sandboxed app cannot spoof it.
         vm = GridnetVM(address="01.03.07.11")
-        self.assertNotIn("ADDRESS!", vm.dictionary)
-        self.assertNotIn("SRC!", vm.dictionary)
+        for word in ("ADDRESS!", "SRC!"):
+            with self.assertRaises(ForthError):
+                vm.run(f'S" 01.03.07.12" {word}')
         vm.run(': TRY-EVERYTHING 1 2 3 DROP DROP DROP ; TRY-EVERYTHING')
         self.assertEqual(vm.address, "01.03.07.11")
 
     def test_oversized_payload_rejected(self):
         vm = GridnetVM()
         with self.assertRaises(SandboxViolation):
-            vm._do_send("x" * (MAX_MESSAGE_SIZE + 1), "01.03.07.12")
+            send(vm, "x" * (MAX_MESSAGE_SIZE + 1), "01.03.07.12")
         self.assertEqual(vm.outbox, [])
 
     def test_broadcast_has_less_room(self):
         vm = GridnetVM(allow_broadcast=True)
-        vm._do_send("x" * MAX_BROADCAST_SIZE, "FF.FF.FF.FF")
+        send(vm, "x" * MAX_BROADCAST_SIZE, "FF.FF.FF.FF")
         with self.assertRaises(SandboxViolation):
-            vm._do_send("x" * (MAX_BROADCAST_SIZE + 1), "FF.FF.FF.FF")
+            send(vm, "x" * (MAX_BROADCAST_SIZE + 1), "FF.FF.FF.FF")
         self.assertEqual(len(vm.outbox), 1)
 
     def test_payload_at_exactly_the_limit_is_accepted(self):
         vm = GridnetVM()
-        vm._do_send("x" * MAX_MESSAGE_SIZE, "01.03.07.12")
+        send(vm, "x" * MAX_MESSAGE_SIZE, "01.03.07.12")
         self.assertEqual(len(vm.outbox), 1)
 
     def test_int_payload_accepted_as_a_single_byte(self):
         # e.g. sending a raw KEY result without converting it to text first
         vm = GridnetVM()
-        vm._do_send(ord("1"), "01.03.07.12")
-        self.assertEqual(vm.outbox[0].payload, ord("1"))
+        vm.run('49 S" 01.03.07.12" SEND-MSG')
+        self.assertEqual(vm.outbox[0].payload, b"1")
 
     def test_unsupported_payload_type_rejected(self):
         vm = GridnetVM()
         with self.assertRaises(SandboxViolation):
             vm._do_send([1, 2, 3], "01.03.07.12")
+
+    def test_destination_must_be_an_address(self):
+        for dst in ('S" shop"', 'S" 1.2.3"', 'S" 1.2.3.256"', "7"):
+            with self.assertRaises(ForthError):
+                GridnetVM().run(f'S" hi" {dst} SEND-MSG')
+
+    def test_character_outside_ascii_is_sent_as_utf_8(self):
+        vm = GridnetVM(allow_broadcast=True)
+        vm.feed_keys("ğ")
+        vm.run("KEY BROADCAST SEND-MSG")
+        self.assertEqual(vm.outbox[0].payload, "ğ".encode())
 
     def test_broadcast_without_permission_rejected(self):
         vm = GridnetVM(allow_broadcast=False)
@@ -127,17 +142,17 @@ class TestSendMsgSandbox(unittest.TestCase):
     def test_rate_limit_enforced_within_the_window(self):
         vm = GridnetVM()
         for _ in range(RATE_LIMIT_MAX):
-            vm._do_send("msg", "01.03.07.12")
+            send(vm, "msg", "01.03.07.12")
         with self.assertRaises(SandboxViolation):
-            vm._do_send("one too many", "01.03.07.12")
+            send(vm, "one too many", "01.03.07.12")
         self.assertEqual(len(vm.outbox), RATE_LIMIT_MAX)
 
     def test_rate_limit_window_clears_after_wait(self):
         vm = GridnetVM()
         for _ in range(RATE_LIMIT_MAX):
-            vm._do_send("msg", "01.03.07.12")
-        vm.now += RATE_LIMIT_WINDOW + 0.1
-        vm._do_send("after the window", "01.03.07.12")  # should not raise
+            send(vm, "msg", "01.03.07.12")
+        vm.run("1100 WAIT")
+        send(vm, "after the window", "01.03.07.12")  # should not raise
         self.assertEqual(len(vm.outbox), RATE_LIMIT_MAX + 1)
 
     def test_wait_word_advances_virtual_clock_not_real_time(self):
@@ -170,7 +185,7 @@ class TestCornerShopIntegration(unittest.TestCase):
         vm.feed_keys("1")
         vm.run("ORDER")
         self.assertEqual(len(vm.outbox), 1)
-        self.assertEqual(vm.outbox[0].payload, ord("1"))
+        self.assertEqual(vm.outbox[0].payload, b"1")
         self.assertIn("CORNER SHOP", vm.screen.render())
 
 

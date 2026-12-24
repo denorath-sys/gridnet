@@ -17,6 +17,11 @@ void finish(int status)
 	}
 }
 
+void abort(void)
+{
+	finish(1);
+}
+
 static void put(char c)
 {
 	*(volatile char *)0x10000000 = c; /* UART */
@@ -157,4 +162,22 @@ long long __divdi3(long long n, long long d)
 					       d < 0 ? 0 - (unsigned long long)d : (unsigned long long)d);
 
 	return (n < 0) != (d < 0) ? -(long long)q : (long long)q;
+}
+
+size_t strlen(const char *s)
+{
+	size_t n = 0;
+
+	while (s[n]) {
+		n++;
+	}
+	return n;
+}
+
+int strcmp(const char *a, const char *b)
+{
+	while (*a && *a == *b) {
+		a++, b++;
+	}
+	return (unsigned char)*a - (unsigned char)*b;
 }

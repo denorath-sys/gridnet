@@ -21,7 +21,7 @@ for job in $(jobs -p); do wait "$job"; done
 
 export PATH=$w/venv/bin:$PATH ZEPHYR_BASE=$w/zephyr ZEPHYR_TOOLCHAIN_VARIANT=cross-compile
 export CROSS_COMPILE=$(command -v riscv64-unknown-elf-gcc | sed 's/gcc$//')
-build() { # <name> <files> [option]
+build() { # <name> <files> [options]
 	rm -rf "build_$1"
 	{ cmake -GNinja -S "$here" -B "build_$1" -DBOARD=longan_nano "-DZEPHYR_MODULES=$w/hal;$w/littlefs;$w/fatfs" \
 		"-DCONF_FILE=$2" "-DDTC_OVERLAY_FILE=$here/app.overlay" ${3:-} && ninja -C "build_$1"; } > "$1.log" 2>&1 ||
@@ -31,6 +31,7 @@ build system "base.conf" &
 build lfs "base.conf;lfs.conf" &
 build sd "base.conf;lfs.conf;sd.conf" &
 build console "base.conf;lfs.conf;sd.conf" -DCONSOLE=1 &
+build forth "base.conf;lfs.conf;sd.conf" "-DCONSOLE=1 -DFORTH=1" &
 for job in $(jobs -p); do wait "$job"; done
 
 mkdir -p boot
@@ -46,7 +47,7 @@ riscv64-unknown-elf-gcc -march=rv32imac_zicsr -mabi=ilp32 -Os -ffunction-section
 	"$here"/../lib/monocypher/*.c -o boot/boot.elf
 
 printf '%-10s %7s %7s\n' '' flash ram
-for n in system lfs sd console; do
+for n in system lfs sd console forth; do
 	printf '%-10s %7d %7d\n' $n "$(stat -c %s build_$n/zephyr/zephyr.bin)" \
 		"$(sed -n 's/^ *RAM: *\([0-9]*\) B.*/\1/p' $n.log | tail -1)"
 done

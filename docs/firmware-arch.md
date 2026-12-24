@@ -54,7 +54,7 @@ Tasks listed in priority order (0 = highest):
 | MESH_RX | 2 | 1024B | ESP32-C3 UART, Wi-Fi packet receive |
 | ROUTER | 3 | 2048B | Routing table, store-and-forward |
 | KEYBOARD | 4 | 512B | Key matrix scan, TrackPoint ADC |
-| UI | 5 | 4096B | LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
+| UI | 5 | 4096B | Forth, LCD draw commands over SPI to the RA8875 (which holds the actual frame buffer in its own onboard SDRAM), screen update |
 | BACKGROUND | 6 | 1024B | Archive GC, battery monitor, LEDs |
 
 **The `ROUTER` task does not run on the GD32VF103.** Routing and forwarding take
@@ -70,9 +70,9 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 30 KB of flash and 11 KB of RAM for the
-user interface.** Zephyr, drivers, both filesystems, the console link and the
-bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
+**The rest fits the GD32VF103, with some 28 KB of flash and 11 KB of RAM for the
+user interface.** Zephyr, drivers, both filesystems, the console link, Forth
+and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
 
@@ -152,14 +152,35 @@ microSD (if present):
 
 ## Forth VM
 
-A minimal sandboxed Forth interpreter runs as part of the UI task.
+A sandboxed Forth runs as part of the UI task:
+[`firmware/src/forth`](../firmware/src/forth/). The words are listed in
+[`tools/forth-vm`](../tools/forth-vm/), whose Python prototype it is held to.
+
+The program an application compiles to, its strings and its variables are in the
+128 KB SPI RAM (`U7`) and not in the processor, which only has a cache of 512 bytes
+and the stacks. So applications can be much larger than the processor's 32 KB.
 
 | Parameter | Value |
 |---|---|
-| RAM footprint | ~2KB |
-| Stack depth | 64 cells |
-| Dictionary size | ~8KB Flash |
-| Max app size | 64KB (Flash) or unlimited (microSD) |
+| RAM in the processor | 1.9 KB |
+| Program, strings and variables | 128 KB together. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
+| Flash | 9.6 KB, with access to the RAM chip |
+| Numbers | 32 bits, wrap around |
+| Stack | 64 values, 64 calls, 16 loops |
+| Source text | Read once, a byte at a time, from flash or microSD |
+
+An application that loops for ever does not block the UI task: it runs a number of
+steps at a time, and can be stopped between any two.
+
+**Speed**, on an emulated RISC-V: 200 to 300 instructions for each word, so at 108 MHz
+some 300,000 words a second at best. Each time the cache misses, some 20 to 30 µs for the RAM
+chip come on top, by calculation. Plenty for text and turns, too slow for fast
+moving pictures. The chip itself has not been measured.
+
+**Missing:** an application can send but not receive, and there are no words for
+files and none to put strings together. `app_id` in
+[`protocol.md`](protocol.md) takes 9 bytes of a message for itself, which the limit of 214 below
+does not take into account; that has to be settled together with receiving.
 
 ### Security Sandbox
 
@@ -177,7 +198,10 @@ are not a network security model — nothing here authenticates a *remote*
 sender. That is the network's job; the design and its simulator are in
 [`threat-model.md`](threat-model.md), and no firmware implements it yet.
 
-A Python prototype of this VM — language core plus the `WRITE`/`KEY`/`KEY?`/`SEND-MSG` words and every sandbox rule above except filesystem isolation (nothing to isolate yet, no file words exist in the prototype) — lives at [`tools/forth-vm/`](../tools/forth-vm/), validated against the corner-shop example in the top-level README (it actually runs there now, including the `BEGIN...AGAIN` main loop).
+All of these are enforced except filesystem isolation: without words for files
+there is nothing to isolate yet. In addition, an application cannot name a memory
+address at all. Its variables are numbered, every access is checked, and each value
+knows whether it is a number or a string.
 
 ## App Distribution
 
@@ -326,7 +350,7 @@ that has been written yet.
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
-| Forth VM | 📋 Planned |
+| Forth VM | 🚧 Written and tested on a PC; words for files and receiving are missing |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
