@@ -25,8 +25,8 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
 | Router | 7.2 KB | 10.0 KB |
 | Node | 12.2 KB | 9.7 KB, and the router |
-| Keys and replay protection | 4.5 KB, and 24 KB of Monocypher | 30.9 KB |
-| Storage | 6.0 KB | 4.9 KB |
+| Keys and replay protection | 4.7 KB, and 24 KB of Monocypher | 30.9 KB |
+| Storage | 6.4 KB | 4.9 KB |
 | Received messages | 0.7 KB | 0.2 KB |
 | Pairing | 5.4 KB | 0.4 KB |
 
