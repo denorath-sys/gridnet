@@ -61,10 +61,49 @@ The `ROUTER` task is the weak point of this table. Routing and forwarding take
 16.9 KB of RAM. With 11.3 KB of stacks and 2 KB for the Forth VM that is 30.2 of
 the GD32VF103's 32 KB, and no driver has a buffer yet. The alternatives:
 
-- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 30 KB, so packets would not cross the UART twice to be checked. This is the better one.
+- **Run it on the ESP32-C3**, which has some 400 KB. The Adapter has no other processor, and the keys are there already ([`threat-model.md`](threat-model.md) D5) and take another 31 KB, so packets would not cross the UART twice to be checked. This is the better one.
 - Make the tables smaller. They are constants in [`node.h`](../firmware/src/node/node.h) and [`router.h`](../firmware/src/router/router.h).
 
 This is not decided. The code is the same either way.
+
+## Node Storage
+
+What the node must not lose in a power cut is not in the filesystem below but in a
+partition of its own, on whichever processor runs the node:
+[`firmware/src/storage`](../firmware/src/storage/). It holds the private key, the
+keys of others with what they have sent, our messages until they are
+acknowledged, and the numbers already used. It takes at least 20 sectors of
+4 KB; 64 (256 KB) are recommended.
+
+It is a log rather than files because nearly everything in it is 12 to 64 bytes,
+some of it written before every single acknowledgement.
+
+- **A sector** begins with a 16-byte header: `GNS1`, its number (each use of a sector gets the next one, and sector *n* is in place *n* mod the number of sectors), the oldest sector that still counts, and a CRC32.
+- **A record** is a CRC32, a type, a length and up to 244 bytes, padded with `0xFF` to a multiple of 4. All integers are little-endian.
+- **Records are only added.** When few sectors are free, what still matters in the oldest is copied to the new one, followed by a `STATE` record. Without that record a sector does not count, so a power cut during the copying leaves the old one valid. All sectors are erased equally often.
+- **A peer** is written with a generation number: first its delivered message numbers, then the peer itself, which makes them count.
+- **After a write that was cut short** nothing more is written to that sector.
+- **A sector that does not hold what was written** is skipped. Three can be broken.
+
+| Record | Contents |
+|---|---|
+| 1 `STATE` | first unused `SEQ`, hours of the week, introduced yes/no |
+| 2 `IDENTITY` | address, private key |
+| 3 `PEER` | slot, generation, address, key, highest `SEQ`, floor, mark, hours, seen yes/no |
+| 4 `NUMBERS` | slot, generation, up to 55 delivered numbers |
+| 5 `MESSAGE` | destination, `SEQ`, age, type, signed yes/no, text |
+| 6 `AGE` | `SEQ`, age |
+| 7 `SETTLED` | `SEQ` |
+
+**The private key is not encrypted**, as the threat model says. The ESP32-C3's
+flash encryption would do that, but it needs writes in multiples of 16 bytes, and
+erased flash no longer reads as `0xFF`. This code does not support it yet.
+
+**If the first unused `SEQ` cannot be stored, the node stops sending.** After a
+reboot it would use numbers a second time, and that gives away encrypted text.
+
+Received messages are not in here. Whoever shows them has to store them before
+`deliver()` returns.
 
 ## Filesystem Layout
 
@@ -74,10 +113,8 @@ LittleFS on 8MB SPI Flash:
 /lfs/
 ├── messages/
 │   ├── inbox/        ← received messages
-│   ├── outbox/       ← pending delivery (store-and-forward), at most 32
 │   └── sent/         ← sent messages archive
 ├── contacts/         ← address book
-├── routing/          ← routing table (persisted across reboots)
 ├── apps/             ← Forth applications (.fth files)
 └── config/           ← user settings
 ```
@@ -253,12 +290,12 @@ that has been written yet.
 | Keyboard / TrackPoint driver | 📋 Planned |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |
 | Routing tables | 🔄 Done and tested on a PC ([`firmware/src/router`](../firmware/src/router/)): 7.6 KB of RAM |
-| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage is a callback still to be written |
+| Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.3 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/), 3.0 KB of RAM, see "Node Storage" |
 | Forth VM | 📋 Planned |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |
-| Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 30 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |
+| Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 31 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |
 
 ---
 

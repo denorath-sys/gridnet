@@ -5,6 +5,7 @@
 
 #include "auth.h"
 #include "node.h"
+#include "storage.h"
 
 size_t peek_size(void);
 struct gn_router *peek_router(struct gn_node *n);
@@ -112,4 +113,52 @@ int peek_set_key(struct gn_auth *a, struct gn_addr addr, const uint8_t *key)
 void peek_forget(struct gn_auth *a, size_t slot)
 {
 	memset(&a->peer[slot], 0, sizeof(a->peer[slot]));
+}
+
+/* A flash in memory. */
+size_t peek_storage_size(void);
+bool peek_storage_mount(struct gn_storage *s, uint8_t *memory, uint32_t sectors);
+void peek_storage_state(const struct gn_storage *s, uint32_t *seq, bool *introduced);
+
+static bool flash_read(void *ctx, uint32_t addr, void *data, size_t len)
+{
+	memcpy(data, (uint8_t *)ctx + addr, len);
+	return true;
+}
+
+static bool flash_erase(void *ctx, uint32_t sector)
+{
+	memset((uint8_t *)ctx + sector * GN_SECTOR_SIZE, 0xFF, GN_SECTOR_SIZE);
+	return true;
+}
+
+static bool flash_program(void *ctx, uint32_t addr, const void *data, size_t len)
+{
+	const uint8_t *from = data;
+
+	for (size_t i = 0; i < len; i++) {
+		((uint8_t *)ctx)[addr + i] &= from[i];
+	}
+	return true;
+}
+
+size_t peek_storage_size(void)
+{
+	return sizeof(struct gn_storage);
+}
+
+bool peek_storage_mount(struct gn_storage *s, uint8_t *memory, uint32_t sectors)
+{
+	const struct gn_flash flash = {memory, sectors, flash_read, flash_erase, flash_program};
+
+	return gn_storage_mount(s, &flash);
+}
+
+void peek_storage_state(const struct gn_storage *s, uint32_t *seq, bool *introduced)
+{
+	struct gn_node_config cfg;
+
+	gn_storage_load_config(s, &cfg);
+	*seq = cfg.seq;
+	*introduced = cfg.introduced;
 }

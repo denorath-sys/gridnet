@@ -170,8 +170,12 @@ static uint32_t next_seq(struct gn_node *n)
 	const uint32_t seq = n->seq++;
 
 	if (n->seq > n->seq_reserved) {
-		n->seq_reserved = n->seq + SEQ_RESERVE;
-		n->cfg.cb.store_seq(n->cfg.cb.ctx, n->seq_reserved);
+		const uint32_t reserve = n->seq + SEQ_RESERVE;
+
+		n->muted = !n->cfg.cb.store_seq(n->cfg.cb.ctx, reserve);
+		if (!n->muted) {
+			n->seq_reserved = reserve;
+		}
 	}
 	return seq;
 }
@@ -215,6 +219,9 @@ static void put_on(struct gn_node *n, int i, struct gn_packet *pkt, struct gn_ad
 	const struct gn_claim claim = {GN_ALWAYS_WANTED, 0};
 	int len;
 
+	if (n->muted) {
+		return;
+	}
 	was_on_air(recall(n, name_of(n, pkt)), i, now);
 	if (pkt->signature) {
 		gn_router_transmitted(&n->router, (enum gn_interface)i, now);
@@ -549,7 +556,7 @@ int gn_node_send(struct gn_node *n, struct gn_addr dst, enum gn_type type, const
 	msg.type = (uint8_t)type;
 	msg.len = (uint8_t)len;
 	msg.is_signed = is_signed;
-	if (!n->cfg.cb.store(n->cfg.cb.ctx, &msg, text)) {
+	if (n->muted || !n->cfg.cb.store(n->cfg.cb.ctx, &msg, text)) {
 		return GN_ERR_STORAGE;
 	}
 	*seq = msg.seq;
@@ -818,7 +825,7 @@ static void on_broadcast(struct gn_node *n, const struct gn_packet *pkt, uint64_
 static void on_unicast(struct gn_node *n, const struct gn_packet *pkt, uint64_t name, enum gn_trust trust,
 		       enum gn_freshness fresh, int i, int64_t now)
 {
-	if (fresh == GN_OLD) {
+	if (fresh == GN_OLD || fresh == GN_LATER) {
 		return;
 	}
 	switch (pkt->type) {
@@ -842,7 +849,12 @@ static void on_unicast(struct gn_node *n, const struct gn_packet *pkt, uint64_t 
 			}
 			text.payload = payload_of(n);
 			text.payload_len = (uint8_t)(text.payload_len - GN_TAG_SIZE);
-			n->cfg.cb.deliver(n->cfg.cb.ctx, &text, trust);
+			if (!n->cfg.cb.deliver(n->cfg.cb.ctx, &text, trust)) {
+				return;
+			}
+			/* Not before: when it came again after a power cut, we
+			 * would acknowledge a message nobody has seen. */
+			n->cfg.cb.message_kept(n->cfg.cb.ctx, pkt);
 		}
 		acknowledge(n, pkt, name, i, now);
 		break;

@@ -86,8 +86,12 @@ class Drop:
         self.sim.schedule(interval, run)
 
     def _show(self, pkt, trust):
+        return self.keep(pkt, trust)
+
+    def keep(self, pkt, trust):
         self.inbox.append(pkt)
         self.trust[pkt.key()] = trust
+        return True
 
     def _wake_later(self):
         due = self.c.next_due() / 1000

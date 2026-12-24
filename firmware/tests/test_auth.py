@@ -62,6 +62,8 @@ class Pair:
             self.both(lambda a: a.freshness(pkt))
             if pkt.type in SEALED_TYPES and pkt.dst == ME:
                 fresh = self.both(lambda a: a.message_freshness(pkt))
+                if fresh is Freshness.NEW:
+                    self.both(lambda a: a.message_kept(pkt))
                 self.both(lambda a: a.open(pkt))
                 return trust, fresh
         return trust
@@ -140,7 +142,7 @@ class TestTogether(unittest.TestCase):
         for seed in range(12):
             seen |= self.scenario(seed, 10, 500, reboot=0.02)[1]
         for expected in (None, False, True, Trust.UNSIGNED, Trust.UNKNOWN, Trust.FIRST_CONTACT, Trust.PINNED,
-                         *((Trust.PINNED, f) for f in Freshness)):
+                         *((Trust.PINNED, f) for f in (Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD))):
             self.assertIn(expected, seen)
 
     def test_more_people_than_keys_fit(self):
@@ -155,14 +157,19 @@ class TestTogether(unittest.TestCase):
             pair.receive(p.sign(Packet(src=p.address, dst=BROADCAST, seq=1, type=MessageType.IDENT, payload=p.public_key)))
         for p in people[:3]:
             pair.py.store.hours[p.address] = pair.c.store.hours[p.address] = 24
+        put_off = False
         for step in range(3 * MAX_REMEMBERED):
             p = r.choice(people[:1] * 4 + people[:3] if step < MAX_REMEMBERED else people)
             p.seq += 1
             seq = p.seq if r.random() < 0.8 else r.randint(1, p.seq)
-            pair.receive(p.seal(Packet(src=p.address, dst=ME, seq=seq, type=MessageType.MSG)))
+            sealed = p.seal(Packet(src=p.address, dst=ME, seq=seq, type=MessageType.MSG))
+            while pair.receive(sealed) == (Trust.PINNED, Freshness.LATER):
+                put_off = True
+                pair.both(lambda a: a.tick())
             if step % 100 == 0:
                 pair.compare()
         pair.compare()
+        self.assertTrue(put_off)
         self.assertEqual(sum(len(s.messages) for s in pair.c._sources.values()), MAX_REMEMBERED)
 
     def test_what_is_in_flash_is_what_is_remembered(self):
@@ -200,7 +207,12 @@ class TestFlash(unittest.TestCase):
         return self.c.freshness(pkt)
 
     def message(self, p, seq):
-        return self.c.message_freshness(Packet(src=p.address, dst=ME, seq=seq, type=MessageType.MSG))
+        pkt = Packet(src=p.address, dst=ME, seq=seq, type=MessageType.MSG)
+        while (fresh := self.c.message_freshness(pkt)) is Freshness.LATER:
+            self.c.tick()
+        if fresh is Freshness.NEW:
+            self.c.message_kept(pkt)
+        return fresh
 
     def test_ever_new_keys_do_not_wear_it_out(self):
         for unit in range(100):

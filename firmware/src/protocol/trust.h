@@ -15,6 +15,11 @@ enum gn_trust {
 	GN_TRUST_PINNED,        /* the key this address has always had */
 };
 
-enum gn_freshness { GN_NEW, GN_DUPLICATE, GN_OLD };
+enum gn_freshness {
+	GN_NEW,
+	GN_DUPLICATE,
+	GN_OLD,
+	GN_LATER, /* a message too many for now; its sender will try again */
+};
 
 #endif

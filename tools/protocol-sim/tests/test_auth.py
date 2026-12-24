@@ -274,6 +274,24 @@ class TestReplay(AuthCase):
             self.wait(30)
             self.assertEqual(a.inbox, [], days)
 
+    def test_message_is_not_acknowledged_before_it_is_safe(self):
+        """However often the power fails while it is being written down."""
+        a, b = self.node(1), self.node(2)
+        self.wait(SETTLED)
+        attempts = []
+        a.keep = lambda pkt, trust: attempts.append(pkt)
+        b.send_message(a.address, b"the bridge is out")
+        self.wait(5)
+        for reboots in (1, 2):
+            self.assertEqual((len(attempts), len(b.outbox)), (reboots, 1))
+            self.plc.detach(a.id)
+            a = self.node(1, store=copy.deepcopy(a.store))
+            if reboots == 1:
+                a.keep = lambda pkt, trust: attempts.append(pkt)
+            self.wait(OUTBOX_RETRY_INTERVAL + 5)
+        self.assertEqual([p.payload for p in a.inbox], [b"the bridge is out"])
+        self.assertEqual(b.outbox, [])
+
     def test_rebooted_sender_is_not_taken_for_a_replay(self):
         a, b = self.node(1), self.node(2)
         self.wait(SETTLED)
@@ -312,7 +330,11 @@ class TestFreshness(unittest.TestCase):
     def check(self, seq, message=False):
         pkt = Packet(src=_addr(2), dst=_addr(1), seq=seq, type=MessageType.MSG)
         fresh = self.auth.freshness(pkt)
-        return self.auth.message_freshness(pkt) if message else fresh
+        if message:
+            fresh = self.auth.message_freshness(pkt)
+            if fresh is Freshness.NEW:
+                self.auth.message_kept(pkt)
+        return fresh
 
     def test_window(self):
         NEW, DUP, OLD = Freshness.NEW, Freshness.DUPLICATE, Freshness.OLD

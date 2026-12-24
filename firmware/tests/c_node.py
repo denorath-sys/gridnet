@@ -6,6 +6,7 @@ import ctypes
 
 from c_auth import FRESHNESS, TRUST
 from c_router import CRouter, address
+from c_storage import CStorage
 from test_against_simulator import PREFIX, CAddr, CPacket, c_addr, from_c, lib
 
 from gridnet_sim.auth import Authenticator, StoredMessage
@@ -34,6 +35,7 @@ SIGNATURES = [
     ("has_conflict", flag, [CAddr]),
     ("freshness", ctypes.c_int, [packet]),
     ("message_freshness", ctypes.c_int, [packet]),
+    ("message_kept", None, [packet]),
     ("knows_key", flag, [CAddr]),
     ("is_acquaintance", flag, [CAddr]),
     ("sign", None, [packet, u8p]),
@@ -42,9 +44,9 @@ SIGNATURES = [
     ("store", flag, [message, u8p]),
     ("load", flag, [u32, u8p]),
     ("store_age", None, [u32, u32]),
-    ("store_seq", None, [u32]),
+    ("store_seq", flag, [u32]),
     ("store_introduced", None, []),
-    ("deliver", None, [packet, ctypes.c_int]),
+    ("deliver", flag, [packet, ctypes.c_int]),
     ("settled", None, [u32, flag]),
 ]
 TYPES = {name: ctypes.CFUNCTYPE(result, ctx, *arguments) for name, result, arguments in SIGNATURES}
@@ -89,6 +91,8 @@ class CNode:
     def __init__(self, own, store, clock, random, transmit, airtime, deliver, authenticator=Authenticator):
         self.address, self.store, self.clock = own, store, clock
         self.auth = authenticator(own, store)
+        self.storage = getattr(self.auth, "storage", None) or CStorage.switched_on(own, store)
+        assert self.storage.state() == (store.seq_reserved, store.introduced)
         self.media = []
         self._random, self._transmit, self._airtime, self._deliver_to = random, transmit, airtime, deliver
         self.settled = []  # (seq, acknowledged)
@@ -149,6 +153,9 @@ class CNode:
     def _on_message_freshness(self, pkt):
         return FRESHNESS.index(self.auth.message_freshness(from_c(pkt[0])))
 
+    def _on_message_kept(self, pkt):
+        self.auth.message_kept(from_c(pkt[0]))
+
     def _on_knows_key(self, addr):
         return address(addr) in self.store.pins
 
@@ -177,28 +184,32 @@ class CNode:
         pkt = Packet(src=self.address, dst=address(m.dst), seq=m.seq, type=MessageType(m.type),
                      payload=bytes(text[:m.len]))
         self.store.outbox[m.seq] = StoredMessage(pkt, m.is_signed, m.age)
-        return True
+        return self.storage.store(msg, text)
 
     def _on_load(self, seq, out):
         self.loads[seq] += 1
         text = self.store.outbox[seq].packet.payload
-        ctypes.memmove(out, text, len(text))
+        assert self.storage.load(seq, out) and bytes(out[:len(text)]) == text
         return True
 
     def _on_store_age(self, seq, age):
         self.store.outbox[seq].age = age
+        self.storage.store_age(seq, age)
 
     def _on_store_seq(self, seq):
         self.store.seq_reserved = seq
+        return self.storage.store_seq(seq)
 
     def _on_store_introduced(self):
         self.store.introduced = True
+        self.storage.store_introduced()
 
     def _on_deliver(self, pkt, trust):
-        self._deliver_to(from_c(pkt[0]), TRUST[trust])
+        return self._deliver_to(from_c(pkt[0]), TRUST[trust])
 
     def _on_settled(self, seq, acknowledged):
         del self.store.outbox[seq]
+        self.storage.settled(seq)
         self.settled.append((seq, acknowledged))
 
     # What we ask of the C code.
@@ -213,10 +224,8 @@ class CNode:
 
     def resume(self):
         """What a real node does after a reboot."""
-        for seq, stored in sorted(self.store.outbox.items()):
-            pkt = stored.packet
-            msg = CMessage(c_addr(pkt.dst), seq, int(stored.age), int(pkt.type), len(pkt.payload), stored.signed)
-            assert lib.gn_node_resume(self._n, ctypes.byref(msg), self.clock())
+        self.storage.resume(self._n, self.clock())
+        assert self.outbox() == sorted(self.store.outbox)
         self.check()
 
     def next_due(self):

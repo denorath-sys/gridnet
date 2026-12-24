@@ -121,6 +121,16 @@ static void reboot(const struct gn_auth_callbacks *cb)
 	check();
 }
 
+static void message(const struct gn_packet *pkt)
+{
+	const enum gn_freshness fresh = gn_auth_message_freshness(us, pkt);
+
+	add(fresh);
+	if (fresh == GN_NEW) {
+		gn_auth_message_kept(us, pkt);
+	}
+}
+
 /* What a node asks about a packet, which is in a buffer of exactly its size. */
 static void receive(const uint8_t *data, size_t len)
 {
@@ -136,7 +146,7 @@ static void receive(const uint8_t *data, size_t len)
 		add(trust);
 		if (trust >= GN_TRUST_FIRST_CONTACT) {
 			add(gn_auth_freshness(us, &pkt));
-			add(gn_auth_message_freshness(us, &pkt));
+			message(&pkt);
 		}
 		text = malloc(pkt.payload_len >= GN_TAG_SIZE ? pkt.payload_len - GN_TAG_SIZE + 1u : 1u);
 		assert(text);
@@ -206,7 +216,7 @@ static void crowd(uint32_t step)
 		on_store_peer(us, slot, &rec);
 	}
 	add(gn_auth_freshness(us, &pkt));
-	add(gn_auth_message_freshness(us, &pkt));
+	message(&pkt);
 }
 
 int main(void)

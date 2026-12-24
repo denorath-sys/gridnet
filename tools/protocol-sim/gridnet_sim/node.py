@@ -504,24 +504,31 @@ class Node:
 
     def _accept(self, pkt: Packet, medium: Medium, trust: Trust, fresh: Freshness) -> None:
         """A unicast packet has arrived."""
-        if fresh is Freshness.OLD:
-            self.sim.log(f"{self.address}: dropped old {pkt}")
+        if fresh in (Freshness.OLD, Freshness.LATER):
+            self.sim.log(f"{self.address}: dropped {fresh.value} {pkt}")
         elif pkt.type == MessageType.ACK:
             self._on_ack(pkt, trust)
         elif pkt.type == MessageType.IDENT_REQ:
             self._send_ident(medium, None if not pkt.relayed else pkt.src)
         elif pkt.type in (MessageType.MSG, MessageType.APP_DATA):
-            self._delivered.setdefault(pkt.fingerprint(), None)
             if fresh is Freshness.NEW:
                 text = replace(pkt, payload=self.auth.open(pkt))
+                if not self.keep(text, trust):
+                    return  # no ACK, so it will be back
+                self.auth.message_kept(pkt)
                 self.sim.log(f"{self.address}: delivered {text} ({trust.value})")
-                self.trust[pkt.key()] = trust
-                self.inbox.append(text)
+            self._delivered.setdefault(pkt.fingerprint(), None)
             self._send_ack(pkt, medium)
         elif pkt.type in (MessageType.GAME_STATE, MessageType.GAME_ACTION):
             self.sim.log(f"{self.address}: received {pkt}")
-            self.trust[pkt.key()] = trust
-            self.inbox.append(pkt)
+            self.keep(pkt, trust)
+
+    def keep(self, pkt: Packet, trust: Trust) -> bool:
+        """Put it where the user will find it, power cut or not. False if there
+        is no room."""
+        self.trust[pkt.key()] = trust
+        self.inbox.append(pkt)
+        return True
 
     # ------------------------------------------------------------------ #
     # Broadcasts (docs/routing.md R9)
@@ -537,8 +544,7 @@ class Node:
         self._count_broadcast_copy(pkt, medium)
         text = replace(pkt, payload=pkt.payload[KEY_SIZE:])
         self.sim.log(f"{self.address}: received {text} ({trust.value})")
-        self.trust[pkt.key()] = trust
-        self.inbox.append(text)
+        self.keep(text, trust)
         # On every interface, the one it came from included: someone who hears
         # us may be deaf to whoever we heard.
         self._relay_later(pkt, trust, self._media(), BROADCAST_WINDOW)

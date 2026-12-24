@@ -27,6 +27,11 @@ MESSAGE_LIFETIME_HOURS = 7 * 24  # a sender gives up on a stored message after t
 SAVE_INTERVAL = 6 * 3600.0  # how often the ages of waiting messages go to flash
 MAX_REMEMBERED = 1024  # delivered message numbers, of all senders together
 MAX_CONFLICTS = 8
+# Each message kept is a write to flash, which lasts for so many. How many to take
+# at once, and how many more per hour: from each acquaintance, and from all
+# strangers together. Whoever has more to say is not refused but put off.
+MESSAGES_FROM_ACQUAINTANCE = (500, 120)
+MESSAGES_FROM_STRANGERS = (300, 240)
 SEQ_RESERVE = 1000  # docs/protocol.md: persist a counter ahead of the current one
 
 # Acquaintance (D9): an address counts as one once its key has been in use, as
@@ -49,6 +54,7 @@ class Freshness(Enum):
     NEW = "new"
     DUPLICATE = "duplicate"
     OLD = "old"
+    LATER = "too many"  # not now; its sender will try again
 
 
 @dataclass
@@ -99,6 +105,7 @@ class Authenticator:
         self.duplicate_address = False  # someone else signs as us
         self.verifications = 0
         self._heard_this_hour: Set[Address] = set()
+        self._taken: Dict[Optional[Address], int] = {}  # of the allowance for messages; None: by strangers
         # After a reboot everything up to the saved counter counts as seen.
         self._sources = {
             addr: _Source(high, (1 << REPLAY_WINDOW) - 1, set(store.delivered.get(addr, ())), *store.floors[addr])
@@ -196,6 +203,9 @@ class Authenticator:
         for addr in self._heard_this_hour:
             store.hours[addr] = min(store.hours.get(addr, 0) + 1, ACQUAINTED_AFTER)
         self._heard_this_hour.clear()
+        for whose, taken in self._taken.items():
+            per_hour = (MESSAGES_FROM_STRANGERS if whose is None else MESSAGES_FROM_ACQUAINTANCE)[1]
+            self._taken[whose] = max(0, taken - per_hour)
         store.week_hours += 1
         if store.week_hours >= MESSAGE_LIFETIME_HOURS:
             # Anything numbered up to what we had already seen a full message
@@ -229,6 +239,7 @@ class Authenticator:
                       self.store.delivered):
             table.pop(addr, None)
         self._heard_this_hour.discard(addr)
+        self._taken.pop(addr, None)
 
     # ------------------------------------------------------------------ #
     # Replay. Only ever asked about packets whose signature was verified:
@@ -265,13 +276,27 @@ class Authenticator:
 
     def message_freshness(self, pkt: Packet) -> Freshness:
         """Has this message been delivered here before? Unlike freshness(),
-        late is fine: a stored one may be a week old. Call freshness() first."""
+        late is fine: a stored one may be a week old. Call freshness() first,
+        and message_kept() once the message is safe."""
         source, seq = self._sources[pkt.src], pkt.seq
         if seq <= source.floor:
             return Freshness.OLD
         if seq in source.messages:
             return Freshness.DUPLICATE
-        source.messages.add(seq)
+        whose, (burst, _) = self._allowance(pkt.src)
+        return Freshness.NEW if self._taken.get(whose, 0) < burst else Freshness.LATER
+
+    def _allowance(self, addr: Address) -> Tuple[Optional[Address], Tuple[int, int]]:
+        return (addr, MESSAGES_FROM_ACQUAINTANCE) if self.is_acquaintance(addr) else (None, MESSAGES_FROM_STRANGERS)
+
+    def message_kept(self, pkt: Packet) -> None:
+        """This message, which was NEW, is where a power cut cannot reach it.
+        Not before: it would be acknowledged when it comes again, and never
+        shown. Between the two a power cut shows it twice."""
+        source = self._sources[pkt.src]
+        whose, _ = self._allowance(pkt.src)
+        self._taken[whose] = self._taken.get(whose, 0) + 1
+        source.messages.add(pkt.seq)
         if sum(len(s.messages) for s in self._sources.values()) > MAX_REMEMBERED:
             # More than we can remember. Forgetting would let the oldest be
             # replayed; refusing anything older from its sender does not.
@@ -280,10 +305,9 @@ class Authenticator:
                                       len(self._sources[a].messages)))
             self._raise_floor(addr, min(self._sources[addr].messages))
         # Right away: a recording must not become news by a power cut.
-        self.store.delivered.setdefault(pkt.src, set()).add(seq)
+        self.store.delivered.setdefault(pkt.src, set()).add(pkt.seq)
         if pkt.src not in self.store.highest:
             self._save(pkt.src)
-        return Freshness.NEW
 
     def _raise_floor(self, addr: Address, floor: int) -> None:
         source = self._sources[addr]

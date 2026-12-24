@@ -12,8 +12,9 @@ table.
 | [`src/node/node.c`](src/node/node.h) | What to do with a packet: forward, flood, acknowledge, retry for seven days, learn keys |
 | [`src/node/quota.c`](src/node/quota.h) | How much airtime others may cost us ([`docs/threat-model.md`](../docs/threat-model.md) D9) |
 | [`src/auth/auth.c`](src/auth/auth.h) | Signing, encryption, whose key is whose, and what is a replay ([`docs/threat-model.md`](../docs/threat-model.md) D1–D10) |
+| [`src/storage/storage.c`](src/storage/storage.h) | Keeping all of that in flash through power cuts ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Node Storage") |
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
-| Everything else below | Not started. In particular, the code asks others to store and transmit, and nobody does yet |
+| Everything else below | Not started. In particular, nobody drives the flash, transmits, or keeps received messages for the user yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -22,23 +23,22 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Packets and stream | 1.4 KB | 260 bytes for each UART receiver |
 | Router | 6.7 KB | 7.6 KB |
 | Node | 12.5 KB | 9.3 KB, and the router |
-| Keys and replay protection | 4.3 KB, and 24 KB of Monocypher | 29.9 KB |
+| Keys and replay protection | 4.5 KB, and 24 KB of Monocypher | 30.9 KB |
+| Storage | 5.0 KB | 3.0 KB |
 
-The first three together need roughly 800 bytes of stack, plus what the
-callbacks take. The last needs 2.5 KB, for verifying a signature.
-The text of waiting messages is not in RAM: the node hands it to a callback, to
-be kept in flash, and asks for it at each attempt. The last row belongs on
-the ESP32-C3. Whether the 16.9 KB of node and router fit the GD32VF103 is an
-open question, see [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing
-has run on the target.
+Packets, router and node together need roughly 800 bytes of stack, plus what the
+callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
+is not in RAM: the node has it stored, and asks for it at each attempt. Keys and
+replay protection belong on the ESP32-C3. Whether the 16.9 KB of node and router
+fit the GD32VF103 is an open question, see
+[`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
+target.
 
-**What the storage has to do for `src/auth`:** keep up to 256 peer records, and a
-log of delivered message numbers. A number is added for each message before it is
-shown, and a peer's record is replaced, its numbers included, at most once an
-hour, except for its first message and when the user accepts a key. At most 32 new
-peers an hour are written at once and the rest at the next full hour, because
-anybody can invent keys, and over the mesh thousands an hour. What has no limit yet
-is the messages themselves: each one from anybody costs a write.
+**What wears out the flash is limited.** A peer's record is written at most once
+an hour, except for its first message and when the user accepts a key. At most 32
+new peers an hour are written at once and the rest at the next full hour, because
+anybody can invent keys, and over the mesh thousands an hour. How many messages are
+taken is limited too ([`docs/threat-model.md`](../docs/threat-model.md) D9).
 
 ## Tests
 
@@ -66,6 +66,12 @@ well.
 code (OpenSSL, or plain Python): the same signatures and ciphertexts, the same
 verdict on every damaged byte, and the same memory after thousands of random
 packets, hours and reboots. In the whole networks, the nodes use it.
+
+`src/storage` runs on a simulated flash whose power fails in the middle of
+writing or erasing, more than 27,000 times, and leaves half-written sectors
+behind. After each cut, everything stored must be as it was before the operation
+or after it. In the whole networks, the nodes keep everything in it, and are
+rebooted from it.
 
 ```bash
 make -j4 -C firmware/tests rv32
@@ -105,7 +111,7 @@ firmware/
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox
-│   ├── storage/           ← LittleFS + microSD
+│   ├── storage/           ← The node's own log (exists), LittleFS + microSD
 │   └── channel/           ← Automatic channel switching
 ├── lib/
 │   └── monocypher/        ← Cryptography (exists)
