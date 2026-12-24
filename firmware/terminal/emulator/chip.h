@@ -38,7 +38,15 @@ static struct {
 		uint8_t ip, ie, attr, ctl;
 	} irq[87];
 	uint8_t mth, cfg;
-	uint32_t rcu[16], gpio[5][7], afio[8], fmc[8];
+	uint32_t rcu[16], gpio[5][7], afio[8];
+	struct {
+		uint32_t ctl, addr, stat, at, size;
+		uint8_t before[1024];
+		uint8_t keys; /* 2: open */
+		uint64_t busy_until;
+		unsigned long erases, words;
+	} fmc;
+	bool in_boot; /* the bootloader runs */
 	struct {
 		uint32_t ctl0, ctl1;
 		uint64_t ready_at;
@@ -60,7 +68,8 @@ static struct {
 static struct {
 	const char *name;
 	uint32_t base, size, lowest;
-} stack[4] = {{"z_main_stack", 0, 0, 0}, {"z_interrupt_stacks", 0, 0, 0}, {"z_idle_stacks", 0, 0, 0}, {"sys_work_q_stack", 0, 0, 0}};
+} stack[5] = {{"z_main_stack", 0, 0, 0}, {"z_interrupt_stacks", 0, 0, 0}, {"z_idle_stacks", 0, 0, 0}, {"sys_work_q_stack", 0, 0, 0},
+	     {"the bootloader's stack", 0, 0, 0}};
 
 /* Of the board; called whenever something changes. */
 static void board_pins(void);
@@ -108,6 +117,83 @@ static void needs_clock(unsigned bus, unsigned bit)
 {
 	if (!(chip.rcu[bus == 2 ? 6 : 7] >> bit & 1)) {
 		fail("bit %u of APB%uEN is not set", bit, bus);
+	}
+}
+
+/* ------------------------------- its own flash ---------------------------- */
+
+#define ROM_AT 0x08000000u
+#define BOOT_SIZE 0x5000u
+
+static void fmc_changes(uint32_t at, uint32_t size, uint64_t takes)
+{
+	if (at - ROM_AT < BOOT_SIZE || at - ROM_AT >= ROM_SIZE) {
+		fail("%08x in flash is changed", at);
+	}
+	if (!(chip.rcu[0] & 1)) {
+		fail("the flash needs the 8 MHz oscillator");
+	}
+	chip.fmc.at = at - ROM_AT;
+	chip.fmc.size = size;
+	memcpy(chip.fmc.before, chip.rom + chip.fmc.at, size);
+	chip.fmc.busy_until = cycles + takes;
+	memset(chip.op + chip.fmc.at / 2 - 1, 0, (size / 2 + 1) * sizeof(chip.op[0]));
+}
+
+static void fmc_program(uint32_t at, unsigned size, uint32_t v)
+{
+	uint32_t old = 0;
+
+	if (chip.fmc.keys != 2 || !(chip.fmc.ctl & 1) || size < 2) {
+		fail("writes %u bytes to %08x in flash without having asked", size, at);
+	}
+	fmc_changes(at, size, 4050 + rnd(5200)); /* 37.5 to 86 us */
+	memcpy(&old, chip.rom + chip.fmc.at, size);
+	if (old != (size == 4 ? UINT32_MAX : 0xFFFF)) {
+		fail("%08x in flash is written without having been erased", at);
+	}
+	memcpy(chip.rom + chip.fmc.at, &v, size);
+	chip.fmc.words++;
+}
+
+static uint32_t fmc_access(uint32_t at, bool write, uint32_t v)
+{
+	switch (at) {
+	case 0x04:
+		if (!write || v != (chip.fmc.keys == 0 ? 0x45670123 : 0xCDEF89AB) || chip.fmc.keys > 1) {
+			fail("the flash gets a wrong key");
+		}
+		chip.fmc.keys++;
+		return 0;
+	case 0x0C:
+		if (write) {
+			chip.fmc.stat &= ~v;
+		}
+		return chip.fmc.stat | (cycles < chip.fmc.busy_until);
+	case 0x10:
+		if (write) {
+			if (chip.fmc.keys != 2 || v & ~0xC3u || (v & 3) == 3) {
+				fail("FMC_CTL gets %08x", v);
+			}
+			chip.fmc.ctl = v & 3;
+			if (v & 0x40) {
+				if (!(v & 2)) {
+					fail("the flash is told to start with nothing");
+				}
+				fmc_changes(chip.fmc.addr & ~1023u, 1024, 45 * MS + rnd(20 * MS));
+				memset(chip.rom + chip.fmc.at, 0xFF, 1024);
+				chip.fmc.erases++;
+			}
+			chip.fmc.keys = v & 0x80 ? 0 : 2;
+		}
+		return chip.fmc.ctl | (chip.fmc.keys != 2 ? 0x80 : 0);
+	case 0x14:
+		if (write) {
+			chip.fmc.addr = v;
+		}
+		return chip.fmc.addr;
+	default:
+		return 0;
 	}
 }
 
@@ -410,6 +496,24 @@ static void events(void)
 
 /* ---------------------------------- memory -------------------------------- */
 
+/* Bits of APB2RST and APB1RST. */
+static void devices_reset(uint32_t apb2, uint32_t apb1)
+{
+	for (unsigned i = 0; i < 5; i++) {
+		if (apb2 >> (2 + i) & 1) {
+			memset(chip.gpio[i], 0, sizeof(chip.gpio[i]));
+			chip.gpio[i][0] = chip.gpio[i][1] = 0x44444444;
+		}
+	}
+	if (apb2 >> 12 & 1) {
+		memset(&chip.spi[0], 0, sizeof(chip.spi[0]));
+	}
+	if (apb1 >> 14 & 1) {
+		memset(&chip.spi[1], 0, sizeof(chip.spi[1]));
+	}
+	board_pins();
+}
+
 static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 {
 	const uint32_t offset = at & 0x3FF;
@@ -461,6 +565,9 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 				if (offset == 4 && (v & 3) == 2) {
 					clocks_check();
 				}
+				if (offset == 12 || offset == 16) {
+					devices_reset(offset == 12 ? v : 0, offset == 16 ? v : 0);
+				}
 			}
 			/* Everything that is switched on is ready at once. */
 			return offset == 0 ? (*r & 0x15010001) * 3 | (*r & ~0x3F030003u)
@@ -468,10 +575,7 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 		}
 		break;
 	case 0x40022000:
-		if (write) {
-			chip.fmc[offset / 4 % 8] = v;
-		}
-		return chip.fmc[offset / 4 % 8];
+		return fmc_access(offset, write, v);
 	case 0x40010000:
 		if (write) {
 			chip.afio[offset / 4 % 8] = v;
@@ -582,6 +686,8 @@ static void store(uint32_t at, unsigned size, uint32_t v)
 	}
 	if (at - RAM_AT < RAM_SIZE) {
 		memcpy(chip.ram + (at - RAM_AT), &v, size);
+	} else if (at - ROM_AT < ROM_SIZE) {
+		fmc_program(at, size, v);
 	} else {
 		device(at, size, true, v);
 	}
@@ -689,7 +795,7 @@ static uint32_t longer(uint32_t c)
 
 static int stack_of(uint32_t sp)
 {
-	for (int i = 0; i < 4; i++) {
+	for (int i = chip.in_boot ? 4 : 0; i < (chip.in_boot ? 5 : 4); i++) {
 		if (sp > stack[i].base && sp <= stack[i].base + stack[i].size) {
 			return i;
 		}
@@ -866,12 +972,22 @@ static uint32_t atomic(uint32_t op, uint32_t at, uint32_t v)
 
 static void step(void)
 {
-	const uint32_t pc = chip.pc, rom_at = pc - 0x08000000u;
+	/* When it starts, it sees the flash at 0. */
+	const uint32_t pc = chip.pc, rom_at = pc < ROM_SIZE ? pc : pc - ROM_AT;
 	uint32_t *slot = rom_at < ROM_SIZE ? &chip.op[rom_at / 2] : NULL;
 	uint32_t op, next = pc + 4, result;
 
 	if (!slot || pc & 1) {
 		fail("runs at %08x", pc);
+	}
+	if (chip.in_boot && rom_at >= BOOT_SIZE) {
+		chip.in_boot = false;
+		if (chip.mstatus & 8 || chip.rcu[1] & 3 || chip.rcu[6] || chip.rcu[7] || chip.fmc.keys) {
+			fail("the bootloader does not leave the chip as after a reset");
+		}
+		for (unsigned i = 0; i < 32; i++) { /* the firmware must not count on what is there */
+			chip.x[i] = i && i != 2 ? rnd(UINT32_MAX) : 0;
+		}
 	}
 	op = *slot;
 	if (!op) {
@@ -994,6 +1110,15 @@ done:
 static void run_until(uint64_t end)
 {
 	while (cycles < end) {
+		if (cycles < chip.fmc.busy_until) { /* the next instruction has to come from there */
+			const uint64_t to = chip.fmc.busy_until < end ? chip.fmc.busy_until : end;
+
+			cycles = to < chip.next_event || chip.next_event <= cycles ? to : chip.next_event;
+			if (cycles >= chip.next_event) {
+				events();
+			}
+			continue;
+		}
 		if (cycles >= chip.next_event) {
 			events();
 			if (chip.sleeps) {
@@ -1017,8 +1142,9 @@ static void reset(void)
 
 	memcpy(ram, chip.ram, sizeof(ram));
 	memset(chip.x, 0, sizeof(chip.x));
-	chip.pc = 0x08000000;
-	chip.x[2] = stack[1].base + stack[1].size;
+	chip.pc = 0;
+	chip.in_boot = true;
+	chip.fmc.ctl = chip.fmc.keys = 0;
 	chip.mstatus = 0x1800;
 	chip.mcause = chip.mil = chip.mth = chip.cfg = 0;
 	chip.mtimecmp = UINT64_MAX;
@@ -1047,14 +1173,22 @@ static void reset(void)
 static void power_up(void)
 {
 	flash_loses_power();
+	if (cycles < chip.fmc.busy_until) { /* what it was doing is half done */
+		for (uint32_t i = 0; i < chip.fmc.size; i++) {
+			const uint8_t mask = (uint8_t)rnd(256);
+			uint8_t *p = &chip.rom[chip.fmc.at + i];
+
+			*p = (uint8_t)((*p & mask) | (chip.fmc.before[i] & ~mask));
+		}
+	}
+	chip.fmc.busy_until = 0;
 	for (unsigned i = 0; i < RAM_SIZE; i++) {
 		chip.ram[i] = (uint8_t)rnd(256);
 	}
 	for (unsigned i = 0; i < sizeof(sram.data); i++) {
 		sram.data[i] = (uint8_t)rnd(256);
 	}
-	sd.on = sd.ready = false;
-	sd.clocks = sd.in_len = sd.out_len = sd.out_at = 0;
+	sd_power_up();
 	reset();
 }
 
@@ -1068,31 +1202,31 @@ static uint32_t get_le(const uint8_t *p, unsigned bytes)
 	return v;
 }
 
-/* zephyr.elf: what is in flash, and where the stacks are. Returns the size of the first. */
-static uint32_t load_firmware(const char *path)
+static uint32_t read_file(const char *directory, const char *name, uint8_t *to, uint32_t most)
 {
-	static uint8_t elf[8 << 20];
-	FILE *f = fopen(path, "rb");
-	uint32_t end = 0;
+	char path[400];
+	FILE *f;
+	size_t size;
 
-	if (!f || fread(elf, 1, sizeof(elf), f) < 52 || memcmp(elf, "\x7F""ELF\1\1", 6) || get_le(elf + 18, 2) != 243) {
-		fprintf(stderr, "%s cannot be read, or is no firmware\n", path);
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	f = fopen(path, "rb");
+	size = f ? fread(to, 1, most, f) : 0;
+	if (!size) {
+		fprintf(stderr, "%s cannot be read\n", path);
 		exit(2);
 	}
 	fclose(f);
-	memset(chip.rom, 0xFF, sizeof(chip.rom));
-	for (unsigned i = 0; i < get_le(elf + 44, 2); i++) {
-		const uint8_t *p = elf + get_le(elf + 28, 4) + i * 32;
-		const uint32_t at = get_le(p + 12, 4) - 0x08000000u, size = get_le(p + 16, 4);
+	return (uint32_t)size;
+}
 
-		if (get_le(p, 4) == 1 && size) {
-			if (at >= ROM_SIZE || size > ROM_SIZE - at) {
-				fprintf(stderr, "%s does not fit\n", path);
-				exit(2);
-			}
-			memcpy(chip.rom + at, elf + get_le(p + 4, 4), size);
-			end = at + size > end ? at + size : end;
-		}
+/* Finds out from a program's elf file where its stacks are. */
+static void find_stacks(const char *directory, const char *name)
+{
+	static uint8_t elf[8 << 20];
+
+	if (read_file(directory, name, elf, sizeof(elf)) < 52 || memcmp(elf, "\x7F""ELF\1\1", 6) || get_le(elf + 18, 2) != 243) {
+		fprintf(stderr, "%s is no firmware\n", name);
+		exit(2);
 	}
 	for (unsigned i = 0; i < get_le(elf + 48, 2); i++) {
 		const uint8_t *section = elf + get_le(elf + 32, 4) + i * 40;
@@ -1104,17 +1238,32 @@ static uint32_t load_firmware(const char *path)
 
 		for (uint32_t k = 0; k < get_le(section + 20, 4); k += 16) {
 			const uint8_t *symbol = elf + get_le(section + 16, 4) + k;
+			const char *is = names + get_le(symbol, 4);
 
 			for (unsigned n = 0; n < 4; n++) {
-				if (!strcmp(names + get_le(symbol, 4), stack[n].name)) {
+				if (!strcmp(is, stack[n].name)) {
 					stack[n].base = get_le(symbol + 4, 4);
 					stack[n].size = get_le(symbol + 8, 4);
 					stack[n].lowest = stack[n].base + stack[n].size;
 				}
 			}
+			if (!strcmp(is, "boot_stack")) {
+				stack[4].base = get_le(symbol + 4, 4);
+				stack[4].size = RAM_AT + RAM_SIZE - stack[4].base;
+				stack[4].lowest = RAM_AT + RAM_SIZE;
+			}
 		}
 	}
-	return end;
+}
+
+/* What build.sh has made: the chip's whole flash. */
+static void load_firmware(const char *directory)
+{
+	memset(chip.rom, 0xFF, sizeof(chip.rom));
+	memset(chip.op, 0, sizeof(chip.op));
+	read_file(directory, "terminal.bin", chip.rom, sizeof(chip.rom));
+	find_stacks(directory, "build_terminal/zephyr/zephyr.elf");
+	find_stacks(directory, "build_bootloader/bootloader.elf");
 }
 
 #endif

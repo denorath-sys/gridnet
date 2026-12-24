@@ -13,6 +13,9 @@ enum { WRITE_DATA = 0x00, READ_DATA = 0x40, SELECT = 0x80, READ_STATUS = 0xC0 };
 
 enum {
 	MEMORY = 0x02,
+	FONT_SIZE = 0x22,
+	FONT_X = 0x2A, /* low byte first, then the same of y */
+	MODE = 0x40,
 	BTE_CONTROL = 0x50,
 	BTE_OPERATION = 0x51,
 	BTE_SOURCE = 0x54, /* x, y, each low byte first; then the same of the destination, width, height */
@@ -210,4 +213,23 @@ void gn_display_cursor(struct gn_display *d, unsigned x, unsigned y)
 		d->y = (uint8_t)y;
 		turn_cursor(d);
 	}
+}
+
+void gn_display_say(struct gn_display *d, unsigned row, const char *text)
+{
+	const unsigned y = row * 32;
+
+	set_colour(d, BACK_COLOUR, gn_ui_palette[0].back);
+	set_colour(d, BACK_COLOUR + 3, gn_ui_palette[0].ink[0]);
+	set(d, FONT_SIZE, 0x05);
+	set(d, FONT_X, 16);
+	set(d, FONT_X + 1, 0);
+	set(d, FONT_X + 2, (uint8_t)y);
+	set(d, FONT_X + 3, (uint8_t)(y >> 8));
+	set(d, MODE, 0x80);
+	for (unsigned i = 0; i < 48 && !d->lost; i++) {
+		set(d, MEMORY, (uint8_t)(*text ? *text++ : ' '));
+		until_idle(d, MEMORY_BUSY);
+	}
+	set(d, MODE, 0);
 }

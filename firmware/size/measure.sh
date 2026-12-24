@@ -23,21 +23,8 @@ build display "base.conf;lfs.conf;sd.conf" "-DCONSOLE=1 -DFORTH=1 -DARCHIVE=1 -D
 build keyboard "base.conf;lfs.conf;sd.conf" "-DCONSOLE=1 -DFORTH=1 -DARCHIVE=1 -DUI=1 -DDISPLAY=1 -DKEYBOARD=1" &
 for job in $(jobs -p); do wait "$job"; done
 
-mkdir -p boot
-sed 's/^\(#define FF_FS_READONLY\).*/\1 1/; s/^\(#define FF_FS_MINIMIZE\).*/\1 3/; s/^\(#define FF_USE_MKFS\).*/\1 0/
-	s/^\(#define FF_FS_REENTRANT\).*/\1 0/; s/^\(#define FF_FS_NORTC\).*/\1 1/; s/^\(#define FF_FS_TINY\).*/\1 1/
-	s/^\(#define FF_USE_LFN\).*/\1 1/; s/^\(#define FF_MAX_LFN\).*/\1 64/; s/^\(#define FF_CODE_PAGE\).*/\1 437/' \
-	fatfs/include/ffconf.h > boot/ffconf.h
-cp fatfs/ff.c fatfs/ffunicode.c fatfs/include/ff.h fatfs/include/diskio.h boot/ 2>/dev/null ||
-	find fatfs -name ff.c -o -name ffunicode.c -o -name ff.h -o -name diskio.h | xargs cp -t boot
-riscv64-unknown-elf-gcc -march=rv32imac_zicsr -mabi=ilp32 -Os -msave-restore -ffunction-sections -fdata-sections \
-	-specs=picolibc.specs -nostartfiles -Wl,--gc-sections,--unresolved-symbols=ignore-all,--no-warn-rwx-segments \
-	-Iboot "-I$here/../lib/monocypher" boot/ff.c boot/ffunicode.c "$here/bootloader/bootloader.c" \
-	"$here"/../lib/monocypher/*.c -o boot/boot.elf
-
 printf '%-10s %7s %7s\n' '' flash ram
 for n in system lfs sd console forth archive ui display keyboard; do
 	printf '%-10s %7d %7d\n' $n "$(stat -c %s build_$n/zephyr/zephyr.bin)" \
 		"$(sed -n 's/^ *RAM: *\([0-9]*\) B.*/\1/p' $n.log | tail -1)"
 done
-printf '%-10s %7d\n' bootloader "$(riscv64-unknown-elf-size boot/boot.elf | awk 'NR == 2 { print $1 + $2 }')"

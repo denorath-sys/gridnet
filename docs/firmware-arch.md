@@ -10,7 +10,7 @@ GRIDNET firmware runs on the GD32VF103 (RISC-V) processor using Zephyr RTOS. The
 |---|---|
 | RTOS | Zephyr 4.1 |
 | Architecture | RISC-V 32-bit (RV32IMAC) |
-| Boot time | 0.5 s with little stored, 2.9 s with letters from 80 people, both on an emulated board and without the bootloader |
+| Boot time | 0.5 s with little stored, 2.9 s with letters from 80 people, both on an emulated board. The bootloader takes another 0.1 s |
 | Board definition | Zephyr's `longan_nano`, which has the same chip, with [`terminal.overlay`](../firmware/terminal/terminal.overlay) |
 | Filesystem | LittleFS (power-failure safe) |
 
@@ -18,10 +18,12 @@ GRIDNET firmware runs on the GD32VF103 (RISC-V) processor using Zephyr RTOS. The
 
 ```
 Power on
-  → Bootloader (Flash sector 0, never overwritten)
-      → Check microSD for gridnet_update.bin
-          Found + valid signature → flash new firmware → delete file → continue
-          Not found or invalid    → continue normally
+  → Bootloader (the first 20 KB of flash, never overwritten)
+      → Check microSD for gridnet.bin
+          Newer + valid signature → install it → continue
+          Invalid                 → say so for 5 s → continue
+          Not newer, or none      → continue
+      → Is the installed firmware complete? If not, ask for a card and wait
   → Zephyr kernel init, pins, watchdog
   → Display: "GRIDNET is starting"
   → LittleFS mount. Only an empty chip is formatted
@@ -29,7 +31,7 @@ Power on
   → The screens
 ```
 
-The bootloader does not exist yet. If the flash chip cannot be read, the display says so and the user decides.
+[`firmware/bootloader`](../firmware/bootloader/) says more about the first part. If the flash chip cannot be read, the display says so and the user decides.
 
 Planned boot screen (Commodore 64 homage — `64K RAM SYSTEM` is quoted from the C64,
 not this device's memory; the GD32VF103CBT6 has 32KB):
@@ -66,8 +68,8 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 101.1 KB of flash and 18.0 KB of RAM. That leaves 4.9 KB of flash beside
-the bootloader, for which 22 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
+**The rest fits the GD32VF103:** 101.3 KB of flash and 18.0 KB of RAM. That leaves 6.7 KB of flash beside
+the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
 
@@ -141,7 +143,7 @@ microSD (if present):
 ├── apps/             ← applications to be copied, like shop.fth
 ├── games/            ← game data
 ├── media/            ← sounds, assets
-└── gridnet_update.bin ← firmware update (checked at boot, deleted after flashing)
+└── gridnet.bin       ← firmware update (checked at boot, may stay there)
 ```
 
 ## Message Archive
@@ -278,17 +280,17 @@ so one that is passed on says nothing about its origin.
 
 ### 1. microSD Update (Primary — Recommended)
 
-1. Download `gridnet_update.bin` from GitHub releases
-2. Copy to microSD root
-3. Power off terminal, insert microSD, power on
-4. Bootloader detects file, verifies signature, flashes firmware
-5. File is deleted, device boots normally
+1. Download `gridnet.bin` from GitHub releases (there are none yet)
+2. Copy it to the microSD card's first directory (FAT16 or FAT32)
+3. Switch the Terminal off, put the card in, switch on
+4. The bootloader checks version and signature, and installs it in 8 s
 
 There is no room for a second copy of the firmware, so the new one overwrites the
-old. The file is deleted only after all of it is written: if the power fails
-before that, step 4 starts over. The signature is checked before anything is erased.
+old. If the power fails meanwhile, step 4 starts over at the next start: the card has to stay in
+until then. The signature is checked before anything is erased, and again over what was written.
+The file need not be deleted, because only a higher version than the installed one is taken.
 
-### 2. USB-C DFU Update (Secondary)
+### 2. USB-C DFU Update (planned, does not exist)
 
 **This does not work as described here.** The USB connector goes to the ESP32-C3,
 not to the GD32VF103. The ESP32-C3 would have to pass the update on.
@@ -304,17 +306,13 @@ OTA updates over the mesh network are technically possible but very slow (~hours
 
 ### Signature Verification
 
-All firmware updates are signed. The bootloader verifies the signature before flashing:
+All firmware updates are signed. The bootloader contains the public key, and
+takes nothing else than what is signed with the private key belonging to it (Ed25519). The format of the
+file is in [`boot.h`](../firmware/src/boot/boot.h).
 
-```c
-if (!verify_ed25519_signature(firmware_buf, firmware_size, PUBLIC_KEY)) {
-    bootloader_halt("Invalid signature — update rejected");
-}
-```
-
-The public key is burned into the bootloader at manufacture. Users who build their own firmware can replace the public key.
-
-This is currently the only authenticated path in the whole system.
+Users who build their own firmware get a key pair of their own from
+[`build.sh`](../firmware/terminal/build.sh), and put the bootloader made with it on their board by JTAG. Who keeps the key for
+releases is not decided.
 
 ## ESP32-C3 Co-processor
 

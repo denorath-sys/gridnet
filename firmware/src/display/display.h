@@ -47,5 +47,8 @@ void gn_display_light(struct gn_display *d, bool day, unsigned level);
 void gn_display_draw(struct gn_display *d, unsigned x, unsigned y, enum gn_look look, const uint8_t *cells, size_t len);
 /* A bar at the bottom of the cell. None if x is GN_UI_WIDTH. */
 void gn_display_cursor(struct gn_display *d, unsigned x, unsigned y);
+/* For the bootloader, which has no room for our font: with the display's own, twice as
+ * large. Row 0 to 14, 48 characters, the rest is filled up with spaces. */
+void gn_display_say(struct gn_display *d, unsigned row, const char *text);
 
 #endif

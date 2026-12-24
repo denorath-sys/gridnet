@@ -6,7 +6,7 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 
 | | |
 |---|---|
-| Flash | 101.1 KB of 128. 22 KB are reserved for the bootloader, so 4.9 KB are left |
+| Flash | 101.3 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 6.7 KB are left |
 | RAM | 18.0 KB of 32, with all stacks |
 
 | File | |
@@ -26,8 +26,13 @@ firmware/terminal/build.sh /tmp/gridnet
 
 This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`, `ninja-build`,
 `device-tree-compiler`, `gperf` and Python 3, and downloads Zephyr (600 MB). It fails if the result does not
-fit beside the bootloader. The result, `build_terminal/zephyr/zephyr.bin`, starts at the beginning of the
-flash: there is no bootloader yet. When there is one, the firmware has to be linked behind it.
+fit beside the bootloader, which it builds as well. The results:
+
+- **`gridnet.bin`**, signed, for the microSD card of a Terminal that has this bootloader.
+- **`terminal.bin`**, bootloader and firmware, for a new board: by JTAG to 0x08000000.
+
+The version is in [`release.txt`](release.txt). It has to grow, or the bootloader does not install it. About the key
+that signs it, see [`../bootloader`](../bootloader/#keys).
 
 ## Trying it without a board
 
@@ -35,12 +40,13 @@ flash: there is no bootloader yet. When there is one, the firmware has to be lin
 firmware/terminal/emulator/run.sh /tmp/gridnet
 ```
 
-This builds the firmware and an emulator, and takes about a minute. [`emulator/chip.h`](emulator/chip.h) is the
-processor with its interrupts, timer, watchdog, pins, SPI and UARTs. [`emulator/parts.h`](emulator/parts.h) is the flash
-chip, the RAM chip and an SD card. The display, the clock, the ESP32-C3 and the keyboard are the stand-ins of [`../tests`](../tests/).
+This builds the firmware, the bootloader and an emulator, and takes about a minute. [`emulator/chip.h`](emulator/chip.h) is the
+processor with its interrupts, timer, watchdog, pins, SPI, UARTs and its own flash. [`emulator/parts.h`](emulator/parts.h) is the flash
+chip and the RAM chip. The SD card, the display, the clock, the ESP32-C3 and the keyboard are the stand-ins of [`../tests`](../tests/).
 
 - **`use`** pairs, writes, copies an application from the card and runs it, takes the power from the display, loses contact to the flash chip, and lets the program hang.
 - **`full`** gets letters from 80 people, as many as there are boxes for, and starts again with them.
+- **`update`** gives the bootloader newer, older, damaged and strange firmware, cuts the power 12 times while it installs, pulls out the card, and starts with an empty chip.
 - **`cuts`** cuts the power 20 times at any moment, also while flash is being written. Every message must be there afterwards, and only once. Four of these run.
 
 What it measured. The times hold as far as the emulator's idea of the chips does:
@@ -48,8 +54,9 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 | | |
 |---|---|
 | The first start, with an empty flash chip | 0.8 s |
-| A start with little stored | 0.5 s |
+| A start with little stored | 0.6 s, of which the bootloader takes 0.1 |
 | A start with letters from 80 people | 2.9 s. It hardly depends on how many there are from each |
+| Installing newer firmware from the card | 8 s |
 | A message, from the radio to the display | 0.8 to 1.0 s |
 | Opening a conversation | 80 ms |
 | The display is back after its power was lost | 0.24 s |
@@ -71,6 +78,5 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 
 - **The first start on real hardware**, above all the display, the SD card and the timing of the ESP32-C3's restart.
 - **If power fails during the very first formatting**, the chip is neither empty nor readable. Then the user has to type `erase`, which loses nothing.
-- **The bootloader**, and the firmware's place behind it.
 - **The display stays on.** Nothing puts it to sleep in standby yet, and there is no sound.
 - **`PB9`**, which would let the ESP32-C3 start its loader, is not used yet.

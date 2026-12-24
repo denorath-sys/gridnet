@@ -30,6 +30,7 @@ hardware. See the top-level README's Project Status table.
 | [`keyboard-controller`](keyboard-controller/main.c) | The program of the CH32V203K8T6 that reads the keys |
 | [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip |
 | [`terminal`](terminal/) | That program on Zephyr, with its drivers, and an emulated Main Board to try it on |
+| [`src/boot`](src/boot/boot.h), [`bootloader`](bootloader/) | Installs signed newer firmware from the microSD card, through power cuts, and starts it |
 | Everything else below | Not started. In particular, nobody drives a radio, the ST7580 or the ESP32-C3's flash yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -59,8 +60,8 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
-The whole program of the GD32VF103 takes 101.1 KB of flash and 18.0 KB of RAM. That leaves
-4.9 KB of flash beside the bootloader ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
+The whole program of the GD32VF103 takes 101.3 KB of flash and 18.0 KB of RAM. That leaves
+6.7 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
@@ -145,7 +146,12 @@ needs `gcc-riscv64-unknown-elf` and Python 3 with `unicorn`.
 
 `src/machine` is run with stand-ins for everything around it, at random for hours of its time: the
 ESP32-C3 hangs, the display loses power, the flash chip cannot be read, the clock does not answer.
-[`terminal/emulator/run.sh`](terminal/emulator/run.sh) then runs the finished program on an emulated Main Board.
+
+`src/boot` gets cards of all kinds, byte by byte as on the wires, with firmware that is genuine, old, damaged,
+made by somebody else or exchanged while it is being installed, and with file systems full of nonsense. The power
+fails and the flash refuses to be written. Only a complete genuine firmware may ever be started.
+
+[`terminal/emulator/run.sh`](terminal/emulator/run.sh) then runs the bootloader and the finished program on an emulated Main Board.
 
 [`tools/make_font.py`](tools/make_font.py) makes the font. `make screens` makes the pictures in [`docs/screens.md`](../docs/screens.md).
 
@@ -173,6 +179,7 @@ firmware/
 ├── size/                  ← How much flash each part takes (exists)
 ├── src/
 │   ├── machine/           ← What joins the parts of the Terminal (exists)
+│   ├── boot/              ← What the bootloader decides, and reading its card (exists)
 │   ├── protocol/          ← Packet format (exists)
 │   ├── plc/               ← ST7580 driver
 │   ├── mesh/              ← Wi-Fi mesh (ESP32-C3 interface)
@@ -194,9 +201,7 @@ firmware/
 ├── tests/                 ← Host tests (exist)
 ├── keyboard-controller/   ← For the chip that reads the keys (exists)
 ├── tools/                 ← Makes the font (exists)
-└── bootloader/
-    ├── main.c             ← Bootloader (microSD + DFU update)
-    └── crypto/            ← Ed25519 signature verification
+└── bootloader/            ← The Terminal's bootloader, and signing firmware for it (exists)
 ```
 
 `src/auth/` runs on the ESP32-C3: the private key stays there, and verifying a
@@ -208,7 +213,7 @@ signature takes RAM the Terminal's main processor does not have to spare. The re
 
 - For the tests: a C compiler and Python 3
 - For the Terminal: a RISC-V GCC toolchain. [`terminal/build.sh`](terminal/build.sh) fetches Zephyr 4.1
-- Optional: OpenOCD (JTAG debug)
+- For a new board: OpenOCD and a JTAG adapter
 
 ## Contributing
 
