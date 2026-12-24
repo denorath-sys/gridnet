@@ -52,7 +52,7 @@ The user-facing device. ThinkPad-inspired clamshell form factor.
 |---|---|
 | **Processor** | GD32VF103CBT6 — RISC-V, 108MHz, 32KB RAM, 128KB Flash |
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4GHz mesh + Bluetooth 5.0 LE |
-| **Display** | 5.0" TFT LCD, 800×480, RA8875 controller (onboard SDRAM frame buffer), 256 colors, amber-tinted backlight |
+| **Display** | 5.0" TFT LCD, 800×480, RA8875 controller (onboard SDRAM frame buffer), 256 colors, white backlight; amber on black by night, black on white by day |
 | **Keyboard** | 40-key mechanical (Kailh LP), amber LED backlight, red TrackPoint |
 | **Right panel** | M1–M4 macro keys + 4×4 numeric keypad + speaker |
 | **Speaker** | 1W / 8Ω + PAM8403 amplifier |
@@ -155,7 +155,9 @@ the compliance correction.
 - **Tasks:** CHANNEL_MONITOR (0) → PLC_RX (1) → MESH_RX (2) → ROUTER (3) → KEYBOARD (4) → UI (5) → BACKGROUND (6)
 - **Filesystem:** LittleFS on 8MB Flash + microSD
 
-Boot screen (Commodore 64 homage):
+What the user sees: [`docs/screens.md`](docs/screens.md), with pictures.
+
+Boot screen (Commodore 64 homage), planned:
 ```
 **** GRIDNET OS V1.0 ****
 64K RAM SYSTEM  8192K FLASH  BLUETOOTH 5.0
@@ -321,6 +323,7 @@ gridnet/
 │   ├── channels.md            (PLC vs mesh: what each actually reaches)
 │   ├── pairing.md             (how a Terminal and its Adapter get to know each other)
 │   ├── console.md             (what the two processors of a Terminal say to each other)
+│   ├── screens.md             (what the user sees, with pictures)
 │   ├── electrical-safety.md   (CENELEC compliance)
 │   ├── plc-adapter-power.md   (adapter power architecture + EN 50065 analysis)
 │   └── plc-coupling.md        (line coupling network: AN4068 retuned for B+C)

@@ -3,7 +3,8 @@
  * Carries letters between the ESP32-C3 (src/console/screen.h) and the archive, by the
  * rules of docs/console.md, so that a power cut on either side neither loses one nor
  * sends or shows one twice. One question to the ESP32-C3 at a time is allowed; the
- * user interface asks its own whenever none is open, and this goes on afterwards.
+ * user interface asks its own whenever none is open, and this goes on
+ * afterwards, with the next gn_post_run().
  *
  *     in the callbacks of struct gn_screen:
  *             reply:  if (!gn_post_reply(&post, r, now)) { it was the user interface's }
@@ -23,7 +24,8 @@ struct gn_post_callbacks {
 	/* Seconds since whenever, 0 if the clock has not been set. */
 	uint32_t (*time)(void *ctx);
 	bool (*installed)(void *ctx, const struct gn_app_name *app);
-	/* A letter has come to this box, or one in it has changed. */
+	/* A letter has come to this box, or one in it has changed. GN_NO_BOX: in any, or
+	 * `status` has. */
 	void (*changed)(void *ctx, uint8_t box);
 	/* The archive cannot be written, or can again. Meanwhile the ESP32-C3 keeps
 	 * what arrives. */
@@ -35,6 +37,7 @@ struct gn_post {
 	struct gn_screen *screen;
 	struct gn_post_callbacks cb;
 	struct gn_status status; /* as last heard, for the user interface */
+	bool has_status;
 
 	/* Private to post.c. */
 	uint8_t news;

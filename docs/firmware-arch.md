@@ -70,9 +70,9 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 16 KB of flash and 8 KB of RAM for the
-user interface.** Zephyr, drivers, both filesystems, the console link, Forth, the archive
-and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
+**The rest fits the GD32VF103, with some 7 KB of flash and 11 KB of RAM for what is
+missing.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
+screens and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
 
@@ -133,7 +133,8 @@ LittleFS on 8MB SPI Flash:
 ```
 /lfs/
 ├── mail/             ← the message archive, see below
-├── contacts/         ← address book
+├── contacts          ← address book, 32 bytes for each of up to 96 names
+├── light             ← day or night, and the brightness of each
 ├── apps/             ← Forth applications (.fth files)
 └── config/           ← user settings
 ```
@@ -217,7 +218,7 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 - **More than 5 messages a second:** `SEND-MSG` waits. It used to be an error, and then six orders at once would have ended a shop that confirms each.
 - **An application does not learn whether its message arrived.** If that matters, let the other side answer.
 
-**For the UI task**, which is not written yet:
+**For running applications**, which the UI task cannot do yet:
 
 - The message archive keeps what arrives for each application: `gn_archive_has()` and `gn_archive_take()`. `gn_post_app_send()` sends, puts the name before it, and sends a broadcast as an ordinary `BROADCAST`, without the name.
 - A message is gone once the application has taken it. If power fails before it has stored it, it is lost. An application that confirms should store first and confirm then, as the shop in the [README](../README.md) does.
@@ -363,7 +364,7 @@ exists yet to measure:
 | MCU (GD32VF103CBT6 @108MHz, active) | 45mA |
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
-| TFT backlight (5", mid brightness) | 150mA |
+| TFT backlight (5", mid brightness; by day at full brightness it takes more) | 150mA |
 | Keyboard backlight (40× amber LED, multiplexed) | 30mA |
 | Misc (RTC, SPI flash/SRAM idle, TrackPoint, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |
@@ -412,7 +413,8 @@ that has been written yet.
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
-| Message archive | 🔄 Done and tested on a PC, an emulated RV32 and the real LittleFS ([`firmware/src/archive`](../firmware/src/archive/)); the screens for it are missing |
+| Message archive | 🔄 Done and tested on a PC, an emulated RV32 and the real LittleFS ([`firmware/src/archive`](../firmware/src/archive/)) |
+| Screens | 🔄 Messages, people, pairing: done and tested on a PC ([`firmware/src/ui`](../firmware/src/ui/)), see [`screens.md`](screens.md). Running applications is missing |
 | Forth VM | 🚧 Written and tested on a PC; the UI task that runs it is missing |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
