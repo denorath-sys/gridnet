@@ -2,6 +2,20 @@ GRIDNET — PLC/Power Board KiCad Schematic + PCB
 REV 1.0 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
+The schematic in pictures
+-------------------------
+
+| | |
+|---|---|
+| [![Mains input and coupling](pictures/schematic-1-mains.png)](pictures/schematic-1-mains.png) | [![Supplies](pictures/schematic-2-supplies.png)](pictures/schematic-2-supplies.png) |
+| [![Modem](pictures/schematic-3-modem.png)](pictures/schematic-3-modem.png) | [![Wi-Fi module](pictures/schematic-4-wifi.png)](pictures/schematic-4-wifi.png) |
+
+The copper: [top](pictures/copper-1-top.png), [inner 1, ground](pictures/copper-2-inner.png),
+[inner 2, 3.3 V and 5 V](pictures/copper-3-inner.png), [bottom](pictures/copper-4-bottom.png).
+
+`kicad_gen/build_schematic.py` says what is connected to what, and `kicad_gen/layout.py` how it is drawn.
+The drawing is refused if the two disagree. The small diamonds are KiCad's `PWR_FLAG`: "this net has a supply".
+
 What changed in REV 1.0
 ------------------------
 
