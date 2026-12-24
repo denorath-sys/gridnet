@@ -624,7 +624,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "U5": (48.0, 43.83, 0, "GD32VF103CBT6"),  # GD32VF103CBT6 MCU
 
     # --- Memory + wireless + audio (right column, x=64-96) ---
-    "Q1": (68.42, 7.22, 0, "2N7002"),        # keyboard-backlight FET
+    "Q1": (68.42, 7.22, 0, "BSS138"),        # keyboard-backlight FET
     "U10": (75.65, 7.22, 0, "PAM8403D"),     # PAM8403D amp
     "R13": (82.43, 7.22, 0, "1k"),           # audio PWM-to-analog filter resistor
     "C3": (86.94, 7.22, 0, "100nF"),         # audio PWM-to-analog filter cap
@@ -695,7 +695,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
 
     # --- Top-edge headers (display / keyboard controller / kbd backlight) ---
     "J9": (30, 76.5, 90, "RA8875_DISPLAY_MODULE"),   # display header, top edge
-    "J10": (50, 76.5, 90, "CH552G_KEYBOARD_MCU"),    # keyboard-controller header
+    "J10": (50, 76.5, 90, "KEYBOARD"),    # keyboard-controller header
     "J11": (70, 76.5, 90, "KEYBOARD_BACKLIGHT_LEDS"),  # keyboard-backlight header
 }
 

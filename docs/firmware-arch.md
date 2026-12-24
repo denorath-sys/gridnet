@@ -369,7 +369,7 @@ exists yet to measure:
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
 | TFT backlight (5", mid brightness) | 150mA |
-| Keyboard backlight (64× amber LED, multiplexed) | 30mA |
+| Keyboard backlight (65× amber LED, 0.45mA each through 3.3kΩ) | 30mA |
 | Misc (RTC, SPI flash/SRAM idle, keyboard controller, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |
 
