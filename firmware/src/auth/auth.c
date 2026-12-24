@@ -520,6 +520,31 @@ enum gn_freshness gn_auth_freshness(void *auth, const struct gn_packet *pkt)
 	return GN_NEW;
 }
 
+static bool may_take(const struct gn_auth *a, const struct gn_peer *p)
+{
+	return p && acquainted(p) ? p->taken < GN_MESSAGES_KNOWN : a->taken_by_strangers < GN_MESSAGES_STRANGERS;
+}
+
+static void take(struct gn_auth *a, struct gn_peer *p)
+{
+	if (p && acquainted(p)) {
+		p->taken++;
+	} else {
+		a->taken_by_strangers++;
+	}
+}
+
+bool gn_auth_take_broadcast(struct gn_auth *a, struct gn_addr addr)
+{
+	struct gn_peer *p = find(a, addr);
+
+	if (!may_take(a, p)) {
+		return false;
+	}
+	take(a, p);
+	return true;
+}
+
 enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *pkt)
 {
 	struct gn_auth *a = auth;
@@ -531,10 +556,7 @@ enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *
 	if (was_delivered(a, slot_of(a, p), pkt->seq)) {
 		return GN_DUPLICATE;
 	}
-	if (acquainted(p) ? p->taken >= GN_MESSAGES_KNOWN : a->taken_by_strangers >= GN_MESSAGES_STRANGERS) {
-		return GN_LATER;
-	}
-	return GN_NEW;
+	return may_take(a, p) ? GN_NEW : GN_LATER;
 }
 
 void gn_auth_message_kept(void *auth, const struct gn_packet *pkt)
@@ -545,11 +567,7 @@ void gn_auth_message_kept(void *auth, const struct gn_packet *pkt)
 	if (!p) {
 		return;
 	}
-	if (acquainted(p)) {
-		p->taken++;
-	} else {
-		a->taken_by_strangers++;
-	}
+	take(a, p);
 	remember(a, p, pkt->seq);
 	/* Right away: a recording must not become news by a power cut. */
 	if (p->flags & STORED) {

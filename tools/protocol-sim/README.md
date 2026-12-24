@@ -34,7 +34,7 @@ implementations take over, checked against the same RFC vectors.
   poisoning, per-interface costs, and asking for a route nobody offered.
 
 - **Authentication** (`gridnet_sim/auth.py`, `gridnet_sim/ed25519.py`) —
-  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.6: keys pinned on
+  [`docs/threat-model.md`](../../docs/threat-model.md) REV 0.7: keys pinned on
   first use, conflicts, tiered signing, replay protection across reboots.
 - **Limits on strangers** (`gridnet_sim/quota.py`) — the same document's D9.
 - **Encryption** (`gridnet_sim/sealing.py`) — D10: messages, app data and their
@@ -56,7 +56,7 @@ python3 -m unittest discover -s tests -v
 
 Seven scenarios are in `gridnet_sim/scenarios.py`: `basic-exchange`,
 `multihop-flood`, `routing`, `hidden-node`, `broadcast`, `store-and-forward`,
-`channel-choice`. 150 unit tests in `tests/` cover packet framing, flooding
+`channel-choice`. 156 unit tests in `tests/` cover packet framing, flooding
 loop-prevention, store-and-forward, forwarding, attacks, quotas, encryption and routing, including random topologies
 with a node dying and coming back. All are deterministic (seeded RNGs) and
 run in a few seconds.
@@ -331,6 +331,7 @@ tools/protocol-sim/
 │   ├── crc16.py             CRC16/CCITT-FALSE
 │   ├── packet.py             wire framing, encode/decode
 │   ├── medium.py              shared broadcast channel, CSMA/CA, collisions
+│   ├── inbox.py                received messages, until the Terminal fetches them
 │   ├── node.py                 forwarding, flooding, store-and-forward
 │   ├── sealing.py          X25519 and ChaCha20-Poly1305
 │   ├── routing.py              neighbours, beacons, ROUTE
@@ -338,6 +339,7 @@ tools/protocol-sim/
 │   └── simulator.py              discrete-event core
 └── tests/
     ├── test_auth.py
+    ├── test_inbox.py
     ├── test_ed25519.py
     ├── test_quota.py
     ├── test_sealing.py

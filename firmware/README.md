@@ -14,7 +14,8 @@ table.
 | [`src/auth/auth.c`](src/auth/auth.h) | Signing, encryption, whose key is whose, and what is a replay ([`docs/threat-model.md`](../docs/threat-model.md) D1–D10) |
 | [`src/storage/storage.c`](src/storage/storage.h) | Keeping all of that in flash through power cuts ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Node Storage") |
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
-| Everything else below | Not started. In particular, nobody drives the flash, transmits, or keeps received messages for the user yet |
+| [`src/inbox/inbox.c`](src/inbox/inbox.h) | Received messages, until the Terminal has fetched them |
+| Everything else below | Not started. In particular, nobody drives the flash, transmits, or talks to the Terminal yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -24,7 +25,8 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Router | 6.7 KB | 7.6 KB |
 | Node | 12.5 KB | 9.3 KB, and the router |
 | Keys and replay protection | 4.5 KB, and 24 KB of Monocypher | 30.9 KB |
-| Storage | 5.0 KB | 3.0 KB |
+| Storage | 6.0 KB | 4.9 KB |
+| Received messages | 0.7 KB | 0.2 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -70,8 +72,9 @@ packets, hours and reboots. In the whole networks, the nodes use it.
 `src/storage` runs on a simulated flash whose power fails in the middle of
 writing or erasing, more than 27,000 times, and leaves half-written sectors
 behind. After each cut, everything stored must be as it was before the operation
-or after it. In the whole networks, the nodes keep everything in it, and are
-rebooted from it.
+or after it. In the whole networks, the nodes keep everything in it, received
+messages too, and are rebooted from it. `src/inbox` is also held to the
+simulator's inbox directly, with random messages, fetches and reboots.
 
 ```bash
 make -j4 -C firmware/tests rv32
@@ -111,6 +114,7 @@ firmware/
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox
+│   ├── inbox/             ← Received messages, until fetched (exists)
 │   ├── storage/           ← The node's own log (exists), LittleFS + microSD
 │   └── channel/           ← Automatic channel switching
 ├── lib/

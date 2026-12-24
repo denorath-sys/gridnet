@@ -8,17 +8,20 @@ import unittest
 from unittest import mock
 
 from c_auth import CAuth
+from c_inbox import CInbox
 from c_node import CNode
 from c_router import HERE
 
 from gridnet_sim import auth, node
 from gridnet_sim.auth import Store
 
-SUITES = ("test_auth", "test_quota", "test_routing", "test_forwarding", "test_flooding", "test_store_and_forward")
+SUITES = ("test_auth", "test_quota", "test_routing", "test_forwarding", "test_flooding", "test_store_and_forward",
+          "test_inbox")
 INSIDE = {  # these look at the Python tables, or change how the Python node works
     "test_strangers_cannot_fill_memory", "test_bounded", "test_a_stranger_changing_its_story_cannot_fill_memory",
     "test_only_so_many_questions_are_remembered", "test_a_stranger_cannot_fill_the_routing_table",
     "test_many_people_far_away_can_each_get_a_key",
+    "test_a_broadcast_is_shown_even_if_it_cannot_be_kept",
 }
 
 
@@ -62,7 +65,7 @@ class Drop:
                  station=None):
         self.sim, self.address, self.id = sim, address, station or str(address)
         self.store = store or Store(secret=hashlib.sha256(f"gridnet-sim {self.id}".encode()).digest())
-        self.inbox, self.trust = [], {}
+        self.inbox, self.trust, self.terminal = [], {}, True
         draws = random.Random(int.from_bytes(address.to_bytes(), "big"))
         self._wakes = None
         self.c = CNode(address, self.store, lambda: round(sim.now * 1000),
@@ -70,6 +73,7 @@ class Drop:
                        lambda medium, frame, wanted: medium.transmit(sim, self.id, frame, still_wanted=wanted),
                        lambda medium, size: medium.airtime(bytes(size)) * 1e6, self._show, CAuth)
         self.auth, self.router = self.c.auth, RouterView(self)
+        self.waiting, self._relayed = CInbox(self.auth, self._arrived), {}
         self.plc_medium, self.wifi_medium = plc_medium, wifi_medium
         for medium in (plc_medium, wifi_medium):
             if medium is not None:
@@ -89,9 +93,27 @@ class Drop:
         return self.keep(pkt, trust)
 
     def keep(self, pkt, trust):
+        taken = self.waiting.deliver(pkt, trust)
+        if self.terminal:
+            self.fetch()
+        return taken
+
+    def _arrived(self, pkt, trust, number):
+        self._relayed[pkt.src, pkt.seq] = pkt.relayed  # a test asks; the inbox does not keep it
+        if self.terminal and not number:
+            self._have(pkt, trust)
+
+    def _have(self, pkt, trust):
         self.inbox.append(pkt)
         self.trust[pkt.key()] = trust
-        return True
+
+    def fetch(self):
+        while (msg := self.waiting.next()) is not None:
+            number, src, seq, kind, text, trust, _, _ = msg
+            dst = node.BROADCAST if kind == node.MessageType.BROADCAST else self.address
+            pkt = node.Packet(src=src, dst=dst, seq=seq, type=kind, payload=text)
+            self._have(pkt.as_relayed() if self._relayed.get((src, seq)) else pkt, trust)
+            assert self.waiting.remove(number)
 
     def _wake_later(self):
         due = self.c.next_due() / 1000
