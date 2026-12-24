@@ -1958,7 +1958,7 @@
 		)
 	)
 
-	(symbol "GD32VF103CCT6"
+	(symbol "GD32VF103CBT6"
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
@@ -1966,7 +1966,7 @@
 			(at -16.51 35.56 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "GD32VF103CCT6"
+		(property "Value" "GD32VF103CBT6"
 			(at -16.51 38.1 0)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -1978,11 +1978,11 @@
 			(at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Description" "GigaDevice RISC-V MCU, LQFP48, 256KB Flash/32KB RAM -- pinout verified against the real GD32VF103 datasheet (Rev1.6) Figure 2-4 'GD32VF103Cx LQFP48 pinouts', which matches the STM32F103C8/CB-compatible arrangement pin-for-pin — CUSTOM SYMBOL, generic rectangle body"
+		(property "Description" "GigaDevice RISC-V MCU, LQFP48, 128KB Flash/32KB RAM -- pinout verified against the real GD32VF103 datasheet (Rev1.6) Figure 2-4 'GD32VF103Cx LQFP48 pinouts', which matches the STM32F103C8/CB-compatible arrangement pin-for-pin — CUSTOM SYMBOL, generic rectangle body"
 			(at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(symbol "GD32VF103CCT6_0_1"
+		(symbol "GD32VF103CBT6_0_1"
 		(rectangle
 			(start -16.51 33.02)
 			(end 16.51 -33.02)
@@ -1990,7 +1990,7 @@
 			(fill (type background))
 		)
 		)
-		(symbol "GD32VF103CCT6_1_1"
+		(symbol "GD32VF103CBT6_1_1"
 			(pin power_in line
 				(at -19.05 29.21 0)
 				(length 2.54)
@@ -2324,7 +2324,7 @@
 			(pin bidirectional line
 				(at 19.05 6.350000000000001 180)
 				(length 2.54)
-				(name "PA13/SWDIO"
+				(name "PA13/JTMS"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "34"
@@ -2354,7 +2354,7 @@
 			(pin bidirectional line
 				(at 19.05 -1.2699999999999996 180)
 				(length 2.54)
-				(name "PA14/SWCLK"
+				(name "PA14/JTCK"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "37"

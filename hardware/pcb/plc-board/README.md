@@ -1,6 +1,13 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 0.8 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 0.9 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
+
+What changed in REV 0.9
+------------------------
+
+**The ESP32-C3's `IO2` got a pull-up** (`R21`, 10k). The pin must be high for
+the module to start, and it floated. Added without touching other copper; 68
+parts, DRC 0 violations and 0 unconnected, ERC 0 errors.
 
 What changed in REV 0.8
 ------------------------

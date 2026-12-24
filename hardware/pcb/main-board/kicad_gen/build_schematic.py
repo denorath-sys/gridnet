@@ -3,7 +3,7 @@ schematic, wired per the net plan in this directory's README.md.
 
 Layout (left to right across an A3 sheet): power tree, MCU + clock/reset,
 memory + RTC + microSD, wireless module, then a column of off-board
-connectors (display, keyboard, speaker, SWD, battery).
+connectors (display, keyboard, speaker, JTAG, battery).
 """
 
 from __future__ import annotations
@@ -143,10 +143,10 @@ def build() -> Schematic:
     sch.net(ldo_rf, "2", "+3V3_RF")
 
     # ------------------------------------------------------------------ #
-    # MCU: crystal, reset, boot straps, SWD header
+    # MCU: crystal, reset, boot straps, JTAG header
     # ------------------------------------------------------------------ #
 
-    mcu = sch.place("gridnet_parts:GD32VF103CCT6", "U", "GD32VF103CCT6", 190, 90, ref="U5")
+    mcu = sch.place("gridnet_parts:GD32VF103CBT6", "U", "GD32VF103CBT6", 190, 90, ref="U5")
     sch.net(mcu, "24", "+3V3_MCU")
     sch.net(mcu, "36", "+3V3_MCU")
     sch.net(mcu, "48", "+3V3_MCU")
@@ -162,8 +162,8 @@ def build() -> Schematic:
     sch.net(mcu, "6", "OSC_OUT")
     sch.net(xtal, "1", "OSC_IN")
     sch.net(xtal, "2", "OSC_OUT")
-    xtal_c1 = sch.place("Device:C", "C", "20pF", 155, 115, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C1")
-    xtal_c2 = sch.place("Device:C", "C", "20pF", 175, 115, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C2")
+    xtal_c1 = sch.place("Device:C", "C", "30pF", 155, 115, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C1")
+    xtal_c2 = sch.place("Device:C", "C", "30pF", 175, 115, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C2")
     sch.net(xtal_c1, "1", "OSC_IN")
     sch.power_pin(xtal_c1, "2", "GND")
     sch.net(xtal_c2, "1", "OSC_OUT")
@@ -194,17 +194,25 @@ def build() -> Schematic:
     sch.net(boot1_r, "1", "BOOT1")
     sch.power_pin(boot1_r, "2", "GND")
 
-    swd = sch.place(
-        "Connector_Generic:Conn_01x04", "J", "SWD_DEBUG", 222, 105,
-        footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+    # JTAG, not SWD: the GD32VF103 is a RISC-V part and has no two-wire debug
+    # port (datasheet 3.21, user manual 10.2). NJTRST is optional and has a
+    # pull-up inside.
+    jtag = sch.place(
+        "Connector_Generic:Conn_01x07", "J", "JTAG_DEBUG", 222, 105,
+        footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x07_P2.54mm_Vertical",
         ref="J4",
     )
-    sch.net(swd, "1", "+3V3_MCU")
-    sch.net(swd, "2", "SWDIO")
-    sch.net(swd, "3", "SWCLK")
-    sch.power_pin(swd, "4", "GND")
-    sch.net(mcu, "34", "SWDIO")  # PA13
-    sch.net(mcu, "37", "SWCLK")  # PA14
+    sch.net(jtag, "1", "+3V3_MCU")
+    sch.net(jtag, "2", "JTMS")
+    sch.net(jtag, "3", "JTCK")
+    sch.net(jtag, "4", "JTDI")
+    sch.net(jtag, "5", "JTDO")
+    sch.net(jtag, "6", "NRST")
+    sch.power_pin(jtag, "7", "GND")
+    sch.net(mcu, "34", "JTMS")  # PA13
+    sch.net(mcu, "37", "JTCK")  # PA14
+    sch.net(mcu, "38", "JTDI")  # PA15
+    sch.net(mcu, "39", "JTDO")  # PB3
 
     # ------------------------------------------------------------------ #
     # Memory (SPI1: PA5=SCK, PA6=MISO, PA7=MOSI) + RTC (I2C1: PB6=SCL, PB7=SDA)
@@ -238,13 +246,15 @@ def build() -> Schematic:
     sch.net(sram, "7", "+3V3_MCU")  # ~HOLD
 
     sdcard = sch.place(
-        "Connector:Micro_SD_Card", "J", "MICROSD", 260, 120,
+        "Connector:Micro_SD_Card_Det2", "J", "MICROSD", 260, 120,
         footprint_override="Connector_Card:microSD_HC_Molex_104031-0811",
         ref="J5",
     )
     sch.net(sdcard, "4", "+3V3_MCU")
     sch.power_pin(sdcard, "6", "GND")
-    sch.net(sdcard, "1", "SD_CS")
+    # In SPI mode the card's chip select is DAT3, pin 2. Pin 1 is DAT2, unused.
+    sch.net(sdcard, "2", "SD_CS")
+    sch.power_pin(sdcard, "11", "GND")  # the socket's metal shell
     sch.net(sdcard, "5", "SPI1_SCK")
     sch.net(sdcard, "3", "SPI1_MOSI")
     sch.net(sdcard, "7", "SPI1_MISO")
@@ -317,6 +327,10 @@ def build() -> Schematic:
     sch.net(esp, "23", "ESP_IO9")
     sch.net(boot_r, "1", "ESP_IO9")
     sch.net(boot_r, "2", "+3V3_RF")
+    # The MCU can hold IO9 low (open drain, like EN) while it restarts the
+    # module: the module then starts its loader on USART1 and can be given new
+    # firmware even if the old one no longer starts.
+    sch.net(mcu, "46", "ESP_IO9")  # PB9
 
     sch.net(mcu, "30", "USART1_TX")  # PA9
     sch.net(mcu, "31", "USART1_RX")  # PA10
@@ -340,7 +354,7 @@ def build() -> Schematic:
     sch.net(mcu, "27", "SPI2_MISO")  # PB14
     sch.net(mcu, "28", "SPI2_MOSI")  # PB15
     sch.net(mcu, "25", "DISP_CS")    # PB12
-    sch.net(mcu, "38", "DISP_RESET")  # PA15
+    sch.net(mcu, "19", "DISP_RESET")  # PB1
     sch.net(mcu, "2", "DISP_INT")    # PC13
 
     disp_conn = sch.place(
@@ -357,8 +371,8 @@ def build() -> Schematic:
     sch.net(disp_conn, "7", "DISP_RESET")
     sch.net(disp_conn, "8", "DISP_INT")
 
-    sch.net(mcu, "39", "USART2_TX")  # PB3
-    sch.net(mcu, "40", "USART2_RX")  # PB4
+    sch.net(mcu, "21", "USART2_TX")  # PB10
+    sch.net(mcu, "22", "USART2_RX")  # PB11
     kbd_conn = sch.place(
         "Connector_Generic:Conn_01x04", "J", "CH552G_KEYBOARD_MCU", 415, 75,
         footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
@@ -462,6 +476,7 @@ def build() -> Schematic:
         ("C30", "1uF", "AMP_VREF", C0603),    # U10 VREF
         ("C32", "22uF", "+5V", C0805),        # U10
         ("C33", "10uF", "+3V3_MCU", C0805),   # J9, the display
+        ("C34", "100nF", "NRST", C0603),      # U5 reset pin, against glitches
     ]
     for i, (ref, value, net, footprint) in enumerate(supply_caps):
         symbol = "Device:C_Polarized" if footprint == TANT_B else "Device:C"
@@ -473,20 +488,59 @@ def build() -> Schematic:
         sch.power_pin(cap, "2", "GND")
 
     # ------------------------------------------------------------------ #
+    # Levels that must not float while the processors start
+    # ------------------------------------------------------------------ #
+
+    R0603 = "Resistor_SMD:R_0603_1608Metric"
+    pulls = [
+        # Boot pins of the ESP32-C3: IO2 must be high for any start, IO8 for
+        # its loader (datasheet, "Boot Configurations"). Neither has a pull-up
+        # inside.
+        ("R18", "10k", "ESP_IO2", "+3V3_RF"),
+        ("R19", "10k", "ESP_IO8", "+3V3_RF"),
+        # Nothing on the shared bus may be selected before the firmware runs.
+        ("R20", "10k", "FLASH_CS", "+3V3_MCU"),
+        ("R21", "10k", "SRAM_CS", "+3V3_MCU"),
+        ("R22", "10k", "SD_CS", "+3V3_MCU"),
+        # Off until the firmware says otherwise: keyboard light, amplifier.
+        ("R23", "100k", "KBD_BACKLIGHT_PWM", "GND"),
+        ("R24", "100k", "AUDIO_SHDN", "GND"),
+    ]
+    for i, (ref, value, net, level) in enumerate(pulls):
+        pull = sch.place("Device:R", "R", value, 60 + 20 * i, 350, footprint_override=R0603, ref=ref)
+        sch.net(pull, "1", net)
+        if level == "GND":
+            sch.power_pin(pull, "2", "GND")
+        else:
+            sch.net(pull, "2", level)
+    sch.net(esp, "5", "ESP_IO2")
+    sch.net(esp, "22", "ESP_IO8")
+
+    # Static discharge on the USB connector goes to ground here instead of
+    # into the ESP32-C3.
+    esd = sch.place("Power_Protection:USBLC6-2SC6", "U", "USBLC6-2SC6", 230, 350, footprint_override="Package_TO_SOT_SMD:SOT-23-6", ref="U11")
+    sch.net(esd, "1", "USB_DN")
+    sch.net(esd, "6", "USB_DN")
+    sch.net(esd, "3", "USB_DP")
+    sch.net(esd, "4", "USB_DP")
+    sch.power_pin(esd, "2", "GND")
+    sch.power_pin(esd, "5", "VBUS")
+
+    # ------------------------------------------------------------------ #
     # Explicitly-unused pins -- extra MCU GPIOs and peripheral features this
     # design doesn't wire up (yet). Marked no_connect rather than left
     # dangling, so ERC's pin_not_connected check reflects "intentionally
     # unused" instead of "might be a wiring bug".
     # ------------------------------------------------------------------ #
 
-    for p in ("3", "4", "13", "18", "19", "21", "22", "32", "33", "46"):
-        sch.no_connect(mcu, p)  # PC14/PC15/PA3/PB0/PB1/PB10/PB11/PA11/PA12/PB9
-    for p in ("2", "8", "9"):
-        sch.no_connect(sdcard, p)  # DAT3/CD, DAT1, SHIELD -- 1-bit SPI mode only
+    for p in ("3", "4", "13", "18", "32", "33", "40"):
+        sch.no_connect(mcu, p)  # PC14/PC15/PA3/PB0/PA11/PA12/PB4
+    for p in ("1", "8", "9", "10"):
+        sch.no_connect(sdcard, p)  # DAT2, DAT1 -- not used in SPI mode; card-detect switch
     for p in ("1", "3", "4"):
         sch.no_connect(rtc, p)  # 32KHZ, ~INT/SQW, ~RST -- not used by firmware yet
-    for p in ("12", "13", "5", "6", "18", "19", "20", "21", "22", "16"):
-        sch.no_connect(esp, p)  # IO0/BOOT_SEL through IO8, IO10 -- spare GPIOs
+    for p in ("12", "13", "6", "18", "19", "20", "21", "16"):
+        sch.no_connect(esp, p)  # IO0, IO1, IO3 to IO7, IO10 -- spare GPIOs
     for p in ("10", "14", "16"):
         sch.no_connect(amp, p)  # INR/ROUT-/ROUT+ -- mono design, right channel unused
     sch.no_connect(boost, "1")  # IP5306 VIN -- unused, charging handled separately by U1 (MCP73831)

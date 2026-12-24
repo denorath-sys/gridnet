@@ -1,13 +1,13 @@
 GRIDNET — Main Board KiCad Schematic
-REV 1.0 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.1 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
 
 A KiCad 9 schematic (`main-board.kicad_sch`) for the Main Board, covering
 the full circuit from hardware/bom.md's "Board 2" line items: USB-C power
-input, Li-ion charge/boost/regulation, the GD32VF103CCT6 MCU with clock/
-reset/boot/SWD, SPI flash + SRAM + microSD + RTC, the ESP32-C3-MINI-1U
+input, Li-ion charge/boost/regulation, the GD32VF103CBT6 MCU with clock/
+reset/boot/JTAG, SPI flash + SRAM + microSD + RTC, the ESP32-C3-MINI-1U
 wireless module, and the off-board connectors for the display, keyboard
 controller, keyboard backlight, and speaker. There is no antenna path on
 this board and no RF net — see "The antenna path never touched the board".
@@ -18,7 +18,12 @@ layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
 
-REV 1.0 repairs the power supplies, which could not have worked: the 5V
+REV 1.1 is the same check for the rest of the board: the SD card, the
+keyboard and the debug port were wired to pins that cannot do the job, and
+the ESP32-C3 might not have started. See "The signals, read against the
+datasheets". Routed again.
+
+REV 1.0 repaired the power supplies, which could not have worked: the 5V
 chip had no ground, and nearly all capacitors were missing. See "The power
 section, read against the datasheets". The board was routed again for it.
 
@@ -74,6 +79,54 @@ across the sheet); the PCB script places real footprints using each
 part's actual courtyard geometry (measured via `pcbnew`, not guessed) so
 placement is collision-free from the start. `kicad_gen/route.sh` drives
 the whole sequence end to end; see "Regenerating / validating" below.
+
+The signals, read against the datasheets
+----------------------------------------
+
+Every net that REV 1.0 did not cover, checked against the makers' datasheets.
+
+| What was wrong | Effect | Now |
+|---|---|---|
+| **MCU part number.** `GD32VF103CCT6` with 256KB flash is not in the datasheet's list; the family ends at 128KB | Could not be bought | `GD32VF103CBT6`: 128KB flash, 32KB RAM, same package and pins |
+| **SD card.** `/SD_CS` went to the socket's pin 1, `DAT2`. In SPI mode the chip select is `DAT3`, pin 2 | The card never answers | Pin 2 |
+| **Keyboard.** `/USART2_TX` and `/USART2_RX` were on `PB3` and `PB4`, which have no UART | No keyboard | `PB10` and `PB11`, the pins of USART2 |
+| **Debug port.** `J4` was a two-wire SWD header. The GD32VF103 is RISC-V and has only JTAG; two of its pins were used for the display and the keyboard | No debugger, no programming through `J4` | `J4` has 7 pins: 3V3, TMS, TCK, TDI, TDO, NRST, GND |
+| **ESP32-C3 start.** `IO2` must be high to start, `IO8` to load firmware. Both floated | Might not start, depending on noise | `R18`, `R19` 10k pull-ups |
+| **Crystal.** Two 20pF capacitors suit a 15pF crystal; the usual 8MHz HC49 is a 20pF one | Clock slightly fast | 30pF, from the datasheet's 2 x (CL - 5pF), and `hardware/bom.md` names the crystal's load |
+
+Added at the same time, because the board had to be routed again:
+
+- `R20`–`R22`: pull-ups on the three chip selects of the shared bus. Winbond
+  asks for one, and no chip may be selected before the firmware runs.
+- `R23`, `R24`: the keyboard light and the amplifier stay off until then.
+- `C34`: 100nF at the MCU's reset pin.
+- `C1` and `C2` now sit at the two ends of the crystal. `C1` was at the wrong
+  end, 13mm from the pin it loads.
+- `U11` (USBLC6-2SC6): static discharge on the USB connector goes to ground.
+- The SD socket's metal shell is grounded.
+- `PB9` to the ESP32-C3's `IO9`. Held low (open drain) while `PB8` restarts
+  the module, it starts the module's loader on the link between the two
+  processors. The MCU can so replace firmware that no longer starts.
+
+Checked and right: flash, SRAM, clock and its battery, both SPI buses, I2C,
+the link to the ESP32-C3, USB and its CC resistors, display connector, FET,
+speaker, boot pins of the MCU.
+
+To know when building the parts outside this board:
+
+- The keyboard light gets 3.3V through `J11` without a resistor. **The
+  resistors belong on the LED board.**
+- No analogue input is brought out for the TrackPoint. The keyboard controller
+  has to read it and send it over the same UART.
+- The nets are named after the usual STM32 names. In GigaDevice's documents
+  `USART1` is `USART0`, `SPI1` is `SPI0`, `SPI2` is `SPI1` and `I2C1` is
+  `I2C0`. `USART2` is the exception: it already is GigaDevice's name.
+- `/AUDIO_PWM` is on `PA4`. That pin has no timer but a real
+  digital-to-analogue converter, which is better; the filter behind it does no
+  harm.
+
+Read for this: GD32VF103 datasheet Rev 1.0 and user manual V1.0,
+ESP32-C3-MINI-1 v1.7, W25Q64JV, 23LC1024 DS20005142C.
 
 The power section, read against the datasheets
 ----------------------------------------------
@@ -452,7 +505,7 @@ three had wrong pin numbers and have been corrected in
 | Part | Confidence | Why |
 |---|---|---|
 | `23LC1024` | Verified | Checked against Microchip's real 23A1024/23LC1024 datasheet (DS20005142C) — all 8 pins were already correct, no changes needed |
-| `GD32VF103CCT6` | Verified, was wrong | Checked against GigaDevice's real GD32VF103 datasheet (Rev1.6), Figure 2-4 "GD32VF103Cx LQFP48 pinouts" — **35 of 48 pins (14-48) were numbered wrong** and have been corrected; see below |
+| `GD32VF103CBT6` | Verified, was wrong | Checked against GigaDevice's real GD32VF103 datasheet (Rev1.6), Figure 2-4 "GD32VF103Cx LQFP48 pinouts" — **35 of 48 pins (14-48) were numbered wrong** and have been corrected; see below |
 | `ESP32-C3-MINI-1U` | Verified, was wrong | Checked against Espressif's real datasheet (v2.2) Table 3-1 — **nearly all pin numbers were wrong** (the symbol had numbered its 19 signal pins 1-19 sequentially; the real module is 53 pins with GND/NC scattered through that range) and have been corrected; the placeholder WROOM-02U footprint has also since been replaced with the real MINI-1U footprint, see "Real ESP32-C3-MINI-1U footprint" below |
 | `IP5306` | Verified, was wrong | Checked against Injoinic's real IP5306 datasheet (V1.3) — **all 8 pins were numbered wrong**, `LED3` and `SW` were missing from the symbol entirely, and two `GND` pins were invented that don't exist (the real part's only ground is the exposed PowerPAD); corrected, see below |
 
@@ -463,7 +516,7 @@ Each part's real pinout was pulled from its primary-source datasheet (not
 a summary site) and compared pin-by-pin against what the generated
 symbol had. Three of the four were substantially wrong:
 
-- **GD32VF103CCT6.** Pins 1-13 were already correct. From pin 14 on,
+- **GD32VF103CBT6** (called CCT6 until REV 1.1). Pins 1-13 were already correct. From pin 14 on,
   the symbol had inserted `VSS_1`/`VDD_1` two positions early, shifting
   every following pin by +2 (and a second such insertion at pins 37-38
   shifted the rest further) — the net effect: 35 of 48 pins named the
@@ -594,7 +647,8 @@ spell out)
   DS3231SN, the footprint/ordering part number differs but the schematic
   pinout is unaffected (compatible pin function set).
 - **USB D+/D- routed to the ESP32-C3's native USB (IO18/IO19), not the
-  MCU.** The GD32VF103 has no native USB peripheral, so DFU-over-USB (per
+  MCU.** The GD32VF103 has a USB port of its own (`PA11`/`PA12`), left
+  unused here, so DFU-over-USB (per
   docs/firmware-arch.md) has to come through the ESP32-C3 module instead.
   This is a design assumption, not a documented requirement — confirm it
   matches the intended firmware update path before relying on it.
@@ -623,9 +677,9 @@ Net plan (high level)
   boost -> +5V -> two AMS1117-3.3 rails: +3V3_MCU (MCU + all digital
   logic) and +3V3_RF (ESP32-C3 module, kept separate for RF supply
   cleanliness).
-- **MCU (GD32VF103CCT6):** 8MHz crystal on OSC_IN/OSC_OUT, NRST with pull-up
-  + reset button, BOOT0 pull-down + override jumper, BOOT1 pull-down, SWD
-  header (SWDIO/SWCLK/+3V3_MCU/GND).
+- **MCU (GD32VF103CBT6):** 8MHz crystal on OSC_IN/OSC_OUT, NRST with pull-up
+  + reset button, BOOT0 pull-down + override jumper, BOOT1 pull-down, JTAG
+  header.
 - **SPI1** (SCK/MISO/MOSI shared bus): W25Q64JVSSIQ flash (FLASH_CS),
   23LC1024 SRAM (SRAM_CS), microSD (SD_CS).
 - **I2C1:** DS3231M RTC (SCL/SDA, 4.7k pull-ups each), with its own CR2032
@@ -634,7 +688,7 @@ Net plan (high level)
 - **SPI2:** MCU <-> RA8875 display module header (SCK/MISO/MOSI/CS/RESET/
   INT).
 - **USART2:** MCU <-> CH552G keyboard-controller header.
-- **PWM outputs:** KBD_BACKLIGHT_PWM (via 2N7002 low-side switch, drives
+- **Outputs:** KBD_BACKLIGHT_PWM (via 2N7002 low-side switch, drives
   external LED array) and AUDIO_PWM (via an RC filter into PAM8403D's
   audio input).
 - Every otherwise-unused MCU/ESP32/RTC/microSD/amplifier pin is explicitly
@@ -665,7 +719,8 @@ Current ERC result (after the datasheet-verification pin fixes, the
 IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
 connectors, and adding the reset line): **499 violations, 0 errors.**
-REV 1.0 adds 29 parts and their share of the first two kinds: now **678**.
+REV 1.0 adds 29 parts and their share of the first two kinds: 678. REV 1.1
+adds 9 more: now **738**.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
@@ -712,8 +767,8 @@ Current DRC result (routed and poured board): **0 violations, 0
 unconnected items** — clean at every severity, including the
 `drill_out_of_range` warnings that dogged earlier revisions (those
 traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
-away with the real footprint). 77 footprints, 90 nets, 1042 tracks, 265
-vias, both GND pours filled (F.Cu 6260mm², B.Cu 6894mm²).
+away with the real footprint). 86 footprints, 90 nets, 1141 tracks, 272
+vias, both GND pours filled (F.Cu 6264mm², B.Cu 6946mm²).
 
 REV 1.0 is a full `route.sh` run: with 29 new parts there was no point in
 keeping the old copper. `place_reference_texts()` now also moves designators

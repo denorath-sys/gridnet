@@ -150,7 +150,7 @@ cryptography, more if it has to erase flash.
 
 ## When the ESP32-C3 hangs
 
-Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain, low for at least 10 ms ([`hardware/pcb/main-board/README.md`](../hardware/pcb/main-board/README.md)). A restart loses nothing that was confirmed, because the storage survives a power cut at any moment, and the screen side starts again with the next `HELLO`.
+Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain, low for at least 10 ms ([`hardware/pcb/main-board/README.md`](../hardware/pcb/main-board/README.md)). Since REV 1.1 it can also hold `IO9` low with `PB9`, open drain, during that restart; the ESP32-C3 then starts its own loader instead of the firmware. A restart loses nothing that was confirmed, because the storage survives a power cut at any moment, and the screen side starts again with the next `HELLO`.
 
 - Pull it when the screen side reports silence (`silent()` in `screen.h`).
 - If the silence goes on, wait longer before each further pull. A module that never gets to finish starting is worse than a silent one.

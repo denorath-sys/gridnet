@@ -258,6 +258,12 @@ def build() -> Schematic:
     sch.net(esp, "23", "ESP_IO9")
     sch.net(boot_r, "1", "ESP_IO9")
     sch.net(boot_r, "2", "+3V3")
+    # IO2 must be high for the module to start at all (datasheet, "Boot
+    # Configurations"), and it has no pull-up inside.
+    io2_r = sch.place("Device:R", "R", "10k", 230, 40, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R21")
+    sch.net(esp, "5", "ESP_IO2")
+    sch.net(io2_r, "1", "ESP_IO2")
+    sch.net(io2_r, "2", "+3V3")
 
     ldo = sch.place("Regulator_Linear:AMS1117-3.3", "U", "AMS1117-3.3", 175, 55, ref="U3")
     sch.power_pin(ldo, "3", "+5V")
@@ -291,8 +297,8 @@ def build() -> Schematic:
     sch.net(esp, "21", "ST_T_REQ")   # IO7
 
     sch.net(esp, "22", "WIFI_LED_GPIO")  # IO8, sinks current to light WIFI_LED (active-low)
-    for p in ("12", "13", "16", "5", "6"):
-        sch.no_connect(esp, p)  # IO0/BOOT_SEL, IO1, IO10, IO2, IO3 -- spare GPIOs
+    for p in ("12", "13", "16", "6"):
+        sch.no_connect(esp, p)  # IO0, IO1, IO10, IO3 -- spare GPIOs
     for p in ("26", "27"):
         sch.no_connect(esp, p)  # IO18/USB_D-, IO19/USB_D+ -- no USB connector on this board
 

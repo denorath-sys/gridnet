@@ -31,7 +31,7 @@ Power on
 ```
 
 Boot screen (Commodore 64 homage — `64K RAM SYSTEM` is quoted from the C64,
-not this device's memory; the GD32VF103CCT6 has 32KB):
+not this device's memory; the GD32VF103CBT6 has 32KB):
 
 ```
 **** GRIDNET OS V1.0 ****
@@ -263,7 +263,7 @@ exists yet to measure:
 
 | Component | Current |
 |---|---|
-| MCU (GD32VF103CCT6 @108MHz, active) | 45mA |
+| MCU (GD32VF103CBT6 @108MHz, active) | 45mA |
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
 | TFT backlight (5", mid brightness) | 150mA |

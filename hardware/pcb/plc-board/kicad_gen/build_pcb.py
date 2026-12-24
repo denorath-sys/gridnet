@@ -278,6 +278,8 @@ REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
     "C18": (0.0, -2.86),
     "C19": (0.0, -4.7),
     "C20": (-3.36, 0.0),
+    "R21": (1.43, -2.95),
+    "C22": (1.43, -3.0),
     "C21": (3.36, 0.0),
 }
 
@@ -1389,6 +1391,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R4": (86.0, 18.77, 0, "10k"),          # EN pull-up
     "R5": (73.0, 31.77, 0, "10k"),          # IO9/BOOT pull-up
     "C18": (82.75, 20.25, 180, "1uF"),      # EN delay
+    "R21": (88.5, 18.25, 90, "10k"),        # IO2 pull-up, for the start
     "C22": (90.25, 19.5, 90, "100nF"),      # U2 supply
     "C21": (92.25, 19.25, 90, "10uF"),      # U2 supply
     "R9": (90.5, 64.78, 0, "5.1k"),         # USB-C CC1 pull-down

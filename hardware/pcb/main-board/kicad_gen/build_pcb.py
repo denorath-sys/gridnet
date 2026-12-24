@@ -559,7 +559,7 @@ def add_board_outline(board: "pcbnew.BOARD") -> None:
 #     (these route up into the clamshell's lid/base)
 #   - right edge: microSD card slot
 #   - bottom edge: speaker header
-#   - center: MCU with crystal/reset/boot/SWD around it
+#   - center: MCU with crystal/reset/boot/JTAG around it
 #   - center-right: SPI flash/SRAM + RTC (near the MCU's SPI1/I2C1 pins)
 #   - lower-right: ESP32-C3 module (its antenna leaves on a cable from the
 #     module's own jack, so no antenna connector is placed on the board)
@@ -615,13 +615,13 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R7": (45.46, 5.07, 0, "10k"),           # BOOT0 pull-down
     "J3": (50.26, 5.07, 0, "BOOT0_OVERRIDE_JUMPER"),  # BOOT0 override jumper
     "R8": (45.46, 15.25, 0, "10k"),          # BOOT1 pull-down
-    "J4": (50.26, 15.25, 0, "SWD_DEBUG"),    # SWD debug header
+    "J4": (56.0, 12.5, 0, "JTAG_DEBUG"),     # JTAG debug header
     "R6": (42.48, 26.12, 0, "10k"),          # NRST pull-up
     "SW2": (50.25, 26.12, 0, "RESET"),       # RESET button
     "Y1": (43.49, 34.28, 0, "8MHz"),         # crystal, right next to the MCU
-    "C1": (53.27, 34.28, 0, "20pF"),         # crystal load cap 1
-    "C2": (57.78, 34.28, 0, "20pF"),         # crystal load cap 2
-    "U5": (48.0, 43.83, 0, "GD32VF103CCT6"),  # GD32VF103CCT6 MCU
+    "C1": (35, 34.25, 180, "30pF"),          # crystal load cap, at the OSC_IN end
+    "C2": (52, 34.25, 0, "30pF"),            # crystal load cap, at the OSC_OUT end
+    "U5": (48.0, 43.83, 0, "GD32VF103CBT6"),  # GD32VF103CBT6 MCU
 
     # --- Memory + wireless + audio (right column, x=64-96) ---
     "Q1": (68.42, 7.22, 0, "2N7002"),        # keyboard-backlight FET
@@ -681,6 +681,17 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R14": (25.5, 4.75, 0, "2R"),             # U2 BAT damping, with C4
     "R16": (70, 11.75, 180, "100k"),          # U10 INL, sets the gain
     "R17": (13.25, 10.75, 180, "10k"),        # KEY button series resistor
+
+    # --- Levels at start-up, reset filter, USB protection ---
+    "C34": (40.5, 43.25, 180, "100nF"),       # U5 reset pin
+    "R18": (57.5, 23, 180, "10k"),            # U9 IO2 pull-up
+    "R19": (72.25, 31, 270, "10k"),           # U9 IO8 pull-up
+    "R20": (72, 37.75, 90, "10k"),            # U6 chip select pull-up
+    "R21": (83, 38, 90, "10k"),               # U7 chip select pull-up
+    "R22": (83, 55.75, 180, "10k"),           # J5 chip select pull-up
+    "R23": (67.5, 3.75, 90, "100k"),          # Q1 gate pull-down
+    "R24": (80.5, 3, 90, "100k"),             # U10 shutdown pull-down
+    "U11": (24.5, 30.6, 0, "USBLC6-2SC6"),    # USB static protection, beside J1
 
     # --- Top-edge headers (display / keyboard controller / kbd backlight) ---
     "J9": (30, 76.5, 90, "RA8875_DISPLAY_MODULE"),   # display header, top edge
