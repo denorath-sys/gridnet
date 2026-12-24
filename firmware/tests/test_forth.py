@@ -5,7 +5,7 @@ import random
 import unittest
 from unittest import mock
 
-from c_forth import NO_ROOM, CForth
+from c_forth import NO_ROOM, CForth, app_name, unwrap, wrap
 
 from forth_vm.gridnet import GridnetVM, SandboxViolation
 from forth_vm.vm import ForthError, ForthVM, StepLimitExceeded
@@ -50,7 +50,7 @@ NUMBERS = ("0", "1", "2", "3", "7", "-1", "80", "-128", "127", "128", "1000", "6
 STRINGS = ('S" "', 'S" hi"', 'S" ığ╔ ü"', 'S" 1.2.3.4"', 'S" FF.FF.FF.FF"', f'S" {"long " * 30}"', "BROADCAST")
 TWO = ("+", "-", "*", "/", "MOD", "=", "<>", "<", ">", "<=", ">=", "AND", "OR", "XOR")
 OTHER = ("INVERT", "NEGATE", "DUP", "DROP", "SWAP", "OVER", "ROT", "@", "!", "I", ".", "EMIT", "CR", "WRITE", "PAGE",
-         "KEY", "KEY?", "WAIT", "SEND-MSG", "ALLOT")
+         "KEY", "KEY?", "WAIT", "SEND-MSG", "ALLOT", "GET-MSG", "GET-MSG", "MSG?", "LENGTH", "CHAR-AT")
 CONTROL = ("IF", "ELSE", "THEN", "BEGIN", "UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP", ";", ":", "VARIABLE",
            "CONSTANT", "(", ")", "\\", "\n", '."', '"', "(x)", "1.5", "+7", "2147483648", "x" * 32, "dup")
 
@@ -71,7 +71,7 @@ class Writer:
 
     def piece(self, depth):
         rng, inner = self.rng, lambda: self.body(depth + 1)
-        kinds = ["print"] * 4 + ["string"] * 2 + ["store", "write", "send", "any", "call", "emit", "stack", "wait"]
+        kinds = ["print"] * 4 + ["string"] * 2 + ["store", "write", "send", "any", "call", "emit", "stack", "wait"] + ["message"] * 3
         kind = rng.choice(kinds + (["if", "ifelse", "do", "until", "while"] if 0 < depth < 4 else []))
         if kind == "print":
             return f"{self.number()} {self.number()} {rng.choice(TWO)} . "
@@ -88,6 +88,12 @@ class Writer:
             return rng.choice(OTHER) if rng.random() < 0.2 else "KEY? IF KEY . THEN" if depth else "KEY? ."
         if kind == "call" and self.words:
             return rng.choice(self.words)
+        if kind == "message":
+            use = rng.choice((". .", "SEND-MSG", "DROP DUP LENGTH . .", 'S" 01.02.03.04" = . 1 CHAR-AT .',
+                              "SWAP 2 3 ROT WRITE ."))
+            if self.variables and rng.random() < 0.5:
+                use = f"DROP {rng.choice(self.variables)} ! {rng.choice(self.variables)} @ ."
+            return f"MSG? IF GET-MSG {use} THEN" if depth else "MSG? ."
         if kind == "emit":
             return f"{rng.choice((65, 286, 9731, 128512))} EMIT"
         if kind == "stack":
@@ -139,6 +145,12 @@ class SideBySide(unittest.TestCase):
         c.feed_keys(keys)
         outcomes = []
         for text in texts:
+            for _ in range(rng.choice((0, 1, 3))):
+                message = rng.choice((rng.randbytes(rng.randint(0, 206)), "2 süt, 1 ekmek ╔😀".encode(), b"x" * 206,
+                                      rng.randbytes(3), bytes(rng.choices(b"\xf0\x9f\x98\x80\xe2\x95\xc4\xb1\xc0a", k=30))))
+                source = f"1.2.{rng.choice((3, 100))}.4"
+                python.feed_message(source, message)
+                c.feed_message(source, message)
             expected = outcome(python, text)
             if expected == "endless":
                 break
@@ -173,6 +185,59 @@ class SideBySide(unittest.TestCase):
 
 
 class OnlyInC(unittest.TestCase):
+    def test_texts_make_room_for_each_other(self):
+        # An application that runs for weeks. It keeps the last 60 of 6000 orders.
+        rng = random.Random(1)
+        vm = CForth(steps=100000)
+        vm.run("""VARIABLE T 59 ALLOT VARIABLE N
+            : KEEP DROP T N @ 60 MOD + ! N @ 1 + N ! ;
+            : ALL BEGIN MSG? WHILE GET-MSG KEEP REPEAT ;""")
+        texts = []
+        for _ in range(50):
+            new = ["x" * rng.randint(0, 190) + str(rng.random()) for _ in range(120)]
+            texts += new
+            for text in new:
+                vm.feed_message("1.2.3.4", text[:206].encode())
+            vm.run("ALL")
+            vm.run(": SHOW 60 0 DO T I + @ . CR LOOP ; SHOW")
+            self.assertEqual(vm.output.splitlines(), [t[:206] for t in texts[-60:]])
+            vm.clear_output()
+
+    def test_too_many_texts_are_an_error_and_not_the_end(self):
+        vm = CForth(steps=100000)
+        vm.run("VARIABLE T 999 ALLOT VARIABLE N : ALL BEGIN MSG? WHILE GET-MSG DROP T N @ + ! N @ 1 + N ! REPEAT ;")
+        for _ in range(100):
+            vm.feed_message("1.2.3.4", b"y" * 206)
+        with self.assertRaises(ForthError):
+            vm.run("ALL")
+        self.assertEqual(vm.public.error, NO_ROOM)
+        self.assertGreater(100 - len(vm.inbox), 60)
+        left = len(vm.inbox)  # the one that found no room has not been lost
+        vm.run("N @ .")
+        self.assertEqual(int(vm.output), 100 - left)
+        vm.run(": FORGET-ALL 1000 0 DO 0 T I + ! LOOP 0 N ! ; FORGET-ALL ALL N @ .")
+        self.assertEqual(vm.inbox, [])
+
+    def test_a_constant_keeps_its_text(self):
+        vm = CForth(steps=100000)
+        vm.feed_message("1.2.3.4", b"mine")
+        vm.run("GET-MSG CONSTANT WHO CONSTANT WHAT")
+        for _ in range(2000):
+            vm.feed_message("9.9.9.9", b"z" * 200)
+        vm.run(": ALL BEGIN MSG? WHILE GET-MSG DROP DROP REPEAT ; ALL WHO . WHAT .")
+        self.assertEqual(vm.output, "01.02.03.04mine")
+
+    def test_names_of_applications(self):
+        self.assertEqual(app_name("shop.fth"), b"SHOP\0\0\0\0")
+        self.assertEqual(app_name("CHESS-64"), b"CHESS-64")
+        for wrong in ("", ".fth", "NINECHARS", "A B", "../X", "ŞOK"):
+            self.assertIsNone(app_name(wrong))
+        self.assertEqual(wrap(b"SHOP\0\0\0\0", b"x" * 206), b"SHOP\0\0\0\0" + b"x" * 206)
+        self.assertEqual(unwrap(b"SHOP\0\0\0\0hi"), (b"SHOP\0\0\0\0", b"hi"))
+        self.assertEqual(unwrap(b"CHESS-64"), (b"CHESS-64", b""))
+        for wrong in (b"", b"SHOP", b"SHOP\0\0\0A..", b"shop\0\0\0\0", b"\0" * 9):
+            self.assertIsNone(unwrap(wrong))
+
     def test_the_corner_shop_of_the_readme(self):
         vm = CForth("01.03.07.11", step_limit=2000)
         vm.feed_keys("12")

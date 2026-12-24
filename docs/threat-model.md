@@ -108,6 +108,12 @@ and tables. If firmware ever stores on others' behalf, it needs a quota for it.
 established. The VM sandbox bounds what the code can do once running; it
 says nothing about where the code came from.
 
+The same goes for what applications send each other. The name in front of a message
+says for which application it is, not that this application wrote it: anybody can
+send any text under any name. An application has to treat it like something a person
+has typed. What the VM guarantees is that no text can do more than be a wrong text
+([`firmware-arch.md`](firmware-arch.md), "Forth VM").
+
 ### A6 — Replay
 
 `SEQ` is a sequence number for ordering and duplicate suppression, not a

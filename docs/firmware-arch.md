@@ -70,7 +70,7 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 28 KB of flash and 11 KB of RAM for the
+**The rest fits the GD32VF103, with some 26 KB of flash and 11 KB of RAM for the
 user interface.** Zephyr, drivers, both filesystems, the console link, Forth
 and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
@@ -162,9 +162,9 @@ and the stacks. So applications can be much larger than the processor's 32 KB.
 
 | Parameter | Value |
 |---|---|
-| RAM in the processor | 1.9 KB |
-| Program, strings and variables | 128 KB together. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
-| Flash | 9.6 KB, with access to the RAM chip |
+| RAM in the processor | 2.0 KB |
+| Program, strings and variables | 112 KB together, and 16 KB for texts that arrive. A program of 2000 short words, 64 KB of source text, fits with an array of 10,000 numbers |
+| Flash | 11.1 KB, with access to the RAM chip |
 | Numbers | 32 bits, wrap around |
 | Stack | 64 values, 64 calls, 16 loops |
 | Source text | Read once, a byte at a time, from flash or microSD |
@@ -177,19 +177,33 @@ some 300,000 words a second at best. Each time the cache misses, some 20 to 30 �
 chip come on top, by calculation. Plenty for text and turns, too slow for fast
 moving pictures. The chip itself has not been measured.
 
-**Missing:** an application can send but not receive, and there are no words for
-files and none to put strings together. `app_id` in
-[`protocol.md`](protocol.md) takes 9 bytes of a message for itself, which the limit of 214 below
-does not take into account; that has to be settled together with receiving.
+**Messages:** `SEND-MSG` sends to the same application at another address,
+`GET-MSG ( -- text address )` takes the oldest one that has arrived. `MSG?` says
+whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
+[`protocol.md`](protocol.md), "Forth Application Protocol".
+
+- **The address is proven, the text is not.** `APP_DATA` is encrypted, so the sender is who it says. But anybody can write an application of the same name that sends anything. Bytes that are no characters arrive as question marks.
+- **Texts that arrive** go to 16 KB of the 128, in pieces of 32 bytes. That is room for some 70 of the longest or 500 short ones at once. What is neither on the stack nor in a variable makes room when it is needed, so a shop can run for months. Looking for it takes some 0.2 s with a very large array, by calculation, otherwise much less.
+- **More than 5 messages a second:** `SEND-MSG` waits. It used to be an error, and then six orders at once would have ended a shop that confirms each.
+- **An application does not learn whether its message arrived.** If that matters, let the other side answer.
+
+**For the UI task**, which is not written yet:
+
+- Keep what arrives for each application until it asks, also while it is not running, and limit how much. An application that is not installed must not fill the archive.
+- A message is gone once the application has taken it. If power fails then, only what the application has stored remains, and it cannot store anything yet.
+- Put the application's name before what it sends and take it off what arrives: `gn_app_wrap()` and `gn_app_unwrap()` in [`app.h`](../firmware/src/forth/app.h). Send a broadcast as an ordinary `BROADCAST`, without the name.
+
+**Missing:** there are no words for files, and none to put strings together.
 
 ### Security Sandbox
 
 | Rule | Description |
 |---|---|
 | Address lock | App cannot change source address |
-| Rate limit | Max 5 packets/second per app |
-| Message size | Max 214 bytes per message, 134 for a broadcast |
+| Rate limit | Max 5 packets/second per app; a faster one has to wait |
+| Message size | Max 206 bytes per message, 134 for a broadcast |
 | Broadcast | Requires explicit BROADCAST permission |
+| Messages | An app gets only those for an app of its name |
 | Filesystem | Each app isolated to `/lfs/apps/<app_id>/` |
 | Screen | Limited to 80×25 character area |
 
@@ -350,7 +364,7 @@ that has been written yet.
 | Forwarding, flooding, retries, store-and-forward | 🔄 Done and tested on a PC ([`firmware/src/node`](../firmware/src/node/)): 9.7 KB of RAM on top of the routing tables. Storage: [`firmware/src/storage`](../firmware/src/storage/) and [`inbox`](../firmware/src/inbox/), 5.3 KB of RAM, see "Node Storage" |
 | Pairing Terminal and Adapter | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/pairing`](../firmware/src/pairing/)), see [`pairing.md`](pairing.md) |
 | Between the two processors | 🔄 Done and tested on a PC ([`firmware/src/console`](../firmware/src/console/)), see [`console.md`](console.md) |
-| Forth VM | 🚧 Written and tested on a PC; words for files and receiving are missing |
+| Forth VM | 🚧 Written and tested on a PC; words for files are missing |
 | Wi-Fi mesh (ESP32-C3) | 📋 Planned |
 | Bluetooth HID | 📋 Planned |
 | Firmware update (microSD + DFU) | 📋 Planned |

@@ -18,6 +18,7 @@ table.
 | [`lib/monocypher`](lib/monocypher/) | The cryptography itself, unmodified |
 | [`src/inbox/inbox.c`](src/inbox/inbox.h) | Received messages, until the Terminal has fetched them |
 | [`src/forth/forth.c`](src/forth/forth.h) | The Forth in which users write applications, and its sandbox ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Forth VM") |
+| [`src/forth/app.c`](src/forth/app.h) | Which application a message is for ([`docs/protocol.md`](../docs/protocol.md), "Forth Application Protocol") |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -33,7 +34,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Pairing | 5.4 KB | 0.4 KB |
 | Console, ESP32-C3 | 5.8 KB | 1.3 KB |
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
-| Forth, GD32VF103 | 8.0 KB | 1.9 KB, and 128 KB in the SPI RAM |
+| Forth, GD32VF103 | 9.6 KB | 2.0 KB, and 128 KB in the SPI RAM |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -44,7 +45,7 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 28 KB of flash left for the user
+is measured in [`size/`](size/): yes, with some 26 KB of flash left for the user
 interface.
 
 **What wears out the flash is limited.** A peer's record is written at most once
@@ -99,7 +100,8 @@ simulator's inbox directly, with random messages, fetches and reboots.
 `src/forth` has to pass the prototype's own tests, and 1500 sets of random programs
 and 4000 of random words must print, draw, send and fail the same in both. In the
 stress test the memory chip also returns wrong data, and still nothing outside of
-the VM may be touched.
+the VM may be touched. In `test_apps.py` two customers order from a shop, all in C from the
+applications to the packets.
 
 ```bash
 make -j4 -C firmware/tests rv32

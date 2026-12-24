@@ -41,7 +41,7 @@ MAX_LOOPS = 16
 MAX_NESTING = 16
 MAX_NAME = 31
 MAX_STRING = 255
-MAX_CELLS = 26000  # about what 128 KB have room for, without any program
+MAX_CELLS = 22900  # about what 128 KB have room for, without any program
 
 CONTROL_WORDS = {"IF", "ELSE", "THEN", "BEGIN", "UNTIL", "WHILE", "REPEAT", "AGAIN", "DO", "LOOP"}
 

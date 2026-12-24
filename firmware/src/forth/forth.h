@@ -10,7 +10,8 @@
  *
  * An application is not trusted. It has no way to name an address outside its own
  * variables: a value knows whether it is a number or a string, and strings come
- * from the source text only. What the memory chip returns is not trusted either.
+ * from the source text and from messages only. What the memory chip returns is not
+ * trusted either, nor what is in a message.
  * An application can loop for ever, so it runs a number of steps at a time:
  *
  *     gn_forth_init(&f, &host, 128 * 1024);
@@ -20,6 +21,7 @@
  *             case GN_FORTH_BUSY:         call again, after looking at other things
  *             case GN_FORTH_WAITING:      not before f.wait_until
  *             case GN_FORTH_KEY:          when there is one
+ *             case GN_FORTH_MESSAGE:      when there is one
  *             case GN_FORTH_SENDING:      when the last message is on its way
  *             case GN_FORTH_FAILED: ...   f.error, f.line, f.token
  *             }
@@ -43,12 +45,13 @@
 #define GN_FORTH_NESTING 16 /* of IF, BEGIN and DO in one definition */
 #define GN_FORTH_NAME_MAX 31
 #define GN_FORTH_STRING_MAX 255
-#define GN_FORTH_MEMORY_MAX (256 * 1024)
+#define GN_FORTH_MEMORY_MAX (128 * 1024)
+#define GN_FORTH_TEXTS 8 /* one part in so many of the memory is for texts from messages */
 #define GN_FORTH_COLUMNS 80
 #define GN_FORTH_ROWS 25
-#define GN_FORTH_MESSAGE_MAX 214
+#define GN_FORTH_MESSAGE_MAX 206 /* and the name of the application, see app.h */
 #define GN_FORTH_BROADCAST_MAX 134
-#define GN_FORTH_RATE 5 /* messages in a second */
+#define GN_FORTH_RATE 5 /* messages in a second; SEND-MSG waits if there are more */
 
 #define GN_FORTH_LINE 32
 #define GN_FORTH_LINES 16
@@ -59,6 +62,7 @@ enum gn_forth_status {
 	GN_FORTH_BUSY,
 	GN_FORTH_WAITING,
 	GN_FORTH_KEY,
+	GN_FORTH_MESSAGE,
 	GN_FORTH_SENDING,
 	GN_FORTH_FAILED,
 };
@@ -81,7 +85,6 @@ enum gn_forth_error {
 	/* Against the rules of the sandbox: */
 	GN_FORTH_MESSAGE_SIZE,
 	GN_FORTH_NO_BROADCAST,
-	GN_FORTH_TOO_FAST,
 };
 
 struct gn_forth_host {
@@ -101,6 +104,10 @@ struct gn_forth_host {
 	int32_t (*key)(void *ctx, bool take);
 	/* False if it cannot be taken now; then it is offered again. */
 	bool (*send)(void *ctx, struct gn_addr dst, const uint8_t *data, size_t len);
+	/* The oldest message for this application, of at most GN_FORTH_STRING_MAX bytes,
+	 * which is then removed. False if there is none. With `text` NULL it only says
+	 * whether there is one. */
+	bool (*receive)(void *ctx, struct gn_addr *from, uint8_t *text, size_t *len);
 	bool may_broadcast;
 };
 
@@ -114,6 +121,8 @@ struct gn_forth {
 	struct gn_forth_host host;
 	int64_t now;
 	uint32_t size, here, cells;
+	uint32_t texts; /* where they begin */
+	uint8_t used[GN_FORTH_MEMORY_MAX / GN_FORTH_TEXTS / GN_FORTH_LINE / 8]; /* lines there */
 	uint32_t pc; /* 0: reading the source text */
 	uint8_t blocked;
 	int pushed_back;

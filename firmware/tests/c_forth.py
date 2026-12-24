@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE.parents[1] / "tools" / "forth-vm"))
 from forth_vm.gridnet import BROADCAST_ADDR, SandboxViolation, Screen, SentMessage  # noqa: E402
 from forth_vm.vm import ForthError, StepLimitExceeded  # noqa: E402
 
-DONE, BUSY, WAITING, KEY, SENDING, FAILED = range(6)
+DONE, BUSY, WAITING, KEY, MESSAGE, SENDING, FAILED = range(7)
 UNKNOWN_WORD, NO_ROOM, MEMORY, MESSAGE_SIZE = 1, 11, 13, 14
 LINE = 32
 
@@ -21,12 +21,14 @@ PRINT = ctypes.CFUNCTYPE(None, pointer, pointer, size)
 SCREEN = ctypes.CFUNCTYPE(None, pointer, ctypes.c_uint, ctypes.c_uint, pointer, size)
 CLEAR = ctypes.CFUNCTYPE(None, pointer)
 GET_KEY = ctypes.CFUNCTYPE(i32, pointer, flag)
+RECEIVE = ctypes.CFUNCTYPE(flag, pointer, ctypes.POINTER(CAddr), pointer, ctypes.POINTER(size))
 SEND = ctypes.CFUNCTYPE(flag, pointer, CAddr, pointer, size)
 
 
 class CHost(ctypes.Structure):
     _fields_ = [("ctx", pointer), ("read", READ), ("write", WRITE), ("source", SOURCE), ("print", PRINT),
-                ("screen", SCREEN), ("clear", CLEAR), ("key", GET_KEY), ("send", SEND), ("may_broadcast", flag)]
+                ("screen", SCREEN), ("clear", CLEAR), ("key", GET_KEY), ("send", SEND),
+                ("receive", RECEIVE), ("may_broadcast", flag)]
 
 
 class CPublic(ctypes.Structure):
@@ -39,6 +41,9 @@ for name, result, arguments in (
     ("peek_forth_stack", ctypes.c_int, [pointer, size, ctypes.POINTER(i32), ctypes.c_char_p]),
     ("gn_forth_init", None, [pointer, ctypes.POINTER(CHost), u32]),
     ("gn_forth_run", ctypes.c_int, [pointer, ctypes.c_int64, ctypes.c_uint]),
+    ("gn_app_name", flag, [ctypes.c_char_p, ctypes.c_char_p]),
+    ("gn_app_wrap", size, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, size]),
+    ("gn_app_unwrap", flag, [ctypes.c_char_p, ctypes.c_char_p, size]),
     ("gn_forth_stop", None, [pointer]),
     ("gn_forth_error_text", ctypes.c_char_p, [ctypes.c_int]),
 ):
@@ -46,10 +51,27 @@ for name, result, arguments in (
     function.restype, function.argtypes = result, arguments
 
 
+def app_name(file):
+    out = ctypes.create_string_buffer(8)
+    return out.raw if lib.gn_app_name(out, file.encode()) else None
+
+
+def wrap(name, text):
+    out = ctypes.create_string_buffer(8 + len(text))
+    assert lib.gn_app_wrap(out, name, text, len(text)) == 8 + len(text)
+    return out.raw
+
+
+def unwrap(payload):
+    name = ctypes.create_string_buffer(8)
+    return (name.raw, payload[8:]) if lib.gn_app_unwrap(name, payload, len(payload)) else None
+
+
 class CForth:
     def __init__(self, address="00.00.00.00", allow_broadcast=False, output=None, step_limit=None, memory=128 * 1024,
                  steps=1000, refuse=lambda: False):
         self.address, self.step_limit = address, step_limit
+        self.inbox = []
         self.screen, self.outbox, self._keyboard, self._output = Screen(), [], [], []
         self._ms, self._source, self._steps, self._refuse = 0, iter(b""), steps, refuse
         self._chip = ctypes.create_string_buffer(b"\xA5" * memory, memory)
@@ -75,11 +97,20 @@ class CForth:
             self.outbox.append(SentMessage(self.address, dst, ctypes.string_at(data, length), self.now))
             return True
 
+        def receive(_, src, text, length):
+            if self.inbox and text:
+                address, payload = self.inbox.pop(0)
+                src[0].b[:] = list(map(int, address.split(".")))
+                length[0] = len(payload)
+                ctypes.memmove(text, payload, len(payload))
+                return True
+            return bool(self.inbox)
+
         self._host = CHost(
             None, READ(read), WRITE(write), SOURCE(lambda _: next(self._source, -1)),
             PRINT(lambda _, text, length: self._output.append(ctypes.string_at(text, length))),
             SCREEN(lambda _, x, y, text, length: self.screen.write(x, y, ctypes.string_at(text, length).decode())),
-            CLEAR(lambda _: self.screen.clear()), GET_KEY(key), SEND(send), allow_broadcast)
+            CLEAR(lambda _: self.screen.clear()), GET_KEY(key), SEND(send), RECEIVE(receive), allow_broadcast)
         self._memory = ctypes.create_string_buffer(lib.peek_forth_size())
         self._f = ctypes.addressof(self._memory)
         self.public = CPublic.from_buffer(self._memory)
@@ -87,6 +118,9 @@ class CForth:
 
     def feed_keys(self, keys):
         self._keyboard.extend(map(ord, keys))
+
+    def feed_message(self, src, payload):
+        self.inbox.append((src, payload))
 
     def run(self, text):
         # Not the same count as the prototype's: here reading a word is a step too.
@@ -106,6 +140,9 @@ class CForth:
             if status == KEY:
                 lib.gn_forth_stop(self._f)
                 raise ForthError("KEY: no input available")
+            if status == MESSAGE:
+                lib.gn_forth_stop(self._f)
+                raise ForthError("GET-MSG: no message available")
             if left is not None:
                 left -= self._steps if status == BUSY else 1
                 if left <= 0:

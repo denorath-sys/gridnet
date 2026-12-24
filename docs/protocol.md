@@ -233,21 +233,33 @@ Earlier revisions specified a 24V "inverter mode" and an inverter master electio
 
 ## Forth Application Protocol
 
-Forth applications communicate using TYPE `0x10` packets:
+Forth applications communicate using TYPE `0x10` packets, sealed like a `MSG`:
 
 ```c
 typedef struct {
-    uint8_t  app_id[8];     // Application identifier
-    uint8_t  msg_type;      // Application-defined message type
-    uint8_t  payload[205];  // Application data; 214 bytes with the fields above
-} AppPacket;
+    uint8_t  app[8];        // name of the application, filled up with zeros
+    uint8_t  text[206];     // or less: the packet says how much
+} AppPacket;                // at most 214 bytes, what a sealed packet has room for
 ```
+
+The name is that of the file, `SHOP` for `shop.fth`: 1 to 8 of `A`–`Z`, `0`–`9` and
+`-`. A message goes to the application of the same name at the other end. The
+Terminal adds and removes the name, so an application can neither read nor send
+messages in the name of another **on its own device**. Two different applications
+with the same name do get each other's messages; there is no registry of names.
+Names that begin with a zero are reserved, for sending applications themselves.
+
+A broadcast from an application is an ordinary `BROADCAST`: text for people, shown
+to all neighbours like any other. Applications do not receive it.
+
+There was an `msg_type` of one byte before the text. It meant nothing to the
+network, so an application that needs one begins its text with it.
 
 Security constraints enforced by the VM sandbox:
 
 - Source address locked — an app cannot spoof the sender **of its own device**
 - Rate limit: 5 packets/second per application
-- Max message size: 214 bytes, 134 for a broadcast
+- Max message size: 206 bytes, 134 for a broadcast
 - Broadcast requires an explicit permission flag
 - Filesystem isolation: each app can only access its own directory
 
