@@ -53,14 +53,14 @@ The user-facing device. ThinkPad-inspired clamshell form factor.
 | **Processor** | GD32VF103CBT6 — RISC-V, 108MHz, 32KB RAM, 128KB Flash |
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4GHz mesh + Bluetooth 5.0 LE |
 | **Display** | 5.0" IPS TFT LCD, 800×480, 450 cd/m², RA8875 controller (onboard SDRAM frame buffer), 256 colors, white backlight; amber on black by night, black on white by day |
-| **Keyboard** | 40-key mechanical (Kailh LP), amber LED backlight, red TrackPoint |
-| **Right panel** | M1–M4 macro keys + 4×4 numeric keypad + speaker |
+| **Keyboard** | 40 mechanical keys (Kailh LP), Turkish Q, amber LED backlight, red TrackPoint — see [`docs/keyboard.md`](docs/keyboard.md) |
+| **Right panel** | M1–M4 for the light + 4×4 numeric keypad + speaker |
 | **Speaker** | 1W / 8Ω + PAM8403 amplifier |
 | **Storage** | 8MB SPI Flash (LittleFS) + microSD slot |
 | **Battery** | 2× 18650, 3350mAh-class genuine cells (~6700mAh total), ~17h active use (screen on) / ~17.5 days standby (screen off, mesh-listen only) — see [`docs/firmware-arch.md`](docs/firmware-arch.md) Power Budget for the full breakdown |
 | **Charging** | USB-C, ~4 hours |
 | **Antenna** | External, ≤2.33 dBi, on a bulkhead SMA in the case wall — reached by an MHF III / W.FL pigtail from the module's own antenna jack, not by board copper (the module has no RF pad; see [`hardware/pcb/main-board`](hardware/pcb/main-board)) |
-| **Dimensions** | 260 × 160 × 28mm, ~680g |
+| **Dimensions** | ~300 × 160 × 28mm, ~680g — an estimate; the case is not drawn |
 | **OS** | Zephyr RTOS, custom RISC-V BSP |
 
 ### PLC Adapter
@@ -76,7 +76,7 @@ Separate unit. Plugs directly into any wall outlet (Schuko). Connects to termina
 | **Power** | HLK-5M05 SMPS, 230VAC → 5VDC |
 | **Indicators** | 3× LED: Power / PLC / Wi-Fi |
 
-**Prototype BOM cost: ~$155.68 USD** for one Terminal plus one Adapter — ~$109.81 and ~$45.87 respectively (single unit, retail component pricing). See [`hardware/bom.md`](hardware/bom.md) REV 0.10 for the full breakdown, including why the earlier ~$112 and ~$166.65 figures were both wrong.
+**Prototype BOM cost: ~$162.78 USD** for one Terminal plus one Adapter — ~$116.91 and ~$45.87 respectively (single unit, retail component pricing). See [`hardware/bom.md`](hardware/bom.md) REV 0.10 for the full breakdown, including why the earlier ~$112 and ~$166.65 figures were both wrong.
 
 ---
 
@@ -155,7 +155,7 @@ the compliance correction.
 - **Tasks:** CHANNEL_MONITOR (0) → PLC_RX (1) → MESH_RX (2) → ROUTER (3) → KEYBOARD (4) → UI (5) → BACKGROUND (6)
 - **Filesystem:** LittleFS on 8MB Flash + microSD
 
-What the user sees: [`docs/screens.md`](docs/screens.md), with pictures.
+What the user sees: [`docs/screens.md`](docs/screens.md), with pictures. What they type on: [`docs/keyboard.md`](docs/keyboard.md).
 
 Boot screen (Commodore 64 homage), planned:
 ```
@@ -324,6 +324,7 @@ gridnet/
 │   ├── pairing.md             (how a Terminal and its Adapter get to know each other)
 │   ├── console.md             (what the two processors of a Terminal say to each other)
 │   ├── screens.md             (what the user sees, with pictures)
+│   ├── keyboard.md            (layout, and what its controller reports)
 │   ├── electrical-safety.md   (CENELEC compliance)
 │   ├── plc-adapter-power.md   (adapter power architecture + EN 50065 analysis)
 │   └── plc-coupling.md        (line coupling network: AN4068 retuned for B+C)

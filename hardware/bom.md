@@ -142,13 +142,13 @@ checked against the schematic directly.
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
 | 1 | LCD Display + controller | EastRising **ER-TFT050-6-6428** ([buydisplay.com](https://www.buydisplay.com/ips-tft-5-inch-lcd-display-module-with-controller-board-serial-i2c-ra8875)) | 5.0" IPS TFT, 800×480, 256-color (8bpp) mode, RA8875 with its own frame buffer, white backlight, 450 cd/m², 500:1. **Order it with: pin header connection, 4-wire SPI, VDD = 5.0V, no touch panel.** See "The display" below | 1 | $37.31 | $37.31 |
-| 2 | Keyboard controller | CH552G | USB MCU, key matrix scanning | 1 | $0.50 | $0.50 |
-| 3 | Key switches | Kailh PG1350 | Low-profile mechanical, 40 pcs | 40 | $0.25 | $10.00 |
-| 4 | Keycaps | — | Low-profile, custom legend | 1 set | $3.00 | $3.00 |
-| 5 | Keyboard backlight | — | Amber SMD LED, 0402, 40 pcs | 40 | $0.03 | $1.20 |
+| 2 | Keyboard controller | CH552G | Reads the keys and the TrackPoint ([`docs/keyboard.md`](../docs/keyboard.md)). **To be decided:** it has too few pins for a plain matrix of 60 keys | 1 | $0.50 | $0.50 |
+| 3 | Key switches | Kailh PG1350 | Low-profile mechanical: 40 keys, and 20 in the block on the right | 60 | $0.25 | $15.00 |
+| 4 | Keycaps | — | Low-profile, custom legend: Turkish Q as in [`docs/keyboard.md`](../docs/keyboard.md), 60 pcs | 1 set | $4.50 | $4.50 |
+| 5 | Keyboard backlight | — | Amber SMD LED, 0402, 60 pcs | 60 | $0.03 | $1.80 |
 | 6 | TrackPoint module | Generic analog trackpoint module (hobbyist keyboard-build market) | Analog X/Y strain-gauge output, direct-ADC-compatible — REV 0.4 said "PS/2 compatible," which is a synchronous serial protocol needing bit-banged/USART decoding, not a raw ADC read; [`docs/firmware-arch.md`](../docs/firmware-arch.md)'s own task table already says "TrackPoint ADC," so the description (not the part class) was the mismatch | 1 | $2.50 | $2.50 |
 | 7 | Speaker | — | 1W, 8Ω, 28mm diameter | 1 | $1.50 | $1.50 |
-| | | | | | **Display & Input Total** | **~$56.01** |
+| | | | | | **Display & Input Total** | **~$63.11** |
 
 ### The display
 
@@ -237,17 +237,17 @@ Grouped by the two products this project actually builds.
 |---|---|
 | **Terminal** | |
 | Board 2 — Main Board | ~$13.60 |
-| Display & Input | ~$56.01 |
+| Display & Input | ~$63.11 |
 | Power System | ~$10.70 |
 | Enclosure (clamshell) | ~$21.50 |
 | Board 2 fabrication | ~$8.00 |
-| *Terminal subtotal* | *~$109.81* |
+| *Terminal subtotal* | *~$116.91* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$21.37 |
 | Non-PCB parts (plug, enclosure) | ~$4.50 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$45.87* |
-| **TOTAL (single prototype, one of each)** | **~$155.68** |
+| **TOTAL (single prototype, one of each)** | **~$162.78** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -257,7 +257,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display makes it **~$155.68**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them it is **~$162.78**, without the board that carries the keys, which is not drawn yet.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

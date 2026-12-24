@@ -16,10 +16,10 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_ui $(TESTS)
-test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_ui $(TESTS)
+.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_ui $(TESTS)
+test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_ui $(TESTS)
 
-stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_ui: %: build/%
+stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_ui: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so
@@ -45,6 +45,11 @@ screens: build/stress_ui
 	rm -rf build/screens && mkdir -p build/screens
 	./build/stress_ui shots build/screens
 	python3 show_screens.py build/screens ../../docs/screens
+
+# Optional: the picture for docs/keyboard.md.
+.PHONY: keyboard
+keyboard:
+	python3 show_keyboard.py ../../docs/keyboard.png
 
 # Optional: what is stored on the flash chip on the real LittleFS, with power cuts.
 LITTLEFS_CC = $(CC) -std=c99 $(SANITIZE) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -D__ASSERT_ON=1 -DON_LITTLEFS \
