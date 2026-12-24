@@ -20,6 +20,8 @@ table.
 | [`src/forth/forth.c`](src/forth/forth.h) | The Forth in which users write applications, and its sandbox ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Forth VM") |
 | [`src/forth/app.c`](src/forth/app.h) | Which application a message is for ([`docs/protocol.md`](../docs/protocol.md), "Forth Application Protocol") |
 | [`src/forth/files.c`](src/forth/files.h) | The files of applications, on LittleFS |
+| [`src/archive/archive.c`](src/archive/archive.h) | The user's messages, for good, on LittleFS ([`docs/firmware-arch.md`](../docs/firmware-arch.md), "Message Archive") |
+| [`src/archive/post.c`](src/archive/post.h) | Carrying them between there and the ESP32-C3 |
 | Everything else below | Not started. In particular, nobody drives the flash, the UART or a radio yet |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
@@ -36,6 +38,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Console, ESP32-C3 | 5.8 KB | 1.3 KB |
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
+| Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -46,7 +49,7 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 23 KB of flash left for the user
+is measured in [`size/`](size/): yes, with some 16 KB of flash left for the user
 interface.
 
 **What wears out the flash is limited.** A peer's record is written at most once
@@ -88,7 +91,8 @@ vectors of the CPace draft.
 
 `src/console` is tested with three whole Terminals that write to each other over a
 bad UART and a bad radio, while both processors reboot at random, also in the
-middle of writing to flash. Every message must arrive exactly once, and its
+middle of writing to flash. On one side is the real archive, and its flash chip also
+refuses to write for a while. Every message must arrive exactly once, and its
 sender must learn of it. Its frames are held to a second implementation in Python.
 
 `src/storage` runs on a simulated flash whose power fails in the middle of
@@ -103,8 +107,11 @@ and 4000 of random words must print, draw, send and fail the same in both. In th
 stress test the memory chip also returns wrong data, and still nothing outside of
 the VM may be touched. In `test_apps.py` two customers order from a shop, all in C from the
 applications to the packets. Power fails at any moment there and in
-`make littlefs LITTLEFS=<its source>`, which runs `src/forth/files.c` on the real
-LittleFS.
+`make littlefs LITTLEFS=<its source>`, which runs `src/forth/files.c` and `src/archive`
+on the real LittleFS.
+
+`src/archive` is held to a simple model of it, with power cuts during any change,
+damaged files, and more people than there is room for.
 
 ```bash
 make -j4 -C firmware/tests rv32
@@ -146,6 +153,7 @@ firmware/
 │   ├── ui/                ← LCD driver, screen rendering
 │   ├── keyboard/          ← Key matrix, TrackPoint
 │   ├── forth/             ← Forth VM + sandbox (exists)
+│   ├── archive/           ← The user's messages (exists)
 │   ├── inbox/             ← Received messages, until fetched (exists)
 │   ├── storage/           ← The node's own log (exists), LittleFS + microSD
 │   └── channel/           ← Automatic channel switching

@@ -14,6 +14,7 @@
 #ifndef GRIDNET_FILES_H
 #define GRIDNET_FILES_H
 
+#include "../files/fs.h"
 #include "app.h"
 
 #define GN_FILES_LINE 256
@@ -21,22 +22,8 @@
 #define GN_FILES_PARTS 64 /* of all files of an application together: 256 KB */
 #define GN_FILES_PATH 32
 
-struct gn_files_fs {
-	void *ctx;
-	/* Bytes, -1 if there is no such file, -2 if that cannot be said. */
-	int32_t (*size)(void *ctx, const char *path);
-	bool (*read)(void *ctx, const char *path, uint32_t at, uint8_t *data, size_t len);
-	/* Makes the file, and the directories to it, if there are none. After a power
-	 * cut everything is as before or as it should be. */
-	bool (*write)(void *ctx, const char *path, uint32_t at, const uint8_t *data, size_t len);
-	/* True if it is not there now. */
-	bool (*remove)(void *ctx, const char *path);
-	/* How many files are in a directory: 0 if there is none, -2 as above. */
-	int32_t (*count)(void *ctx, const char *path);
-};
-
 struct gn_files {
-	struct gn_files_fs fs;
+	struct gn_fs fs;
 	struct gn_app_name app;
 	/* Private. The file used last, for finding out how long one is takes a while. So
 	 * nobody else may change this application's files meanwhile. */

@@ -32,6 +32,7 @@ build lfs "base.conf;lfs.conf" &
 build sd "base.conf;lfs.conf;sd.conf" &
 build console "base.conf;lfs.conf;sd.conf" -DCONSOLE=1 &
 build forth "base.conf;lfs.conf;sd.conf" "-DCONSOLE=1 -DFORTH=1" &
+build archive "base.conf;lfs.conf;sd.conf" "-DCONSOLE=1 -DFORTH=1 -DARCHIVE=1" &
 for job in $(jobs -p); do wait "$job"; done
 
 mkdir -p boot
@@ -47,7 +48,7 @@ riscv64-unknown-elf-gcc -march=rv32imac_zicsr -mabi=ilp32 -Os -ffunction-section
 	"$here"/../lib/monocypher/*.c -o boot/boot.elf
 
 printf '%-10s %7s %7s\n' '' flash ram
-for n in system lfs sd console forth; do
+for n in system lfs sd console forth archive; do
 	printf '%-10s %7d %7d\n' $n "$(stat -c %s build_$n/zephyr/zephyr.bin)" \
 		"$(sed -n 's/^ *RAM: *\([0-9]*\) B.*/\1/p' $n.log | tail -1)"
 done

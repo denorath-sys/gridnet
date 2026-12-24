@@ -99,6 +99,13 @@ For 3, the ESP32-C3 keeps a message in its flash until `TOLD`. If it reboots bef
 it sends the message again under the same `SEQ`. The recipient knows it and
 acknowledges it again.
 
+[`src/archive/post.c`](../firmware/src/archive/post.h) does all of this on the
+GD32VF103. **The order in rule 2 matters.** Its first version asked for outcomes
+before it sent what had no `SEQ`, and then a message could arrive twice: the ESP32-C3
+had it already, its outcome meant nothing to the archive and was confirmed, and it
+was sent again as a new one. And the highest `SEQ` must be stored on its own, for the
+message that had it can be deleted.
+
 Writing the test for this found two mistakes elsewhere:
 
 - **A message could arrive twice** if the recipient lost power after keeping it and before noting its number, and the GD32VF103 then fetched it before the sender tried again. `gn_inbox_resume()` now makes up for the number at boot.
