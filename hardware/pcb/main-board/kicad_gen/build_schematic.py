@@ -69,9 +69,10 @@ def build() -> Schematic:
     sch.power_pin(prog_r, "2", "GND")
     chg_led = sch.place("Device:LED", "D", "LED (amber)", 90, 45, footprint_override="LED_SMD:LED_0603_1608Metric", ref="D1")
     chg_led_r = sch.place("Device:R", "R", "1k", 90, 55, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R4")
+    # STAT pulls low while charging, so the LED's cathode goes there.
     sch.net(charger, "1", "CHG_STAT")
-    sch.net(chg_led, "2", "CHG_STAT")
-    sch.net(chg_led, "1", "CHG_LED_R")
+    sch.net(chg_led, "1", "CHG_STAT")
+    sch.net(chg_led, "2", "CHG_LED_R")
     sch.net(chg_led_r, "2", "CHG_LED_R")
     sch.power_pin(chg_led_r, "1", "VBUS")
 
@@ -96,33 +97,40 @@ def build() -> Schematic:
     sch.net(boost, "7", "IP5306_SW")
     sch.net(boost_l, "1", "IP5306_SW")
     sch.net(boost_l, "2", "VBATT")
-    # RC snubber (R4/C2 in the datasheet figure) from the SW node to GND,
-    # damping switching ringing -- small-signal only, not in the main
-    # current path, so a standard 0603/0603 pair is fine here even though
-    # the inductor itself carries boost-converter-level current.
-    snub_r = sch.place("Device:R", "R", "0.5R", 45, 95, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R14")
-    snub_c = sch.place("Device:C", "C", "22uF", 45, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C4")
-    sch.net(snub_r, "1", "IP5306_SW")
+    # R4 and C7 of the datasheet's Figure 7: they damp the battery side of the
+    # inductor. They belong on BAT. On SW, where they were until REV 1.0, the
+    # resistor would take the whole switching voltage and burn up.
+    snub_r = sch.place("Device:R", "R", "2R", 45, 95, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R14")
+    snub_c = sch.place("Device:C", "C", "10uF", 45, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C4")
+    sch.net(snub_r, "1", "VBATT")
     sch.net(snub_r, "2", "SNUBBER_MID")
     sch.net(snub_c, "1", "SNUBBER_MID")
     sch.power_pin(snub_c, "2", "GND")
-    # VOUT decoupling at the IC -- the datasheet figure uses a 4x22uF bank;
-    # simplified to one here (see README.md), same simplification style as
-    # the mono audio path elsewhere in this design.
+    # Figure 7's three 22uF on VOUT are C5, C7 and C8; see the capacitor table
+    # at the end for the other two.
     vout_c = sch.place("Device:C", "C", "22uF", 80, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C5")
     sch.power_pin(vout_c, "1", "+5V")
     sch.power_pin(vout_c, "2", "GND")
     key_sw = sch.place("Switch:SW_Push", "SW", "PWR_KEY", 90, 90, footprint_override="Button_Switch_THT:SW_PUSH_6mm_H4.3mm", ref="SW1")
     sch.net(boost, "5", "PWR_KEY")
-    sch.net(key_sw, "1", "PWR_KEY")
+    # Figure 7's R1. KEY also drives a torch LED, so it is not to be shorted
+    # straight to ground.
+    key_r = sch.place("Device:R", "R", "10k", 90, 75, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R17")
+    sch.net(key_r, "1", "PWR_KEY")
+    sch.net(key_r, "2", "PWR_KEY_SW")
+    sch.net(key_sw, "1", "PWR_KEY_SW")
     sch.power_pin(key_sw, "2", "GND")
+    # The datasheet's one-LED arrangement: LED1 drives the LED towards ground,
+    # and LED2 and LED3 on BAT tell the chip that there is only one.
+    sch.net(boost, "3", "VBATT")
+    sch.net(boost, "4", "VBATT")
     batt_led1 = sch.place("Device:LED", "D", "LED (amber)", 95, 100, footprint_override="LED_SMD:LED_0603_1608Metric", ref="D2")
     sch.net(boost, "2", "BATT_LED1")
     sch.net(batt_led1, "2", "BATT_LED1")
     batt_led1_r = sch.place("Device:R", "R", "1k", 95, 110, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R5")
     sch.net(batt_led1, "1", "BATT_LED1_R")
     sch.net(batt_led1_r, "2", "BATT_LED1_R")
-    sch.power_pin(batt_led1_r, "1", "+5V")
+    sch.power_pin(batt_led1_r, "1", "GND")
 
     ldo_mcu = sch.place("gridnet_parts:AMS1117-3.3", "U", "AMS1117-3.3", 120, 55, ref="U3")
     sch.power_pin(ldo_mcu, "3", "+5V")
@@ -147,7 +155,7 @@ def build() -> Schematic:
     sch.power_pin(mcu, "35", "GND")
     sch.power_pin(mcu, "47", "GND")
     sch.power_pin(mcu, "8", "GND")  # VSSA
-    sch.power_pin(mcu, "1", "GND")  # VBAT -- no separate RTC coin cell on the MCU itself; tied to main rail
+    sch.net(mcu, "1", "+3V3_MCU")  # VBAT -- no separate RTC coin cell on the MCU itself; tied to main rail
 
     xtal = sch.place("Device:Crystal", "Y", "8MHz", 165, 115, footprint_override="Crystal:Crystal_SMD_HC49-SD", ref="Y1")
     sch.net(mcu, "5", "OSC_IN")
@@ -382,13 +390,20 @@ def build() -> Schematic:
     sch.power_pin(amp, "11", "GND")
     sch.power_pin(amp, "2", "GND")
     sch.net(amp, "12", "AUDIO_SHDN")
-    sch.power_pin(amp, "5", "GND")  # ~MUTE tied active-low-disabled (always unmuted)
-    # Mono source: INL, INR, and VREF are all tied to the same filtered node
-    # -- a single PWM-to-analog RC filter drives both channels together,
-    # since there's only one speaker (see hardware/bom.md's Speaker line).
-    sch.net(amp, "7", "AUDIO_IN")   # INL
-    sch.net(amp, "10", "AUDIO_IN")  # INR
-    sch.net(amp, "8", "AUDIO_IN")   # VREF
+    sch.power_pin(amp, "5", "+5V")  # ~MUTE is active low: high means never muted
+    # Mono: one speaker, on the left channel. INL is an inverting input that
+    # sits at half the supply, so the signal reaches it through a capacitor and
+    # R16. R16 sets the gain, 2 x 142k / (R16 + 18k inside) = 2.4: the MCU's full
+    # 3.3V swing gives 1W in 8 ohms, the speaker's limit. VREF gets only its capacitor
+    # (C30); until REV 1.0 it was tied to the inputs, which cancels the signal.
+    in_c = sch.place("Device:C", "C", "100nF", 385, 175, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C31")
+    in_r = sch.place("Device:R", "R", "100k", 400, 175, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R16")
+    sch.net(in_c, "1", "AUDIO_IN")
+    sch.net(in_c, "2", "AMP_IN_C")
+    sch.net(in_r, "1", "AMP_IN_C")
+    sch.net(in_r, "2", "AMP_INL")
+    sch.net(amp, "7", "AMP_INL")
+    sch.net(amp, "8", "AMP_VREF")
     # 1k + C below: PWM-to-analog RC filter for the mono audio source
     audio_dac_r = sch.place("Device:R", "R", "1k", 385, 155, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R13")
     sch.net(mcu, "14", "AUDIO_PWM")  # PA4
@@ -409,6 +424,55 @@ def build() -> Schematic:
     sch.net(speaker_conn, "2", "SPK_L-")
 
     # ------------------------------------------------------------------ #
+    # Supply capacitors. Each one belongs beside the pin named here; the
+    # places are in build_pcb.py. Values are from the parts' datasheets where
+    # those give one (IP5306, MCP73831, AMS1117, PAM8403), else the usual
+    # 100nF per supply pin and 10uF per rail.
+    # ------------------------------------------------------------------ #
+
+    C0603 = "Capacitor_SMD:C_0603_1608Metric"
+    C0805 = "Capacitor_SMD:C_0805_2012Metric"
+    TANT_B = "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B"
+    supply_caps = [
+        ("C7", "22uF", "+5V", C0805),       # U2 VOUT
+        ("C8", "22uF", "+5V", C0805),       # U2 VOUT
+        ("C9", "22uF", "VBATT", C0805),     # U2 BAT
+        ("C10", "4.7uF", "VBUS", C0603),    # U1 VDD
+        ("C11", "4.7uF", "VBATT", C0603),   # U1 VBAT
+        ("C12", "10uF", "+5V", C0805),      # U3 input
+        ("C13", "10uF", "+5V", C0805),      # U4 input
+        # The AMS1117 needs its output capacitor to be stable, and asks for a
+        # tantalum one: a ceramic has too little series resistance.
+        ("C14", "22uF 10V tantalum", "+3V3_MCU", TANT_B),  # U3 output
+        ("C15", "22uF 10V tantalum", "+3V3_RF", TANT_B),   # U4 output
+        ("C16", "100nF", "+3V3_MCU", C0603),  # U5 pins 48 and 1
+        ("C17", "100nF", "+3V3_MCU", C0603),  # U5 pin 9, VDDA
+        ("C18", "100nF", "+3V3_MCU", C0603),  # U5 pin 24
+        ("C19", "100nF", "+3V3_MCU", C0603),  # U5 pin 36
+        ("C20", "4.7uF", "+3V3_MCU", C0603),  # U5
+        ("C21", "10uF", "+3V3_RF", C0805),    # U9
+        ("C22", "100nF", "+3V3_RF", C0603),   # U9
+        ("C23", "100nF", "+3V3_MCU", C0603),  # U6
+        ("C24", "100nF", "+3V3_MCU", C0603),  # U7
+        ("C25", "100nF", "+3V3_MCU", C0603),  # U8
+        ("C26", "10uF", "+3V3_MCU", C0805),   # J5, the card draws in bursts
+        ("C27", "1uF", "+5V", C0603),         # U10 VDD
+        ("C28", "1uF", "+5V", C0603),         # U10 PVDD, pin 4
+        ("C29", "1uF", "+5V", C0603),         # U10 PVDD, pin 13
+        ("C30", "1uF", "AMP_VREF", C0603),    # U10 VREF
+        ("C32", "22uF", "+5V", C0805),        # U10
+        ("C33", "10uF", "+3V3_MCU", C0805),   # J9, the display
+    ]
+    for i, (ref, value, net, footprint) in enumerate(supply_caps):
+        symbol = "Device:C_Polarized" if footprint == TANT_B else "Device:C"
+        cap = sch.place(symbol, "C", value, 60 + 20 * (i % 14), 260 + 40 * (i // 14), footprint_override=footprint, ref=ref)
+        if net in ("+5V", "VBUS"):
+            sch.power_pin(cap, "1", net)
+        else:
+            sch.net(cap, "1", net)
+        sch.power_pin(cap, "2", "GND")
+
+    # ------------------------------------------------------------------ #
     # Explicitly-unused pins -- extra MCU GPIOs and peripheral features this
     # design doesn't wire up (yet). Marked no_connect rather than left
     # dangling, so ERC's pin_not_connected check reflects "intentionally
@@ -423,11 +487,9 @@ def build() -> Schematic:
         sch.no_connect(rtc, p)  # 32KHZ, ~INT/SQW, ~RST -- not used by firmware yet
     for p in ("12", "13", "5", "6", "18", "19", "20", "21", "22", "16"):
         sch.no_connect(esp, p)  # IO0/BOOT_SEL through IO8, IO10 -- spare GPIOs
-    for p in ("14", "16"):
-        sch.no_connect(amp, p)  # ROUT-/ROUT+ -- mono design, right channel unused
+    for p in ("10", "14", "16"):
+        sch.no_connect(amp, p)  # INR/ROUT-/ROUT+ -- mono design, right channel unused
     sch.no_connect(boost, "1")  # IP5306 VIN -- unused, charging handled separately by U1 (MCP73831)
-    sch.no_connect(boost, "3")  # IP5306 LED2 -- one battery-level LED (pin 2) is enough
-    sch.no_connect(boost, "4")  # IP5306 LED3 -- one battery-level LED (pin 2) is enough
 
     return sch
 

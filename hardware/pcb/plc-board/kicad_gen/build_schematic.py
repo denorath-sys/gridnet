@@ -264,6 +264,26 @@ def build() -> Schematic:
     sch.power_pin(ldo, "1", "GND")
     sch.net(ldo, "2", "+3V3")
 
+    # EN rises 10 ms after the supply (Espressif's hardware design guidelines:
+    # 10k and 1uF). The AMS1117 needs C19 to be stable and asks for a tantalum
+    # capacitor: a ceramic one has too little series resistance.
+    C0603 = "Capacitor_SMD:C_0603_1608Metric"
+    C0805 = "Capacitor_SMD:C_0805_2012Metric"
+    for i, (ref, value, net, footprint) in enumerate([
+        ("C18", "1uF", "ESP_EN", C0603),                    # U2 EN
+        ("C19", "22uF 10V tantalum", "+3V3", "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B"),  # U3 output
+        ("C20", "10uF", "+5V", C0805),                      # U3 input
+        ("C21", "10uF", "+3V3", C0805),                     # U2 supply
+        ("C22", "100nF", "+3V3", C0603),                    # U2 supply
+    ]):
+        symbol = "Device:C_Polarized" if ref == "C19" else "Device:C"
+        cap = sch.place(symbol, "C", value, 60 + 20 * i, 270, footprint_override=footprint, ref=ref)
+        if net == "+5V":
+            sch.power_pin(cap, "1", net)
+        else:
+            sch.net(cap, "1", net)
+        sch.power_pin(cap, "2", "GND")
+
     # ESP32 <-> ST7580 UART (host side)
     sch.net(esp, "18", "ST_TXD")   # IO4, ESP RX <- ST7580 TXD
     sch.net(esp, "19", "ST_RXD")   # IO5, ESP TX -> ST7580 RXD

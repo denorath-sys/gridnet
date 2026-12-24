@@ -21,6 +21,7 @@ Regenerate the netlist this script reads with:
 
 from __future__ import annotations
 
+import math
 import json
 import re
 from dataclasses import dataclass
@@ -88,6 +89,7 @@ BOARD_H = 80.0
 NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
     "Power_Batt": (0.8, ["/VBATT", "/IP5306_SW"]),
     "Power_5V": (0.4, ["+5V", "VBUS"]),
+    "Power_3V3": (0.3, ["/+3V3_MCU", "/+3V3_RF"]),
 }
 
 # Reference-designator text nudges, in mm relative to where the footprint puts
@@ -240,7 +242,7 @@ def make_via(board: "pcbnew.BOARD", net: "pcbnew.NETINFO_ITEM", x_nm: int, y_nm:
 
 
 def add_thermal_vias(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") -> int:
-    """Drop a via through each copper island of U9's thermal pad.
+    """Drop vias through the thermal pads of U9 and U2.
 
     Espressif's hardware design guidelines want the ESP32-C3-MINI-1U's thermal
     pad tied down into the ground plane; pin 49 is the 3x3 array of pads that
@@ -261,6 +263,17 @@ def add_thermal_vias(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") -> i
             count += 1
     if count == 0:
         raise SystemExit("U9 has no pad 49 -- thermal-pad array missing from the footprint")
+
+    # The IP5306's pad 9 is its only ground and its only way to lose heat.
+    boost = board.FindFootprintByReference("U2")
+    pads = [pad for pad in boost.Pads() if pad.GetNumber() == "9"]
+    if not pads:
+        raise SystemExit("U2 has no pad 9 -- the IP5306 would have no ground")
+    pos = pads[0].GetPosition()
+    for dx in (-0.75, 0.0, 0.75):
+        for dy in (-0.75, 0.0, 0.75):
+            make_via(board, gnd_net, pos.x + mm(dx), pos.y + mm(dy))
+            count += 1
     return count
 
 
@@ -389,6 +402,73 @@ def pour_ground(board_path: str) -> None:
     print(f"poured GND: {areas}, {stitches} stitching vias")
 
 
+def place_reference_texts(board: "pcbnew.BOARD") -> List[str]:
+    """Move designators that would print over a pad, a part or each other.
+
+    Only the ones in the way are moved, to the nearest free place around their
+    part. Returns the designators for which there was none.
+    """
+    def rect(item, grow: float) -> Tuple[int, int, int, int]:
+        box = item.GetBoundingBox()
+        g = mm(grow)
+        return box.GetLeft() - g, box.GetTop() - g, box.GetRight() + g, box.GetBottom() + g
+
+    def hits(a, b) -> bool:
+        return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+    fixed = []
+    for fp in board.GetFootprints():
+        fixed += [rect(pad, 0.1) for pad in fp.Pads()]
+        fixed += [rect(g, 0.1) for g in fp.GraphicalItems() if g.GetLayer() == pcbnew.F_SilkS]
+    bodies = {ref: (box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom())
+              for ref, box in courtyard_boxes(board)}
+    texts = {fp.GetReference(): rect(fp.Reference(), 0.05) for fp in board.GetFootprints()}
+    edge = (mm(0.6), mm(0.6), mm(BOARD_W - 0.6), mm(BOARD_H - 0.6))
+
+    def free(ref: str, box) -> bool:
+        if box[0] < edge[0] or box[1] < edge[1] or box[2] > edge[2] or box[3] > edge[3]:
+            return False
+        return (not any(hits(box, f) for f in fixed)
+                and not any(hits(box, b) for other, b in bodies.items() if other != ref)
+                and not any(hits(box, t) for other, t in texts.items() if other != ref))
+
+    stuck = []
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        ref = fp.GetReference()
+        text = fp.Reference()
+        if free(ref, texts[ref]):
+            continue
+        home, home_angle = text.GetPosition(), text.GetTextAngleDegrees()
+        text.SetTextAngleDegrees(0)
+        level = rect(text, 0.05)
+        half_w, half_h = (level[2] - level[0]) // 2, (level[3] - level[1]) // 2
+        body = fp.GetBoundingBox(False)
+        centre = body.GetCenter()
+        best = None
+        steps = range(-40, 41)
+        for upright in (False, True):
+            w, h = (half_h, half_w) if upright else (half_w, half_h)
+            for ix in steps:
+                for iy in steps:
+                    x, y = centre.x + mm(ix * 0.25), centre.y + mm(iy * 0.25)
+                    distance = math.hypot(ix, iy) + (4 if upright else 0)
+                    if best and distance >= best[0]:
+                        continue
+                    box = (x - w, y - h, x + w, y + h)
+                    if free(ref, box):
+                        best = (distance, x, y, upright, box)
+        if best is None:
+            stuck.append(ref)
+            text.SetTextAngleDegrees(home_angle)
+            text.SetPosition(home)
+            continue
+        _, x, y, upright, box = best
+        text.SetTextAngleDegrees(90 if upright else 0)
+        text.SetPosition(pcbnew.VECTOR2I(x, y))
+        texts[ref] = box
+    return stuck
+
+
 def check_courtyard_overlaps(board: "pcbnew.BOARD") -> None:
     """Fail the build if any two footprints' courtyards overlap.
 
@@ -498,16 +578,13 @@ def add_board_outline(board: "pcbnew.BOARD") -> None:
 PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # --- Power tree (left column, x=2-32) ---
     # The IP5306's switching loop comes first: U2's BAT/SW/VOUT pins (6/7/8)
-    # are all on its right-hand side, so L1 sits immediately to its right and
-    # the snubber + VOUT cap on the row just below. An earlier revision had
+    # are all on its right-hand side, so L1 sits immediately to its right, with
+    # the VOUT capacitors above and the BAT ones beyond L1. An earlier revision had
     # these four parts 63-72mm away in the open band under the MCU, which
     # would have spread a 1uH boost converter's switch-node loop across the
     # whole board -- see README.md, "The IP5306 switching loop".
-    "U2": (11.47, 5.78, 0, "IP5306"),      # IP5306 boost
-    "L1": (20.0, 5.5, 0, "1uH"),           # boost inductor, SW(7) -> BAT(6)
-    "C5": (18.0, 11.2, 0, "22uF"),         # VOUT(8) decoupling, at the IC
-    "R14": (22.5, 11.2, 0, "0.5R"),        # SW-node snubber resistor
-    "C4": (27.0, 11.2, 0, "22uF"),         # SW-node snubber capacitor
+    "U2": (11.47, 6.9, 0, "IP5306"),      # IP5306 boost
+    "L1": (20.0, 6.7, 0, "1uH"),           # boost inductor, SW(7) -> BAT(6)
     "J2": (12.49, 16.6, 90, "BATT_2x18650_PARALLEL"),  # Battery connector, left edge
     "D2": (18.27, 16.6, 0, "LED (amber)"),   # BATT_LED1
     "R5": (22.78, 16.6, 0, "1k"),            # BATT_LED1 resistor
@@ -568,6 +645,42 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R9": (77.15, 53.77, 0, "4.7k"),         # I2C pull-up SCL
     "R10": (81.66, 53.77, 0, "4.7k"),        # I2C pull-up SDA
     "J5": (91.22, 53.77, 90, "MICROSD"),     # microSD, right edge, near the RTC/memory group
+
+    # --- Supply capacitors, and the few parts that came with them ---
+    # Each at the free spot nearest to the pin named, found by script from the
+    # parts' real courtyards. 0.7mm stays free around U5 for its fan-out.
+    "C4": (28.25, 3.75, 90, "10uF"),          # with R14
+    "C5": (13.25, 3, 180, "22uF"),            # U2 VOUT
+    "C7": (17, 2, 0, "22uF"),                 # U2 VOUT
+    "C8": (9.5, 3, 180, "22uF"),              # U2 VOUT
+    "C9": (25.75, 6.75, 0, "22uF"),           # U2 BAT
+    "C10": (18.5, 24.25, 0, "4.7uF"),         # U1 VDD
+    "C11": (11, 23.5, 180, "4.7uF"),          # U1 VBAT
+    "C12": (5.5, 45.5, 180, "10uF"),          # U3 input
+    "C13": (20, 48.25, 0, "10uF"),            # U4 input
+    "C14": (10.5, 37.75, 180, "22uF 10V tantalum"),# U3 output
+    "C15": (29.25, 43.25, 0, "22uF 10V tantalum"),# U4 output
+    "C16": (40.5, 39.75, 180, "100nF"),       # U5 pins 48 and 1
+    "C17": (40.5, 45, 180, "100nF"),          # U5 pin 9, VDDA
+    "C18": (50.75, 51.25, 270, "100nF"),      # U5 pin 24
+    "C19": (55.5, 41, 0, "100nF"),            # U5 pin 36
+    "C20": (49, 51.25, 270, "4.7uF"),         # U5
+    "C21": (60.25, 19, 180, "10uF"),          # U9
+    "C22": (60.5, 21, 180, "100nF"),          # U9
+    "C23": (79, 37.75, 90, "100nF"),          # U6
+    "C24": (88, 38, 90, "100nF"),             # U7
+    "C25": (60.5, 50.5, 180, "100nF"),        # U8
+    "C26": (82.75, 51.75, 180, "10uF"),       # J5
+    "C27": (70, 10, 180, "1uF"),              # U10 VDD
+    "C28": (70, 4.5, 180, "1uF"),             # U10 PVDD, pin 4
+    "C29": (81.25, 5.5, 0, "1uF"),            # U10 PVDD, pin 13
+    "C30": (73.25, 14.25, 270, "1uF"),        # U10 VREF
+    "C31": (66.75, 11.75, 180, "100nF"),      # audio into R16
+    "C32": (80.75, 10, 270, "22uF"),          # U10
+    "C33": (17.25, 76.5, 180, "10uF"),        # J9
+    "R14": (25.5, 4.75, 0, "2R"),             # U2 BAT damping, with C4
+    "R16": (70, 11.75, 180, "100k"),          # U10 INL, sets the gain
+    "R17": (13.25, 10.75, 180, "10k"),        # KEY button series resistor
 
     # --- Top-edge headers (display / keyboard controller / kbd backlight) ---
     "J9": (30, 76.5, 90, "RA8875_DISPLAY_MODULE"),   # display header, top edge
@@ -673,10 +786,13 @@ def main() -> None:
 
     check_courtyard_overlaps(board)
     thermal = add_thermal_vias(board, net_objs["GND"])
+    stuck = place_reference_texts(board)
+    if stuck:
+        print(f"No free place for the designators of {stuck}")
 
     out_path = "../main-board.kicad_pcb"
     board.Save(out_path)
-    print(f"wrote {out_path} ({len(comps)} components, {len(nets)} nets, {thermal} U9 thermal vias)")
+    print(f"wrote {out_path} ({len(comps)} components, {len(nets)} nets, {thermal} thermal vias)")
     write_project_netclasses()
 
 

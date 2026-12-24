@@ -127,15 +127,15 @@ def main() -> None:
         build_symbol(
             name="IP5306",
             reference="U",
-            footprint="Package_SO:SOP-8_3.9x4.9mm_P1.27mm",
+            footprint="Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.3x2.3mm",
             description="Boost converter + Li-ion charge/battery management IC (common power-bank IC) -- pinout verified against the real Injoinic IP5306 datasheet (V1.3): VIN/LED1/LED2/LED3/KEY/BAT/SW/VOUT + PowerPAD-as-GND, eSOP8",
             datasheet="https://datasheet.lcsc.com/lcsc/2304140030_INJOINIC-IP5306_C181692.pdf",
             verified=True,
             pins=[
                 Pin("1", "VIN", "pwr", "left"),  # 5V charge input
                 Pin("2", "LED1", "out", "left"),
-                Pin("3", "LED2", "out", "left"),
-                Pin("4", "LED3", "out", "left"),
+                Pin("3", "LED2", "pas", "left"),  # an LED driver, and a strap to BAT when unused
+                Pin("4", "LED3", "pas", "left"),
                 Pin("5", "KEY", "in", "right"),  # push-button control
                 Pin("6", "BAT", "pwr", "right"),
                 Pin("7", "SW", "pas", "right"),  # DCDC switch node -- external inductor to VOUT
