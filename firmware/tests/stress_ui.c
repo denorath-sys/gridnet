@@ -34,6 +34,8 @@ static struct {
 	uint8_t cell[GN_UI_HEIGHT][GN_UI_WIDTH];
 	uint8_t look[GN_UI_HEIGHT][GN_UI_WIDTH];
 	unsigned x, y;
+	bool day;
+	unsigned level;
 	unsigned long drawn;
 } display;
 
@@ -286,9 +288,17 @@ static void on_draw(void *ctx, unsigned x, unsigned y, enum gn_look look, const 
 	for (size_t i = 0; i < len; i++) {
 		assert((cells[i] >= 0x20 && cells[i] < 0x7F) || cells[i] > 0xA0);
 		display.cell[y][x + i] = cells[i];
-		display.look[y][x + i] = (uint8_t)look;
+		display.look[y][x + i] = (uint8_t)(look + (display.day ? 4 : 0));
 	}
 	display.drawn += len;
+}
+
+static void on_light(void *ctx, bool day, unsigned level)
+{
+	(void)ctx;
+	assert(level >= 1 && level <= GN_LIGHT_LEVELS);
+	display.day = day;
+	display.level = level;
 }
 
 static void on_cursor(void *ctx, unsigned x, unsigned y)
@@ -354,7 +364,7 @@ static void boot(void)
 {
 	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
 	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_changed, on_trouble};
-	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time};
+	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light};
 	const struct gn_fs fs = disk_fs(&disk);
 
 	disk.cut = -1;
@@ -476,6 +486,7 @@ static void shot(const char *name)
 	fwrite(display.look, 1, sizeof(display.look), f);
 	fputc((int)display.x, f);
 	fputc((int)display.y, f);
+	fwrite(&gn_ui_palette[display.day], 1, sizeof(gn_ui_palette[0]), f);
 	fclose(f);
 }
 
@@ -714,6 +725,63 @@ static void conflicts(void)
 	assert(!sees("Press K"));
 }
 
+static void light(void)
+{
+	assert(!display.day && display.level == 3);
+	press('L');
+	assert(display.day && display.level == 5);
+	press('+'); /* there is no more */
+	assert(display.level == 5);
+	press('-');
+	assert(display.level == 4);
+	shot("10-day-messages");
+	press('n');
+	write_text("l+-");
+	MUST_SEE("l+-");
+	assert(display.day && display.level == 4);
+	press(GN_KEY_BRIGHTER); /* these work while one types, and leave it alone */
+	press(GN_KEY_LIGHT);
+	MUST_SEE("l+-");
+	assert(!display.day && display.level == 3);
+	press(GN_KEY_ESCAPE);
+	for (int i = 0; i < 9; i++) {
+		press('-');
+	}
+	assert(display.level == 1);
+	press('t');
+	run(100);
+	MUST_SEE("night, brightness 1");
+	press('+');
+	MUST_SEE("night, brightness 2");
+	press('l');
+	MUST_SEE("day, brightness 5");
+	press(GN_KEY_ESCAPE);
+	press('n');
+	write_text("ayse");
+	press(GN_KEY_BACKSPACE);
+	press(GN_KEY_BACKSPACE);
+	press(GN_KEY_ENTER);
+	shot("11-day-conversation");
+	press(GN_KEY_ESCAPE);
+	boot(); /* and it is remembered */
+	run(1000);
+	assert(display.day && display.level == 5);
+	press('l');
+	assert(display.level == 2);
+	disk.broken = true;
+	press('+');
+	press('+');
+	disk.broken = false;
+	assert(display.level == 4);
+	press('-');
+	/* Nonsense in the file: as if there were none. */
+	assert(disk_fs(&disk).write(&disk, "/lfs/light", 0, (const uint8_t[]){7, 0, 9}, 3));
+	boot();
+	assert(!display.day && display.level == 3);
+	run(1000);
+	up_to_date();
+}
+
 static void many(void)
 {
 	char text[40];
@@ -760,7 +828,7 @@ static void monkey(unsigned rounds)
 {
 	static const uint32_t keys[] = {GN_KEY_BACKSPACE, GN_KEY_TAB, GN_KEY_ENTER, GN_KEY_ENTER, GN_KEY_ENTER, GN_KEY_ESCAPE,
 					GN_KEY_ESCAPE, GN_KEY_UP, GN_KEY_DOWN, GN_KEY_LEFT, GN_KEY_RIGHT, 'n', 'e', 'p', 't',
-					'd', 'y', 'a', 'i', 'w', 'r', 'k', 0xF704, 0, 0xFFFFFFFF, 0x1F600, 0x20AC, 0x11F};
+					'd', 'y', 'a', 'i', 'w', 'r', 'k', 'l', '+', '-', GN_KEY_LIGHT, GN_KEY_DARKER, GN_KEY_BRIGHTER, 0xF707, 0, 0xFFFFFFFF, 0x1F600, 0x20AC, 0x11F};
 	static const char *const words[] = {"01.03.07.15", "2.1.1.7", "2461", "1234", "May", "2027-02-28 23:59", "9.9.9.9",
 					    "a text with some words in it, and a veryveryveryveryveryveryveryveryverylongone"};
 
@@ -887,6 +955,7 @@ int main(int argc, char **argv)
 	talking();
 	pairing();
 	conflicts();
+	light();
 	many();
 	if (!shots) {
 		monkey(MONKEYS);

@@ -33,6 +33,10 @@ enum { TALK_TOP = 2, TALK_END = 19, RULE = 19, TALK_TYPED = 20, TYPED_WIDTH = 78
 enum { TIME_AT = 1, WHO_AT = 7, TEXT_AT = 19, TEXT_WIDTH = 50, STATE_AT = 71 };
 
 static const struct gn_addr everybody = {{255, 255, 255, 255}}, nobody = {{0}};
+/* Amber on black; black on white, which the sun leaves readable for longest. */
+const struct gn_palette gn_ui_palette[2] = {{0x00, {0xF4, 0xAC, 0xF9}}, {0xFF, {0x00, 0x49, 0x02}}};
+
+static const char light_path[] = "/lfs/light";
 static const char try_later[] = "That did not work. Please try again.";
 
 static bool same(struct gn_addr a, struct gn_addr b)
@@ -477,6 +481,8 @@ static void draw_self(struct gn_ui *u)
 	labelled(u, y++, "Adapter");
 	put_number(u, VALUE, u->archive->unsent + (unsigned)s->waiting, 1);
 	labelled(u, y++, "On the way");
+	put_number(u, puts_at(u, VALUE, u->light[0] ? "day, brightness " : "night, brightness "), u->light[1 + u->light[0]], 1);
+	labelled(u, y++, "Display");
 	empty(u, y);
 }
 
@@ -669,11 +675,11 @@ static void draw_input(struct gn_ui *u)
 static void draw_foot(struct gn_ui *u)
 {
 	static const char *const keys[] = {
-		[HOME] = "Enter open   N write   E call all   P people   T this Terminal   D delete",
+		[HOME] = "Enter open   N write   E call all   P people   T Terminal   D delete   L light",
 		[TALK] = "Enter send   Up/Down older/newer   Tab about them   Esc back",
 		[PEOPLE] = "Enter write   A add   I about them   D delete   Esc back",
 		[PERSON] = "N name   W write   D delete   Esc back",
-		[SELF] = "A address   T set the clock   P pair with an Adapter   Esc back",
+		[SELF] = "A address   T clock   P pair   L day or night   + - brightness   Esc back",
 		[PAIR] = "Enter choose   R start over   Esc back",
 		[CONFLICT] = "Y accept the other key   N keep the one so far   Esc later",
 	};
@@ -1119,6 +1125,38 @@ static void key_conflict(struct gn_ui *u, uint32_t key)
 	}
 }
 
+static bool light_is_valid(const uint8_t light[3])
+{
+	return light[0] <= 1 && light[1] >= 1 && light[1] <= GN_LIGHT_LEVELS && light[2] >= 1 && light[2] <= GN_LIGHT_LEVELS;
+}
+
+/* False if the key is not for the light. */
+static bool key_light(struct gn_ui *u, uint32_t key, bool typing)
+{
+	const struct gn_fs *fs = &u->archive->fs;
+	uint8_t light[3];
+
+	memcpy(light, u->light, sizeof(light));
+	if (key == GN_KEY_LIGHT || (key == 'l' && !typing)) {
+		light[0] = !light[0];
+	} else if (key == GN_KEY_BRIGHTER || (key == '+' && !typing)) {
+		light[1 + light[0]]++;
+	} else if (key == GN_KEY_DARKER || (key == '-' && !typing)) {
+		light[1 + light[0]]--;
+	} else {
+		return false;
+	}
+	if (light_is_valid(light)) {
+		u->draw |= light[0] != u->light[0] ? ALL : u->view == SELF ? BODY : 0;
+		memcpy(u->light, light, sizeof(light));
+		u->host.light(u->host.ctx, light[0], light[1 + light[0]]);
+		if (!fs->write(fs->ctx, light_path, 0, light, sizeof(light))) {
+			u->notice = "The display will forget this when switched off.";
+		}
+	}
+	return true;
+}
+
 void gn_ui_key(struct gn_ui *u, uint32_t key)
 {
 	static void (*const views[])(struct gn_ui *, uint32_t) = {
@@ -1132,7 +1170,9 @@ void gn_ui_key(struct gn_ui *u, uint32_t key)
 		u->notice = NULL;
 		u->draw |= FOOT;
 	}
-	if (here && !most(u)) {
+	if (key_light(u, small, here)) {
+		;
+	} else if (here && !most(u)) {
 		if (small == 'y' || small == 'n' || key == GN_KEY_ESCAPE) {
 			if (key == GN_KEY_ESCAPE) {
 				type(u, NOTHING);
@@ -1345,6 +1385,10 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 	u->screen = post->screen;
 	u->contacts = contacts;
 	u->box = GN_NO_BOX;
+	if (!archive->fs.read(archive->fs.ctx, light_path, 0, u->light, sizeof(u->light)) || !light_is_valid(u->light)) {
+		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS}, sizeof(u->light));
+	}
+	host->light(host->ctx, u->light[0], u->light[1 + u->light[0]]);
 	gn_ui_redraw(u);
 }
 

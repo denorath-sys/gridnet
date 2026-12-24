@@ -2,7 +2,8 @@
 
 **REV 0.1**
 
-What the user sees and which keys do what. 80 by 25 characters, amber on black.
+What the user sees and which keys do what. 80 by 25 characters, amber on black by night
+and black on white by day.
 Implemented in [`firmware/src/ui`](../firmware/src/ui/) and tried on a PC. It has not run on
 hardware: the drivers for the display and the keyboard are not written.
 
@@ -69,6 +70,34 @@ A new Terminal asks for an address and does nothing else until it has one.
 Pairing is described in [`pairing.md`](pairing.md). The strongest signal comes first. If
 somebody uses the Adapter already, the Terminal asks whether they may go on.
 
+## Day and night
+
+![Messages by day](screens/10-day-messages.png)
+
+![A conversation by day](screens/11-day-conversation.png)
+
+**`L`** changes between day and night, **`+`** and **`-`** the brightness in five steps.
+Each of the two has its own brightness, and both are remembered. While one types these
+are letters; for that, the keyboard driver can send them from a combination of keys.
+
+Amber on black does not dazzle in the dark, but light that falls on the display hides
+it soon. Black on white lasts longest. Dark blue is what is bright by night. These
+contrasts are **calculated, not measured**, for a display of 500 cd/m² that reflects 2% of
+the light. Reading in comfort takes about 4.5.
+
+| | Shade, 10,000 lx | Sun, 80,000 lx |
+|---|---|---|
+| By night: text / dim text | 5.2 / 2.6 | 1.5 / 1.2 |
+| By day: text / dim text | 8.7 / 5.8 | 2.0 / 1.9 |
+| By day, 1000 cd/m² and 1% | 31 / 10 | 4.9 / 3.9 |
+
+So in the shade the day colours are enough. In the sun it depends on the display that is
+bought ([`hardware/bom.md`](../hardware/bom.md)).
+
+The five steps are for the driver to set: about 2, 8, 25, 55 and 100% of the backlight, as
+the eye sees steps in proportion. The Main Board has no line for it, so it has to be the
+PWM output of the RA8875.
+
 ## Rules
 
 - **Letters are commands wherever nothing is being typed.** Every screen names its keys in the last line. The keyboard has 40 keys, so nothing needs a function key.
@@ -89,7 +118,7 @@ have to be loaded into its memory for user-defined characters. That is for the d
 
 ## What it costs
 
-16 KB of flash, a quarter of that texts, and 1.4 KB of RAM. There is no copy of the
+17 KB of flash, a quarter of that texts, and 1.4 KB of RAM. There is no copy of the
 screen in RAM, because the display has one. So nothing can be read back from it: the
 interface draws from what is stored. The test compares the display after every key with
 one drawn anew.

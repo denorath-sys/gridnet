@@ -107,12 +107,13 @@ static struct gn_ui interface;
 static struct gn_contacts contacts;
 static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t *t, size_t n) { lcd_write(t, n); }
 static void cursor(void *c, unsigned x, unsigned y) { lcd_write((const uint8_t *)&x, 1); }
+static void light(void *c, bool day, unsigned l) { lcd_write(&gn_ui_palette[day].back, l); }
 static bool set_seconds(void *c, uint32_t t) { return t; }
 #endif
 static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
 static bool installed(void *c, const struct gn_app_name *n) { return fcount(0, n->c) > 0; }
 #ifdef WITH_UI
-static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds };
+static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds, light };
 static void changed(void *c, uint8_t b) { gn_ui_changed(&interface); }
 static void trouble(void *c, bool t) { gn_ui_trouble(&interface, t); }
 #else

@@ -21,17 +21,17 @@ This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`,
 | Console link to the ESP32-C3 | 2.6 KB | 0.5 KB |
 | Forth, with access to its RAM chip and to files | 13.5 KB | 2.4 KB |
 | Message archive | 6.1 KB | 2.3 KB |
-| Screens and address book | 15.8 KB | 1.4 KB |
-| **Firmware so far** | **98.6 KB** | **20.9 KB** |
+| Screens and address book | 16.7 KB | 1.4 KB |
+| **Firmware so far** | **99.5 KB** | **20.9 KB** |
 | Bootloader: signature check and reading FAT | 18.3 KB | not at the same time |
-| **Left** | **11 KB of 128** | **11 KB of 32** |
+| **Left** | **10 KB of 128** | **11 KB of 32** |
 
 What is left has to hold what nobody has written yet. These are guesses:
 
 | | Flash | RAM |
 |---|---|---|
 | The bootloader's own SD driver and start-up | 3 KB | |
-| Leaves for display, keyboard and running applications | 8 KB | 11 KB |
+| Leaves for display, keyboard and running applications | 7 KB | 11 KB |
 
 So it fits, but there is no room for waste.
 

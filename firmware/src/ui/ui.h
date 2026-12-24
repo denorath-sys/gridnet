@@ -32,6 +32,15 @@ enum gn_look {
 	GN_LOOK_INVERSE,
 };
 
+/* The colours, one byte each: RRRGGGBB. GN_LOOK_INVERSE is `back` on ink[0], the
+ * cursor ink[GN_LOOK_BRIGHT]. */
+struct gn_palette {
+	uint8_t back, ink[3];
+};
+extern const struct gn_palette gn_ui_palette[2]; /* by night, by day */
+
+#define GN_LIGHT_LEVELS 5
+
 /* Keys are characters, or one of these. */
 enum gn_key {
 	GN_KEY_BACKSPACE = 0x08,
@@ -42,6 +51,10 @@ enum gn_key {
 	GN_KEY_DOWN,
 	GN_KEY_LEFT,
 	GN_KEY_RIGHT,
+	/* As L, - and +, but also while one types. */
+	GN_KEY_LIGHT,
+	GN_KEY_DARKER,
+	GN_KEY_BRIGHTER,
 };
 
 struct gn_ui_host {
@@ -53,6 +66,9 @@ struct gn_ui_host {
 	/* Seconds since 1970 in local time, 0 if the clock has not been set. */
 	uint32_t (*time)(void *ctx);
 	bool (*set_time)(void *ctx, uint32_t time);
+	/* The palette from now on, and the backlight from 1 to GN_LIGHT_LEVELS. Called
+	 * before anything is drawn; if `day` changes, everything is drawn anew. */
+	void (*light)(void *ctx, bool day, unsigned level);
 };
 
 /* All private to ui.c. */
@@ -68,6 +84,7 @@ struct gn_ui {
 	uint32_t minute;      /* that the clock shows */
 	bool silent, trouble, conflicts;
 	const char *notice;
+	uint8_t light[3]; /* whether it is day, and the levels by night and by day */
 
 	uint8_t box;     /* chosen in the list of conversations */
 	uint8_t person;  /* chosen in the address book */

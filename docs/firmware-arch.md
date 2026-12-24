@@ -70,7 +70,7 @@ the 32 KB there are. It runs on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - The `ROUTER`, `PLC_RX` and `CHANNEL_MONITOR` rows above describe the older plan. `MESH_RX` receives the answers of the ESP32-C3. What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103, with some 8 KB of flash and 11 KB of RAM for what is
+**The rest fits the GD32VF103, with some 7 KB of flash and 11 KB of RAM for what is
 missing.** Zephyr, drivers, both filesystems, the console link, Forth, the archive, the
 screens and the bootloader were built for it and measured: [`firmware/size`](../firmware/size/).
 
@@ -134,6 +134,7 @@ LittleFS on 8MB SPI Flash:
 /lfs/
 ├── mail/             ← the message archive, see below
 ├── contacts          ← address book, 32 bytes for each of up to 96 names
+├── light             ← day or night, and the brightness of each
 ├── apps/             ← Forth applications (.fth files)
 └── config/           ← user settings
 ```
@@ -363,7 +364,7 @@ exists yet to measure:
 | MCU (GD32VF103CBT6 @108MHz, active) | 45mA |
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
-| TFT backlight (5", mid brightness) | 150mA |
+| TFT backlight (5", mid brightness; by day at full brightness it takes more) | 150mA |
 | Keyboard backlight (40× amber LED, multiplexed) | 30mA |
 | Misc (RTC, SPI flash/SRAM idle, TrackPoint, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |

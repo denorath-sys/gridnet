@@ -41,7 +41,7 @@ It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 | Console, GD32VF103 | 3.0 KB | 0.5 KB |
 | Forth, GD32VF103 | 12.2 KB | 2.4 KB, and 128 KB in the SPI RAM |
 | Message archive, GD32VF103 | 6.8 KB | 2.3 KB |
-| Screens and address book, GD32VF103 | 15.8 KB | 1.4 KB |
+| Screens and address book, GD32VF103 | 16.7 KB | 1.4 KB |
 
 Packets, router and node together need roughly 800 bytes of stack, plus what the
 callbacks take. Verifying a signature needs 2.5 KB. The text of waiting messages
@@ -52,7 +52,7 @@ node and router do not fit the GD32VF103, see
 target.
 
 The GD32VF103 will hold much more than its half of the console. Whether that fits
-is measured in [`size/`](size/): yes, with some 8 KB of flash left for the display,
+is measured in [`size/`](size/): yes, with some 7 KB of flash left for the display,
 the keyboard and running applications.
 
 **What wears out the flash is limited.** A peer's record is written at most once

@@ -14,27 +14,32 @@ from PIL import Image, ImageDraw, ImageFont
 WIDTH, HEIGHT = 80, 25
 CELL_W, CELL_H, SCALE = 10, 19, 2
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-BACK = (20, 12, 0)
-# normal, dim, bright, inverse
-INK = [(255, 176, 0), (170, 112, 0), (255, 220, 130), BACK]
+
+
+def rgb(c: int) -> tuple[int, int, int]:
+    """RRRGGGBB, as the display has it"""
+    return (c >> 5) * 255 // 7, (c >> 2 & 7) * 255 // 7, (c & 3) * 85
 
 
 def picture(data: bytes) -> Image.Image:
     cells, looks = data[: WIDTH * HEIGHT], data[WIDTH * HEIGHT : 2 * WIDTH * HEIGHT]
-    cursor = tuple(data[2 * WIDTH * HEIGHT :])
+    cursor = data[2 * WIDTH * HEIGHT :][:2]
+    back, *ink = (rgb(c) for c in data[2 * WIDTH * HEIGHT + 2 :])
+    ink.append(back)  # inverse
     font = ImageFont.truetype(FONT, 16 * SCALE)
-    image = Image.new("RGB", (800 * SCALE, 480 * SCALE), BACK)
+    image = Image.new("RGB", (800 * SCALE, 480 * SCALE), back)
     draw = ImageDraw.Draw(image)
     w, h = CELL_W * SCALE, CELL_H * SCALE
     top = (480 * SCALE - HEIGHT * h) // 2
     for i, (cell, look) in enumerate(zip(cells, looks)):
         x, y = i % WIDTH * w, top + i // WIDTH * h
+        look &= 3
         if look == 3:
-            draw.rectangle((x, y, x + w - 1, y + h - 1), INK[0])
-        draw.text((x + w / 2, y + h * 0.76), bytes([cell]).decode("iso8859-9"), INK[look], font, anchor="ms")
+            draw.rectangle((x, y, x + w - 1, y + h - 1), ink[0])
+        draw.text((x + w / 2, y + h * 0.76), bytes([cell]).decode("iso8859-9"), ink[look], font, anchor="ms")
     if cursor[0] < WIDTH:
         x, y = cursor[0] * w, top + cursor[1] * h
-        draw.rectangle((x, y + h - 6, x + w - 1, y + h - 2), INK[2])
+        draw.rectangle((x, y + h - 6, x + w - 1, y + h - 2), ink[2])
     return image
 
 

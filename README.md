@@ -52,7 +52,7 @@ The user-facing device. ThinkPad-inspired clamshell form factor.
 |---|---|
 | **Processor** | GD32VF103CBT6 — RISC-V, 108MHz, 32KB RAM, 128KB Flash |
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4GHz mesh + Bluetooth 5.0 LE |
-| **Display** | 5.0" TFT LCD, 800×480, RA8875 controller (onboard SDRAM frame buffer), 256 colors, amber-tinted backlight |
+| **Display** | 5.0" TFT LCD, 800×480, RA8875 controller (onboard SDRAM frame buffer), 256 colors, white backlight; amber on black by night, black on white by day |
 | **Keyboard** | 40-key mechanical (Kailh LP), amber LED backlight, red TrackPoint |
 | **Right panel** | M1–M4 macro keys + 4×4 numeric keypad + speaker |
 | **Speaker** | 1W / 8Ω + PAM8403 amplifier |
