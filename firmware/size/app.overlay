@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The Main Board's buses (REV 1.1) on the same chip as the Longan Nano. Zephyr's
+ * clock driver insists on the interrupt line, which our board does not connect;
+ * PC14 stands in for it. */
+/ { chosen { /delete-property/ zephyr,display; /delete-property/ zephyr,console; /delete-property/ zephyr,shell-uart; }; /delete-node/ mipi_dbi; /delete-node/ pwmleds;
+  aliases { /delete-property/ pwm-led0; /delete-property/ pwm-led1; };
+  fstab { compatible = "zephyr,fstab"; lfs1: lfs1 { compatible = "zephyr,fstab,littlefs"; mount-point = "/lfs"; partition = <&storage>; read-size=<16>; prog-size=<16>; cache-size=<256>; lookahead-size=<32>; block-cycles=<512>; }; }; };
+/delete-node/ &sdhc0;
+&timer1 { status = "disabled"; };
+&adc0 { status = "disabled"; };
+&pinctrl { u2: u2 { group1 { pinmux = <USART2_TX_PB10_NORMP>, <USART2_RX_PB11_NORMP>; }; };
+           i0: i0 { group1 { pinmux = <I2C0_SCL_PB6_NORMP>, <I2C0_SDA_PB7_NORMP>; }; }; };
+&usart2 { status = "okay"; current-speed = <115200>; pinctrl-0 = <&u2>; pinctrl-names = "default"; };
+&i2c0 { status = "okay"; pinctrl-0 = <&i0>; pinctrl-names = "default"; clock-frequency = <400000>;
+  ds3231@68 { compatible = "maxim,ds3231-mfd"; reg = <0x68>; rtc0: rtc { compatible = "maxim,ds3231-rtc"; isw-gpios = <&gpioc 14 GPIO_ACTIVE_LOW>; }; }; };
+&spi0 { cs-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>, <&gpioa 1 GPIO_ACTIVE_LOW>, <&gpioa 2 GPIO_ACTIVE_LOW>;
+  nor: w25q64@0 { compatible = "jedec,spi-nor"; reg = <0>; spi-max-frequency = <27000000>; jedec-id = [ef 40 17]; size = <67108864>;
+    partitions { compatible = "fixed-partitions"; #address-cells=<1>; #size-cells=<1>; storage: partition@0 { reg = <0 0x800000>; label="lfs"; }; }; };
+  sdhc0: sdhc@2 { compatible = "zephyr,sdhc-spi-slot"; reg = <2>; spi-max-frequency = <24000000>;
+    mmc { compatible = "zephyr,sdmmc-disk"; disk-name = "SD"; }; }; };
+&spi1 { ra8875: d@0 { compatible = "vnd,spi-device"; reg = <0>; spi-max-frequency = <10000000>; }; };

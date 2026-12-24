@@ -41,6 +41,10 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
+The GD32VF103 will hold much more than its half of the console. Whether that fits
+is measured in [`size/`](size/): yes, with some 30 KB of flash left for the user
+interface.
+
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
 new peers an hour are written at once and the rest at the next full hour, because

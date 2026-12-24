@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.20)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(gridnet_size)
+set(F ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_sources(app PRIVATE src/main.c)
+if(CONSOLE)
+target_compile_definitions(app PRIVATE WITH_CONSOLE)
+target_include_directories(app PRIVATE ${F}/console ${F}/protocol)
+target_sources(app PRIVATE ${F}/console/screen.c ${F}/console/wire.c ${F}/protocol/crc16.c ${F}/protocol/packet.c)
+endif()
