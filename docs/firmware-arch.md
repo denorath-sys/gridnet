@@ -368,7 +368,7 @@ exists yet to measure:
 | MCU (GD32VF103CBT6 @108MHz, active) | 45mA |
 | ESP32-C3 WiFi mesh, connected + traffic (avg) | 90mA |
 | RA8875 controller (driving display) | 30mA |
-| TFT backlight (5", mid brightness; by day at full brightness it takes more) | 150mA |
+| TFT backlight (5", mid brightness) | 150mA |
 | Keyboard backlight (40× amber LED, multiplexed) | 30mA |
 | Misc (RTC, SPI flash/SRAM idle, TrackPoint, µSD idle) | 10mA |
 | **TOTAL** | **355mA** |
@@ -389,6 +389,7 @@ boost-converter efficiency (IP5306-class):
 
 - Active use: ~16.6 hours (~0.7 days) — not the "~5 days active use" the
   top-level README claimed before this revision.
+- Active use at full brightness, by day: ~13 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
 - Standby (screen off): ~421 hours (~17.5 days).
 - **Standby in an outage: ~65 hours (~2.7 days).** Without an access point nobody
   holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the

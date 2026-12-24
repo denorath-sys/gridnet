@@ -362,7 +362,10 @@ def build() -> Schematic:
         footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
         ref="J9",
     )
-    sch.net(disp_conn, "1", "+3V3_MCU")
+    # 5V and not 3.3V: the display takes up to 450mA at 3.3V, which U3 would have to
+    # turn 1W into heat for. At 5V it takes 280mA and makes its own 3.3V. Its signals
+    # are 3.3V in both cases. See README.md, "The display".
+    sch.power_pin(disp_conn, "1", "+5V")
     sch.power_pin(disp_conn, "2", "GND")
     sch.net(disp_conn, "3", "SPI2_SCK")
     sch.net(disp_conn, "4", "SPI2_MISO")
@@ -475,7 +478,7 @@ def build() -> Schematic:
         ("C29", "1uF", "+5V", C0603),         # U10 PVDD, pin 13
         ("C30", "1uF", "AMP_VREF", C0603),    # U10 VREF
         ("C32", "22uF", "+5V", C0805),        # U10
-        ("C33", "10uF", "+3V3_MCU", C0805),   # J9, the display
+        ("C33", "10uF", "+5V", C0805),        # J9, the display
         ("C34", "100nF", "NRST", C0603),      # U5 reset pin, against glitches
     ]
     for i, (ref, value, net, footprint) in enumerate(supply_caps):

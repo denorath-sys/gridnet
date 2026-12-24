@@ -141,14 +141,48 @@ checked against the schematic directly.
 
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
-| 1 | LCD Display + controller | RA8875-based 800×480 TFT module (SPI, onboard SDRAM frame buffer) | 5.0" TFT, 800×480, 256-color (8bpp) mode. **White backlight** (the software draws the amber; an amber backlight could not show white by day), **at least 500 cd/m², better 1000**, **matt or anti-reflective surface**, IPS if possible, **backlight dimmed by the RA8875's own PWM output** (the board has no line for it). No module has been chosen by these yet, and the price is from before them. — REV 0.4 specified ILI9488, which tops out at 480×320 and cannot drive this resolution at all; RA8875 modules ship with their own onboard SDRAM specifically so a small MCU with no LCD/LTDC peripheral (like the GD32VF103) never has to hold an 800×480 frame buffer itself (384KB — far beyond both the MCU's 32KB RAM and the board's 128KB SPI SRAM) | 1 | $32.00 | $32.00 |
+| 1 | LCD Display + controller | EastRising **ER-TFT050-6-6428** ([buydisplay.com](https://www.buydisplay.com/ips-tft-5-inch-lcd-display-module-with-controller-board-serial-i2c-ra8875)) | 5.0" IPS TFT, 800×480, 256-color (8bpp) mode, RA8875 with its own frame buffer, white backlight, 450 cd/m², 500:1. **Order it with: pin header connection, 4-wire SPI, VDD = 5.0V, no touch panel.** See "The display" below | 1 | $37.31 | $37.31 |
 | 2 | Keyboard controller | CH552G | USB MCU, key matrix scanning | 1 | $0.50 | $0.50 |
 | 3 | Key switches | Kailh PG1350 | Low-profile mechanical, 40 pcs | 40 | $0.25 | $10.00 |
 | 4 | Keycaps | — | Low-profile, custom legend | 1 set | $3.00 | $3.00 |
 | 5 | Keyboard backlight | — | Amber SMD LED, 0402, 40 pcs | 40 | $0.03 | $1.20 |
 | 6 | TrackPoint module | Generic analog trackpoint module (hobbyist keyboard-build market) | Analog X/Y strain-gauge output, direct-ADC-compatible — REV 0.4 said "PS/2 compatible," which is a synchronous serial protocol needing bit-banged/USART decoding, not a raw ADC read; [`docs/firmware-arch.md`](../docs/firmware-arch.md)'s own task table already says "TrackPoint ADC," so the description (not the part class) was the mismatch | 1 | $2.50 | $2.50 |
 | 7 | Speaker | — | 1W, 8Ω, 28mm diameter | 1 | $1.50 | $1.50 |
-| | | | | | **Display & Input Total** | **~$50.70** |
+| | | | | | **Display & Input Total** | **~$56.01** |
+
+### The display
+
+Prices and data sheets are of December 2026. The aim was 500 cd/m² or better 1000, a matt
+surface and an RA8875. **No module was found that has all of it.**
+
+| | ER-TFT050-6-6428, chosen | Riverdi RVT50HQBNWN00 |
+|---|---|---|
+| Price for one | $36.98, and $0.33 for the 4-wire SPI pin header | about £71 without VAT |
+| Brightness, contrast | 450 cd/m², 500:1 | 1000 cd/m², 1000:1 |
+| Surface | Not in the data sheet; the maker does not call it readable in sunlight | Anti-glare |
+| Controller | RA8875 | BT817Q, which needs another driver |
+| Current at 5V | 280 mA at most, for everything | 353 mA for the backlight alone |
+
+It is good to read in the shade and hard to read in full sun
+([`docs/screens.md`](../docs/screens.md)). For work in the sun the Riverdi is the better
+one; it needs another connector on the Main Board and another driver.
+
+- **5V, not 3.3V.** `J8` on the module open. At 3.3V it takes up to 450 mA, too much for the Main Board's regulator.
+- **Backlight.** `J15` open and `J16` short on the module: the RA8875 dims it with its PWM. That belongs to the jumpers for 4-wire SPI. The other way round it waits for a signal that the Main Board does not have, so check it when the module arrives.
+- **Cable** from `J9` of the Main Board to the module's 40-pin header `JP1`:
+
+| `J9` | Signal | `JP1` |
+|---|---|---|
+| 1 | +5V | 3 and 4 |
+| 2 | GND | 1 and 2 |
+| 3 | SCK | 8 (`SCLK`) |
+| 4 | MISO | 6 (`SDO`) |
+| 5 | MOSI | 7 (`SDI`) |
+| 6 | CS | 5 (`/SCS`) |
+| 7 | RESET | 11 |
+| 8 | INT | 10 |
+
+- An earlier revision specified the ILI9488. It ends at 480×320, and a small MCU cannot hold a frame of 800×480 itself.
 
 ## Power System
 
@@ -203,17 +237,17 @@ Grouped by the two products this project actually builds.
 |---|---|
 | **Terminal** | |
 | Board 2 — Main Board | ~$13.60 |
-| Display & Input | ~$50.70 |
+| Display & Input | ~$56.01 |
 | Power System | ~$10.70 |
 | Enclosure (clamshell) | ~$21.50 |
 | Board 2 fabrication | ~$8.00 |
-| *Terminal subtotal* | *~$104.50* |
+| *Terminal subtotal* | *~$109.81* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$21.37 |
 | Non-PCB parts (plug, enclosure) | ~$4.50 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$45.87* |
-| **TOTAL (single prototype, one of each)** | **~$150.37** |
+| **TOTAL (single prototype, one of each)** | **~$155.68** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -223,9 +257,9 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 makes it **~$150.37**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display makes it **~$155.68**.
 
-The display module remains the single largest line at $32.00 — more than
+The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.
 
 Every subtotal in this file equals the sum of its own line items, and the
@@ -233,9 +267,9 @@ total equals the sum of the subtotals.
 
 **Note:** Costs are single-unit retail estimates. Volume pricing significantly reduces cost (per-unit ratios carried over from REV 0.4's estimate, rescaled to this total):
 
-- 10 units → ~$118/unit
-- 100 units → ~$77/unit
-- 1000 units → ~$47/unit
+- 10 units → ~$122/unit
+- 100 units → ~$80/unit
+- 1000 units → ~$49/unit
 
 ## Where To Source
 
@@ -245,7 +279,8 @@ total equals the sum of the subtotals.
 | JLCPCB | PCB fabrication + optional SMT assembly |
 | AliExpress | Enclosure parts, mechanical parts — **not** battery cells (see note) |
 | 18650 cells | 18650BatteryStore, Illumn, or another dedicated protected-cell reseller — avoid generic marketplace listings specifically for cells; "8000mAh 18650" listings are essentially always counterfeit/overrated, real cells top out around 3500mAh per cell |
-| Mouser | ST7580 (official distributor), DS3231, protection ICs, RA8875 display modules |
+| Mouser | ST7580 (official distributor), DS3231, protection ICs |
+| buydisplay.com (EastRising) | Display module |
 | DigiKey | Alternative for all major ICs |
 
 ## Design Notes — REV History
