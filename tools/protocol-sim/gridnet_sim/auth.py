@@ -15,6 +15,7 @@ from typing import Dict, Optional, Set, Tuple
 
 from . import ed25519, sealing
 from .address import BROADCAST, Address
+from .inbox import Inbox
 from .packet import FLAG_SIGNED, MessageType, Packet
 
 # A packet of one of these types without a signature is not a packet (D2).
@@ -78,6 +79,7 @@ class Store:
     seq_reserved: int = 1
     introduced: bool = False
     outbox: Dict[int, "StoredMessage"] = field(default_factory=dict)  # by SEQ
+    inbox: Inbox = field(default_factory=Inbox)
 
 
 @dataclass
@@ -294,8 +296,7 @@ class Authenticator:
         Not before: it would be acknowledged when it comes again, and never
         shown. Between the two a power cut shows it twice."""
         source = self._sources[pkt.src]
-        whose, _ = self._allowance(pkt.src)
-        self._taken[whose] = self._taken.get(whose, 0) + 1
+        self._spend(pkt.src)
         source.messages.add(pkt.seq)
         if sum(len(s.messages) for s in self._sources.values()) > MAX_REMEMBERED:
             # More than we can remember. Forgetting would let the oldest be
@@ -308,6 +309,19 @@ class Authenticator:
         self.store.delivered.setdefault(pkt.src, set()).add(pkt.seq)
         if pkt.src not in self.store.highest:
             self._save(pkt.src)
+
+    def _spend(self, addr: Address) -> None:
+        whose, _ = self._allowance(addr)
+        self._taken[whose] = self._taken.get(whose, 0) + 1
+
+    def take_broadcast(self, addr: Address) -> bool:
+        """May one more from `addr` be written to flash? It counts like a
+        message."""
+        whose, (burst, _) = self._allowance(addr)
+        if self._taken.get(whose, 0) >= burst:
+            return False
+        self._spend(addr)
+        return True
 
     def _raise_floor(self, addr: Address, floor: int) -> None:
         source = self._sources[addr]

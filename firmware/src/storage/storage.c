@@ -18,17 +18,22 @@ enum record {
 	/* The first in a sector says that everything worth keeping from the
 	 * sector it replaces has been copied. Without it, the sector does not
 	 * count. */
-	STATE = 1, /* seq, week hours, introduced */
+	STATE = 1, /* seq, week hours, introduced, hours, last id */
 	IDENTITY,  /* address, seed */
 	PEER,      /* slot, generation, struct gn_peer_record */
 	NUMBERS,   /* slot, generation, delivered numbers */
 	MESSAGE,   /* dst, seq, age, type, is_signed, text */
 	AGE,       /* seq, age */
 	SETTLED,   /* seq */
+	KEPT,      /* id, hour, src, seq, type, trust and known, text */
+	DROPPED,   /* id */
 };
 
 #define NUMBERS_IN_RECORD ((PAYLOAD_MAX - 5) / 4)
 #define MESSAGE_FIELDS 14
+#define KEPT_FIELDS 18
+#define KNOWN 0x80 /* beside the trust */
+#define STATE_LEN 14
 
 /* --------------------------------- bytes ---------------------------------- */
 
@@ -83,7 +88,7 @@ static size_t read_record(struct gn_storage *s, uint32_t at)
 		return 0;
 	}
 	len = GN_RECORD_HEADER + (size_t)s->in[5];
-	if (s->in[4] < STATE || s->in[4] > SETTLED || s->in[5] > PAYLOAD_MAX || len > left ||
+	if (s->in[4] < STATE || s->in[4] > DROPPED || s->in[5] > PAYLOAD_MAX || len > left ||
 	    !s->flash.read(s->flash.ctx, at + GN_RECORD_HEADER, s->in + GN_RECORD_HEADER, s->in[5]) ||
 	    crc32(s->in + 4, len - 4) != get32(s->in)) {
 		return 0;
@@ -131,12 +136,33 @@ static struct gn_stored_message *find(struct gn_storage *s, uint32_t seq)
 	return NULL;
 }
 
+static struct gn_kept *find_kept(struct gn_storage *s, uint32_t id)
+{
+	for (size_t i = 0; id && i < GN_MAX_KEPT; i++) {
+		if (s->kept[i].id == id) {
+			return &s->kept[i];
+		}
+	}
+	return NULL;
+}
+
+static struct gn_kept *free_kept(struct gn_storage *s)
+{
+	for (size_t i = 0; i < GN_MAX_KEPT; i++) {
+		if (!s->kept[i].id) {
+			return &s->kept[i];
+		}
+	}
+	return NULL;
+}
+
 /* Take note of the record in s->in, which is at `at`. In the order they were
  * written, but a copy may be newer than what replaced the original. */
 static void apply(struct gn_storage *s, uint32_t at)
 {
 	const uint8_t *p = s->in + GN_RECORD_HEADER;
 	struct gn_stored_message *m;
+	struct gn_kept *k;
 
 	switch (s->in[4]) {
 	case STATE:
@@ -145,6 +171,10 @@ static void apply(struct gn_storage *s, uint32_t at)
 		}
 		s->week_hours = p[4];
 		s->introduced = p[5];
+		s->hours = get32(p + 6);
+		if (get32(p + 10) > s->last_id) {
+			s->last_id = get32(p + 10);
+		}
 		break;
 	case IDENTITY:
 		s->identity_at = at;
@@ -185,6 +215,26 @@ static void apply(struct gn_storage *s, uint32_t at)
 			m->at = 0;
 		}
 		break;
+	case KEPT:
+		k = find_kept(s, get32(p));
+		k = k ? k : free_kept(s);
+		if (k) {
+			k->id = get32(p);
+			k->at = at;
+			memcpy(k->src.b, p + 8, GN_ADDR_SIZE);
+			k->type = p[16];
+			k->known = p[17] & KNOWN;
+		}
+		if (get32(p) > s->last_id) {
+			s->last_id = get32(p);
+		}
+		break;
+	case DROPPED:
+		k = find_kept(s, get32(p));
+		if (k) {
+			k->id = 0;
+		}
+		break;
 	default:
 		break;
 	}
@@ -195,6 +245,7 @@ static bool matters(struct gn_storage *s, uint32_t at)
 {
 	const uint8_t *p = s->in + GN_RECORD_HEADER;
 	const struct gn_stored_message *m;
+	const struct gn_kept *k;
 
 	switch (s->in[4]) {
 	case IDENTITY:
@@ -206,10 +257,13 @@ static bool matters(struct gn_storage *s, uint32_t at)
 	case MESSAGE:
 		m = find(s, get32(p + 4));
 		return m && m->at == at;
+	case KEPT:
+		k = find_kept(s, get32(p));
+		return k && k->at == at;
 	default:
-		/* A new STATE is in every sector. The message an AGE or a
-		 * SETTLED is about was in an older sector: it is gone, or has
-		 * been copied with its age. */
+		/* A new STATE is in every sector. The message an AGE, a SETTLED
+		 * or a DROPPED is about was in an older sector: it is gone, or
+		 * has been copied, with its age. */
 		return false;
 	}
 }
@@ -253,7 +307,9 @@ static size_t make_state(const struct gn_storage *s, uint8_t *record)
 
 	*p++ = s->week_hours;
 	*p++ = s->introduced;
-	return finish(record, STATE, 6);
+	p = put32(p, s->hours);
+	put32(p, s->last_id);
+	return finish(record, STATE, STATE_LEN);
 }
 
 /* Write the header of sector `number`, copy what matters from sector `from`
@@ -261,7 +317,7 @@ static size_t make_state(const struct gn_storage *s, uint8_t *record)
 static bool fill_sector(struct gn_storage *s, uint32_t number, uint32_t oldest, uint32_t from, uint32_t *end)
 {
 	const uint32_t to = start_of(s, number);
-	uint8_t header[SECTOR_HEADER], state[16];
+	uint8_t header[SECTOR_HEADER], state[GN_RECORD_HEADER + STATE_LEN + GN_WRITE_ALIGN];
 	size_t size;
 
 	put32(header, MAGIC);
@@ -376,7 +432,7 @@ static uint8_t *payload(struct gn_storage *s)
 static bool store_state(struct gn_storage *s)
 {
 	make_state(s, s->out);
-	return append(s, STATE, 6);
+	return append(s, STATE, STATE_LEN);
 }
 
 /* ---------------------------------- setup --------------------------------- */
@@ -579,6 +635,7 @@ void gn_storage_store_week(void *storage, uint8_t hours)
 	struct gn_storage *s = storage;
 
 	s->week_hours = hours;
+	s->hours++;
 	store_state(s);
 }
 
@@ -674,4 +731,56 @@ void gn_storage_resume(struct gn_storage *s, struct gn_node *n, int64_t now)
 			gn_node_resume(n, &msg, now);
 		}
 	}
+}
+
+/* --------------------------- messages for the user ------------------------ */
+
+bool gn_storage_keep(struct gn_storage *s, struct gn_kept_message *msg, const uint8_t *text)
+{
+	uint8_t *p = payload(s);
+
+	if (!free_kept(s)) {
+		return false;
+	}
+	msg->id = s->last_id + 1;
+	msg->hour = s->hours;
+	p = put32(p, msg->id);
+	p = put32(p, msg->hour);
+	memcpy(p, msg->src.b, GN_ADDR_SIZE);
+	p = put32(p + GN_ADDR_SIZE, msg->seq);
+	*p++ = msg->type;
+	*p++ = (uint8_t)(msg->trust | (msg->known ? KNOWN : 0));
+	if (msg->len) {
+		memcpy(p, text, msg->len);
+	}
+	return append(s, KEPT, (size_t)KEPT_FIELDS + msg->len);
+}
+
+bool gn_storage_kept(struct gn_storage *s, uint32_t id, struct gn_kept_message *msg, uint8_t *text)
+{
+	const struct gn_kept *k = find_kept(s, id);
+	const uint8_t *p = s->in + GN_RECORD_HEADER;
+
+	if (!k || !read_record(s, k->at)) {
+		return false;
+	}
+	msg->id = id;
+	msg->hour = get32(p + 4);
+	msg->src = k->src;
+	msg->seq = get32(p + 12);
+	msg->type = k->type;
+	msg->trust = (enum gn_trust)(p[17] & ~KNOWN);
+	msg->known = k->known;
+	msg->len = (uint8_t)(s->in[5] - KEPT_FIELDS);
+	memcpy(text, p + KEPT_FIELDS, msg->len);
+	return true;
+}
+
+bool gn_storage_drop(struct gn_storage *s, uint32_t id)
+{
+	if (!find_kept(s, id)) {
+		return false;
+	}
+	put32(payload(s), id);
+	return append(s, DROPPED, 4);
 }

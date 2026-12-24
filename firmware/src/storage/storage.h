@@ -2,7 +2,8 @@
 /*
  * What must survive a power cut, in a partition of a NOR flash: who we are, the
  * keys of others and what they have sent, our own messages until they are
- * acknowledged, and the numbers we have used. It is what struct
+ * acknowledged, those of others until the user has them, and the numbers we have
+ * used. It is what struct
  * gn_auth_callbacks and struct gn_node_callbacks ask to be stored.
  *
  * A log: records are only ever added, and the oldest sector is freed by copying
@@ -30,15 +31,17 @@
 #include "../node/node.h"
 
 #define GN_SECTOR_SIZE 4096
-/* Everything at its fullest takes 11 or 12, four are kept free, and a few may be
+/* Everything at its fullest takes 19 or 20, four are kept free, and a few may be
  * broken. The more there are, the less often each is erased. */
-#define GN_STORAGE_SECTORS_MIN 20
+#define GN_STORAGE_SECTORS_MIN 28
 #define GN_STORAGE_SECTORS 64 /* recommended: 256 KB */
 #define GN_WRITE_ALIGN 4
 
 #define GN_RECORD_HEADER 6
 /* Game packets are not encrypted, so their text can fill the packet. */
-#define GN_RECORD_MAX (GN_RECORD_HEADER + 14 + GN_PAYLOAD_MAX + 2)
+#define GN_RECORD_MAX (GN_RECORD_HEADER + 18 + GN_PAYLOAD_MAX + 2)
+
+#define GN_MAX_KEPT 128 /* see ../inbox/inbox.h */
 
 /* The partition. Addresses start at 0 in it. False if the chip reports an
  * error. */
@@ -53,7 +56,19 @@ struct gn_flash {
 	bool (*program)(void *ctx, uint32_t addr, const void *data, size_t len);
 };
 
-/* Private to storage.c from here to the functions. */
+/* A message somebody sent us. */
+struct gn_kept_message {
+	uint32_t id;   /* only ever grows, from 1 */
+	uint32_t hour; /* of our uptime, reboots included, when it arrived */
+	struct gn_addr src;
+	uint32_t seq;
+	uint8_t type;
+	uint8_t len; /* of the text */
+	enum gn_trust trust;
+	bool known; /* from an acquaintance, when it arrived */
+};
+
+/* Private to storage.c from here to the functions, except `kept`. */
 
 struct gn_stored_peer {
 	uint32_t at;         /* address of its record; 0 if there is none */
@@ -64,6 +79,14 @@ struct gn_stored_message {
 	uint32_t at; /* 0 if free */
 	uint32_t seq;
 	uint32_t age;
+};
+
+struct gn_kept {
+	uint32_t id; /* 0 if free */
+	uint32_t at;
+	struct gn_addr src;
+	uint8_t type;
+	bool known;
 };
 
 struct gn_storage {
@@ -77,6 +100,9 @@ struct gn_storage {
 	uint32_t seq;
 	uint8_t week_hours;
 	bool introduced;
+	uint32_t hours;
+	uint32_t last_id;
+	struct gn_kept kept[GN_MAX_KEPT]; /* for inbox.c to look at; in no order */
 	struct gn_stored_peer peer[GN_MAX_PEERS];
 	struct gn_stored_message message[GN_MAX_OUTBOX];
 	uint8_t out[GN_RECORD_MAX]; /* being written */
@@ -98,9 +124,17 @@ void gn_storage_load_config(const struct gn_storage *s, struct gn_node_config *c
 /* The messages still to be delivered, after gn_node_attach(). */
 void gn_storage_resume(struct gn_storage *s, struct gn_node *n, int64_t now);
 
+/* Add a message; `id` and `hour` are filled in. False if that failed, or if there
+ * are GN_MAX_KEPT. */
+bool gn_storage_keep(struct gn_storage *s, struct gn_kept_message *msg, const uint8_t *text);
+/* False if there is none with this `id`. `text` has room for GN_PAYLOAD_MAX. */
+bool gn_storage_kept(struct gn_storage *s, uint32_t id, struct gn_kept_message *msg, uint8_t *text);
+bool gn_storage_drop(struct gn_storage *s, uint32_t id);
+
 /* See struct gn_auth_callbacks. `storage` is a struct gn_storage. */
 void gn_storage_store_peer(void *storage, uint8_t slot, const struct gn_peer_record *rec);
 void gn_storage_store_delivered(void *storage, uint8_t slot, uint32_t seq);
+/* Also counts the hours, so once for each. */
 void gn_storage_store_week(void *storage, uint8_t hours);
 
 /* See struct gn_node_callbacks. */

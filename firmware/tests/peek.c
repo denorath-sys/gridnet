@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "auth.h"
+#include "inbox.h"
 #include "node.h"
 #include "storage.h"
 
@@ -161,4 +162,22 @@ void peek_storage_state(const struct gn_storage *s, uint32_t *seq, bool *introdu
 	gn_storage_load_config(s, &cfg);
 	*seq = cfg.seq;
 	*introduced = cfg.introduced;
+}
+
+size_t peek_inbox_size(void);
+void peek_inbox_init(struct gn_inbox *in, struct gn_storage *s, struct gn_auth *a,
+		     void (*arrived)(void *ctx, const struct gn_packet *pkt, enum gn_trust trust, uint32_t id));
+
+size_t peek_inbox_size(void)
+{
+	return sizeof(struct gn_inbox);
+}
+
+void peek_inbox_init(struct gn_inbox *in, struct gn_storage *s, struct gn_auth *a,
+		     void (*arrived)(void *ctx, const struct gn_packet *pkt, enum gn_trust trust, uint32_t id))
+{
+	memset(in, 0, sizeof(*in));
+	in->storage = s;
+	in->auth = a;
+	in->arrived = arrived;
 }

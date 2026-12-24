@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.6**
+**REV 0.7**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -16,6 +16,7 @@ marked REV 0.2. REV 0.3 adds D9, limits on strangers. REV
 in C: D7 now holds across a reboot, and D9 has a limit on what was missing one.
 REV 0.6 comes from storing it: in D7 a message is safe before it counts as
 delivered, and D9 limits how many are taken.
+REV 0.7 adds to D9 how many may wait for a Terminal that is not there.
 
 ## Scope
 
@@ -362,7 +363,8 @@ own. All strangers share one, so a thousand identities are worth one.
 - **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
 - **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
 - **1024 delivered message numbers, of all senders together** (REV 0.5; it was 1024 for each of 256). When they run out, strangers lose theirs first, then whoever has the most. Losing the oldest number means that everything from that sender up to it is refused, never that it could be replayed.
-- **Messages kept** (REV 0.6), since each wears out the flash: 500 at once and 120 an hour from each acquaintance, 300 at once and 240 an hour from all strangers together. Whoever has more is put off, not refused: without an `ACK` the sender tries again.
+- **Messages taken** (REV 0.6), since each wears out the flash: 500 at once and 120 an hour from each acquaintance, 300 at once and 240 an hour from all strangers together. Whoever has more is put off, not refused: without an `ACK` the sender tries again.
+- **Messages waiting for the Terminal** (REV 0.7): 96, at most 24 from one sender and 48 from strangers; and 32 broadcasts, at most 4 and 16. Strangers cannot keep acquaintances out, but two strangers can keep out all other strangers. A message that has been acknowledged is never dropped to make room ([`firmware-arch.md`](firmware-arch.md), "Received messages").
 - **Eight key conflicts** waiting for the user (REV 0.5). The oldest makes room, and returns when that key is heard again.
 - **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
@@ -505,4 +507,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.6
+Last updated: 2026 — REV 0.7

@@ -5,7 +5,7 @@ import ctypes
 
 from test_against_simulator import CAddr, c_addr, lib
 
-SECTORS = 20
+SECTORS = 28
 u8, u32, flag, pointer = ctypes.c_uint8, ctypes.c_uint32, ctypes.c_bool, ctypes.c_void_p
 
 for name, result, arguments in (

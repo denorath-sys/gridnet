@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from . import quota
 from .address import BROADCAST, Address
 from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, StoredMessage, Trust
+from .inbox import Inbox
 from .medium import Medium
 from .packet import KEY_SIZE, MAX_PAYLOAD, MAX_SIGNED_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
 from .quota import Quotas
@@ -159,7 +160,9 @@ class Node:
         )
 
         self.outbox: List[OutboxEntry] = []
-        self.inbox: List[Packet] = []  # application-delivered messages, for tests/inspection
+        self.inbox: List[Packet] = []  # what the Terminal has fetched
+        self.terminal = True  # is one there to fetch it?
+        self.waiting: Inbox = self.store.inbox  # what it has not
         self.trust: Dict[tuple, Trust] = {}  # Packet.key() of each of those -> what to tell the user
         self._recent: Dict[tuple, Recent] = Recall(MAX_RECENT)
         self._relays: List[Relay] = []
@@ -205,6 +208,7 @@ class Node:
 
     def _tick(self) -> None:
         self.auth.tick()
+        self.waiting.hours += 1
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
     def _will_carry(self, pkt: Packet, frame: bytes, medium: Medium, trust: Trust) -> bool:
@@ -526,9 +530,31 @@ class Node:
     def keep(self, pkt: Packet, trust: Trust) -> bool:
         """Put it where the user will find it, power cut or not. False if there
         is no room."""
-        self.trust[pkt.key()] = trust
-        self.inbox.append(pkt)
+        if pkt.type in (MessageType.GAME_STATE, MessageType.GAME_ACTION):
+            self._show(pkt, trust)  # nobody wants the move of an hour ago
+            return True
+        known = self.auth.is_acquaintance(pkt.src)
+        if not self.waiting.has(pkt):
+            replaces = self.waiting.room_for(pkt, known)
+            if replaces is None or pkt.type == MessageType.BROADCAST and not self.auth.take_broadcast(pkt.src):
+                self.sim.log(f"{self.address}: no room for {pkt}")
+                if pkt.type == MessageType.BROADCAST:
+                    self._show(pkt, trust)  # it does not come again
+                return False
+            self.waiting.add(pkt, trust, known, replaces)
+        if self.terminal:
+            self.fetch()
         return True
+
+    def _show(self, pkt: Packet, trust: Trust) -> None:
+        if self.terminal:
+            self.trust[pkt.key()] = trust
+            self.inbox.append(pkt)
+
+    def fetch(self) -> None:
+        for number, kept in list(self.waiting.kept.items()):
+            self._show(kept.packet, kept.trust)
+            self.waiting.remove(number)
 
     # ------------------------------------------------------------------ #
     # Broadcasts (docs/routing.md R9)

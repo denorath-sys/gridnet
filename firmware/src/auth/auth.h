@@ -139,6 +139,9 @@ bool gn_auth_has_conflict(void *auth, struct gn_addr addr);
 enum gn_freshness gn_auth_freshness(void *auth, const struct gn_packet *pkt);
 enum gn_freshness gn_auth_message_freshness(void *auth, const struct gn_packet *pkt);
 void gn_auth_message_kept(void *auth, const struct gn_packet *pkt);
+/* May one more broadcast from `addr` be written to flash? It counts like a
+ * message. */
+bool gn_auth_take_broadcast(struct gn_auth *a, struct gn_addr addr);
 bool gn_auth_knows_key(void *auth, struct gn_addr addr);
 bool gn_auth_is_acquaintance(void *auth, struct gn_addr addr);
 void gn_auth_sign(void *auth, const struct gn_packet *pkt, uint8_t signature[GN_SIGNATURE_SIZE]);

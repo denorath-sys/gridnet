@@ -12,7 +12,7 @@
 
 #include "storage.h"
 
-#define SECTORS_MAX 28
+#define SECTORS_MAX 36
 #define MESSAGES_MAX GN_MAX_OUTBOX
 
 static uint32_t state = 1;
@@ -120,6 +120,11 @@ struct model {
 		bool used;
 		uint8_t text[GN_PAYLOAD_MAX];
 	} message[MESSAGES_MAX];
+	uint32_t hours, last_id;
+	struct {
+		struct gn_kept_message msg; /* id 0: free */
+		uint8_t text[GN_PAYLOAD_MAX];
+	} kept[GN_MAX_KEPT]; /* by id */
 };
 
 static struct model before, after, found;
@@ -161,11 +166,32 @@ static bool equal(const struct model *a, const struct model *b)
 			return false;
 		}
 	}
+	if (a->hours != b->hours || a->last_id != b->last_id) {
+		return false;
+	}
+	for (size_t i = 0; i < GN_MAX_KEPT; i++) {
+		const struct gn_kept_message *m = &a->kept[i].msg, *o = &b->kept[i].msg;
+
+		if (m->id != o->id || (m->id && (m->hour != o->hour || memcmp(m->src.b, o->src.b, 4) != 0 ||
+						 m->seq != o->seq || m->type != o->type || m->len != o->len ||
+						 m->trust != o->trust || m->known != o->known ||
+						 memcmp(a->kept[i].text, b->kept[i].text, m->len) != 0))) {
+			return false;
+		}
+	}
 	return true;
+}
+
+static int by_id(const void *a, const void *b)
+{
+	const uint32_t x = ((const struct gn_kept_message *)a)->id, y = ((const struct gn_kept_message *)b)->id;
+
+	return (x > y) - (x < y);
 }
 
 static void sort(struct model *m)
 {
+	qsort(m->kept, GN_MAX_KEPT, sizeof(m->kept[0]), by_id);
 	qsort(m->number, m->numbers, sizeof(m->number[0]), by_slot_and_seq);
 }
 
@@ -226,6 +252,14 @@ static void read_back(bool restart)
 		found.message[at].msg.is_signed = m->is_signed;
 		assert(gn_storage_load(s, m->seq, found.message[at].text));
 	}
+	found.hours = s->hours;
+	found.last_id = s->last_id;
+	for (size_t i = 0; i < GN_MAX_KEPT; i++) {
+		if (s->kept[i].id) {
+			assert(gn_storage_kept(s, s->kept[i].id, &found.kept[i].msg, found.kept[i].text));
+		}
+	}
+	sort(&found);
 }
 
 /* ------------------------------- operations ------------------------------- */
@@ -264,12 +298,48 @@ static void show_auth(void)
 	}
 }
 
+static void keep(size_t at, uint32_t length)
+{
+	struct gn_kept_message *m = &after.kept[at].msg;
+
+	m->hour = after.hours;
+	m->src = (struct gn_addr){{9, 8, 7, (uint8_t)rnd(256)}};
+	m->seq = rnd(1000000);
+	m->type = rnd(2) ? GN_MSG : GN_BROADCAST;
+	m->len = (uint8_t)length;
+	m->trust = (enum gn_trust)(1 + rnd(4));
+	m->known = rnd(2);
+	for (size_t i = 0; i < length; i++) {
+		after.kept[at].text[i] = (uint8_t)rnd(256);
+	}
+	after.last_id++;
+	assert(gn_storage_keep(&running, m, after.kept[at].text));
+	assert(m->id == after.last_id && m->hour == after.hours);
+}
+
+static void operate_kept(uint32_t messages, uint32_t length)
+{
+	/* The free ones come first. */
+	const size_t at = GN_MAX_KEPT - 1 - rnd(messages);
+	const uint32_t id = after.kept[at].msg.id;
+
+	if (id && rnd(3) == 0) {
+		memset(&after.kept[at], 0, sizeof(after.kept[at]));
+		assert(gn_storage_drop(&running, id));
+		assert(!gn_storage_drop(&running, id));
+	} else if (!after.kept[GN_MAX_KEPT - messages].msg.id) {
+		keep(0, rnd(3) ? length : rnd(length + 1));
+	}
+}
+
 static void operate(uint32_t peers, uint32_t messages, uint32_t numbers, uint32_t length)
 {
 	const uint32_t slot = rnd(peers), at = rnd(messages);
-	uint32_t what = rnd(100);
+	uint32_t what = rnd(125);
 
-	if (what < 30) {
+	if (what >= 100) {
+		operate_kept(4 * messages, length);
+	} else if (what < 30) {
 		struct gn_peer_record *p = &after.peer[slot];
 
 		if (!after.used[slot] || rnd(10) == 0) {
@@ -307,6 +377,7 @@ static void operate(uint32_t peers, uint32_t messages, uint32_t numbers, uint32_
 		assert(gn_storage_store_seq(&running, after.seq));
 	} else if (what < 70) {
 		after.week = (uint8_t)rnd(168);
+		after.hours++;
 		gn_storage_store_week(&running, after.week);
 	} else if (what < 71) {
 		after.introduced = true;
@@ -368,6 +439,10 @@ static void worst_case(uint32_t bad)
 		m->len = GN_PAYLOAD_MAX;
 		assert(gn_storage_store(&running, m, after.message[i].text));
 	}
+	for (uint32_t i = 0; i < GN_MAX_KEPT; i++) {
+		keep(i, GN_PAYLOAD_MAX);
+	}
+	assert(!gn_storage_keep(&running, &(struct gn_kept_message){0}, NULL));
 	for (uint32_t i = 0; i < GN_MAX_DELIVERED_NUMBERS; i++) {
 		const uint32_t slot = i % 20 ? 7 : i % GN_MAX_PEERS;
 
@@ -398,6 +473,24 @@ static void worst_case(uint32_t bad)
 			}
 		}
 	}
+}
+
+/* No number is given twice, even when nothing is left of the last message. */
+static void numbers_go_on(void)
+{
+	sectors = GN_STORAGE_SECTORS_MIN;
+	memset(chip, 0, sizeof(chip));
+	memset(broken, 0, sizeof(broken));
+	memset(&after, 0, sizeof(after));
+	after.seq = 1;
+	read_back(true);
+	keep(0, 10);
+	assert(gn_storage_drop(&running, 1));
+	for (uint32_t i = 0; i < 3 * sectors * GN_SECTOR_SIZE / 20; i++) {
+		gn_storage_store_week(&running, 1);
+	}
+	read_back(true);
+	assert(found.last_id == 1);
 }
 
 static volatile uint32_t cuts, kept_old;
@@ -474,6 +567,7 @@ int main(void)
 
 	worst_case(0);
 	worst_case(2);
+	numbers_go_on();
 	/* Little to store and frequent cuts, */
 	run(GN_STORAGE_SECTORS_MIN, 40000, 5, 4, 60, 60, 12, 0);
 	/* also with sectors that do not hold what is written, */
