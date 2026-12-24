@@ -1,5 +1,5 @@
 GRIDNET — Electrical Safety and Regulatory Analysis
-REV 0.7
+REV 0.8
 
 Overview
 --------
@@ -29,7 +29,7 @@ with it:
 
 What replaces it: the adapter is powered from the Terminal's battery over
 a detachable cable during an outage, and the signal is driven by the
-ST7580's own integrated power amplifier at a level that the firmware has to keep within the standard.
+ST7580's own integrated power amplifier at a level that the firmware keeps below the limit of the standard.
 
 Regulatory compliance
 ---------------------
@@ -52,8 +52,27 @@ GRIDNET's transmitter is the ST7580's integrated power amplifier. At full
 level it delivers 14 V p-p (datasheet DocID022644 Rev 2), which is 4.95 Vrms:
 **about 12 dB too much for class 122.** So it must not run at full level. The
 chip can be turned down by up to 31 dB with its `TX_GAIN` parameter, so
-this is the firmware's job, and no part has to change. The driver for the ST7580 does not
-exist yet. The hardware current limit described in
+this is the firmware's job, and no part has to change.
+
+**The driver ([`firmware/src/plc`](../firmware/src/plc/plc.h)) sends with `TX_GAIN` 18**, and has no
+function that takes another. What that should put on the mains, calculated
+from ST's application note AN4068 and the values of our coupling network:
+
+| | Between line and neutral |
+|---|---|
+| Typical | 119.5 dB(µV), 0.94 Vrms |
+| With every tolerance at its worst | 121.6 dB(µV), 1.20 Vrms |
+| The limit, if it is what we think | 122 dB(µV), 1.26 Vrms |
+
+By ST's AN1714, the measuring network of the standard shows 6 dB less than there is between
+line and neutral, so what is measured there should be 113.5 to 115.6. Some sources give
+the limit as 116 instead of 122, and that would be met as well. The gain goes with every
+packet, the modem says with which one it has sent, and it is reset if that was higher.
+
+**None of this is measured, and it is no claim of conformance.** The first
+prototype needs its level checked before it stays on the mains.
+
+The hardware current limit described in
 hardware/pcb/plc-board/README.md protects the chip and does not hold the
 voltage below the limit. The reach of the powerline has to be estimated for
 the lower level.
@@ -75,13 +94,13 @@ Earlier revisions of this document listed the A-band's users as "Energy
 companies, smart meters, GRIDNET", which was wrong. General-purpose
 equipment is confined to 95–148.5 kHz.
 
-This is settled. [`protocol.md`](protocol.md) now specifies B (95–125 kHz)
-and C (125–140 kHz), using its CSMA/CA as the access protocol C requires,
-and Board 1's line coupling is tuned for that band
-([`plc-coupling.md`](plc-coupling.md)), so the choice is committed in
-hardware as well as on paper. What remains open is the measurement: no
+**GRIDNET uses B alone, at 110 kHz** (REV 0.8). Earlier revisions wanted C as well,
+with listening before sending as its access protocol. That is not enough: as far as we know,
+who uses C has to send a signal at 132.5 kHz along with the data, and to listen for that of others, and the ST7580 does
+neither. Board 1's line coupling passes 95 to 140 kHz
+([`plc-coupling.md`](plc-coupling.md)), so nothing has to change there. What remains open is the measurement: no
 EN 50065-1 conformance claim is justified before a conducted-emission
-sweep on a prototype, and harmonic suppression is tighter in B+C than it
+sweep on a prototype, and harmonic suppression is tighter in B than it
 would have been in the A-band.
 
 ### Other regions
@@ -200,6 +219,6 @@ keeps it alive long enough to tell the Terminal that mains has gone so the
 Terminal can prompt for the cable. Networking continues normally on
 battery power; nothing is injected onto the wire.
 
-Last updated: 2026 — REV 0.7
+Last updated: 2026 — REV 0.8
 See also: docs/plc-adapter-power.md — the power architecture and the
 analysis behind this revision

@@ -400,7 +400,7 @@ that has been written yet.
 |---|---|
 | Architecture design | ✅ Complete |
 | Main program of the Terminal | 🚧 Runs on an emulated board, not on hardware ([`firmware/terminal`](../firmware/terminal/)) |
-| ST7580 PLC driver | 📋 Planned |
+| ST7580 PLC driver | 🚧 Written ([`firmware/src/plc`](../firmware/src/plc/plc.h)) and tried against a stand-in for the modem, on a PC and on emulated chips, not on hardware |
 | LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
 | Keyboard driver | 🚧 Written and tested on a PC, with the program of the keyboard's own controller ([`keyboard.md`](keyboard.md)) |
 | PLC protocol stack | 🔄 Packet format done and tested on a PC ([`firmware/src/protocol`](../firmware/src/protocol/)); signing and encryption below |

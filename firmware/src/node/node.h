@@ -256,6 +256,8 @@ void gn_node_attach(struct gn_node *n, enum gn_interface iface, uint8_t hop_cost
  * up or GN_MESH, not both: while its Adapter answers, that one does the work
  * (docs/channels.md C5). */
 void gn_node_switch(struct gn_node *n, enum gn_interface iface, bool up, int64_t now);
+/* We switch it off ourselves: transmit() gets a goodbye, which still has to go out. */
+void gn_node_leave(struct gn_node *n, enum gn_interface iface, int64_t now);
 
 /* A message that store() kept and settled() has not erased. Oldest first. */
 bool gn_node_resume(struct gn_node *n, const struct gn_message *msg, int64_t now);

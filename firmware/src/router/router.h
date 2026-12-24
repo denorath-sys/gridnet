@@ -118,6 +118,8 @@ void gn_router_attach(struct gn_router *r, enum gn_interface iface, uint8_t hop_
 /* The link is gone, or back. Nobody is heard on one that is gone, and nothing is
  * said there. It is up after attaching. */
 void gn_router_switch(struct gn_router *r, enum gn_interface iface, bool up, int64_t now);
+/* The same, but we do it ourselves, and tell those who are there first (R11). */
+void gn_router_leave(struct gn_router *r, enum gn_interface iface, int64_t now);
 
 /* Do what is due, and when to come back at the latest. The latter changes with
  * every call to the functions below. */

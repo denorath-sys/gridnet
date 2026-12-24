@@ -150,6 +150,9 @@ int main(void)
 			if (rnd(100) == 0) {
 				gn_router_switch(r, (enum gn_interface)rnd(GN_INTERFACES), rnd(3), now);
 			}
+			if (rnd(100) == 0) {
+				gn_router_leave(r, (enum gn_interface)rnd(GN_INTERFACES), now);
+			}
 			if (rnd(50) == 0) {
 				gn_router_digest(r, iface, now);
 			}

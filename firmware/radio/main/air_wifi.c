@@ -224,3 +224,7 @@ void air_serve(void *ctx, const char *name, const char *passphrase)
 void air_light(void *ctx, bool on)
 {
 }
+
+void air_pin(char which, bool low)
+{
+}

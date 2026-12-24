@@ -66,6 +66,7 @@ for name, result, arguments in (
     ("gn_node_init", None, [node, ctypes.POINTER(CConfig), ms]),
     ("gn_node_attach", None, [node, iface_t, ctypes.c_uint8, ms]),
     ("gn_node_switch", None, [node, iface_t, flag, ms]),
+    ("gn_node_leave", None, [node, iface_t, ms]),
     ("gn_node_resume", flag, [node, message, ms]),
     ("gn_node_run", None, [node, ms]),
     ("gn_node_next", ms, [node]),
@@ -225,6 +226,10 @@ class CNode:
 
     def switch(self, medium, up):
         lib.gn_node_switch(self._n, self._index(medium), up, self.clock())
+        self.check()
+
+    def leave(self, medium):
+        lib.gn_node_leave(self._n, self._index(medium), self.clock())
         self.check()
 
     def resume(self):

@@ -140,6 +140,11 @@ class Drop:
         (self._down.discard if up else self._down.add)(medium.name)
         self._then_wake(self.c.switch(medium, up))
 
+    def leave(self, medium):
+        self._down = getattr(self, "_down", set())
+        self._then_wake(self.c.leave(medium))
+        self._down.add(medium.name)
+
     def attach_wifi(self, medium):
         self.wifi_medium = medium
         self._attach(medium, 1)

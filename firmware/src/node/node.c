@@ -1108,6 +1108,15 @@ void gn_node_switch(struct gn_node *n, enum gn_interface iface, bool up, int64_t
 	gn_router_switch(&n->router, iface, up, now);
 }
 
+void gn_node_leave(struct gn_node *n, enum gn_interface iface, int64_t now)
+{
+	if (on(n, iface)) {
+		n->now = now;
+		gn_router_leave(&n->router, iface, now);
+		n->up &= (uint8_t)~(1 << iface);
+	}
+}
+
 int64_t gn_node_next(const struct gn_node *n)
 {
 	int64_t next = gn_router_next(&n->router);

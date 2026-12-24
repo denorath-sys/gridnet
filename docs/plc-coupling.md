@@ -27,6 +27,11 @@ zero-crossing circuit), which are images with no text layer. Where the
 connectivity below could not be read off a figure, it is derived from the
 equations and stated as such.
 
+**Since the driver exists, only the band B is used, with a carrier of 110 kHz**
+([`electrical-safety.md`](electrical-safety.md), "Band allocation"). The network below was
+designed for B and C. It passes 110 kHz as well as anything, so it stays as it is; one made for B alone could suppress harmonics better.
+The second harmonic of 110 kHz is at 220 kHz, just at the corner of the Sallen-Key filter.
+
 The band problem
 -----------------
 

@@ -47,7 +47,10 @@ class Building:
             for medium in (self.plc, self.wifi, self.links[i]):
                 self.adapters[i].switch(medium, on)
             self.terminals[i].switch(self.links[i], on)
-            self.terminals[i].switch(self.wifi, not on)
+            if on:
+                self.terminals[i].leave(self.wifi)
+            else:
+                self.terminals[i].switch(self.wifi, True)
 
     def run(self, duration):
         self.sim.run(self.sim.now + duration)
@@ -93,6 +96,26 @@ class TestOutage(unittest.TestCase):
         # Only its Adapter speaks for it.
 
         self.assertEqual([p for p in map(Packet.decode, heard) if p.src in {t.address for t in b.terminals} and not p.relayed], [])
+
+    def test_the_others_know_at_once_that_a_terminal_has_left_the_mesh(self):
+        b = Building(3, 1)
+        b.run(SETTLED)
+        b.mains(False)
+        b.everyone_writes_to_everyone(b"dark")  # so everybody hears everybody
+        b.run(300)
+        b.mains(True)
+        b.run(60)
+        gone = {t.address for t in b.terminals}
+        for node in b.adapters:
+            self.assertEqual(gone & {a for a in gone if node.router.hears(a, b.wifi)}, set())
+            for t in gone:
+                path = node.router.path_to(t)
+                self.assertFalse(path and path.next_hop in gone and path.medium is b.wifi, (node.address, t, path))
+        # So nothing has to be sent twice.
+        start = b.sim.now
+        b.terminals[0].send_message(b.terminals[2].address, b"light")
+        b.run(20)
+        self.assertEqual((b.got(b"light"), b.terminals[0].outbox, b.sim.now - start), (1, [], 20))
 
     def test_two_terminals_share_an_adapter(self):
         """Deaf to each other: whether an access point passes frames between

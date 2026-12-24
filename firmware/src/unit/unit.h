@@ -2,7 +2,7 @@
 /*
  * The whole program of an ESP32-C3, as far as it knows nothing about its chip: it joins the
  * node, the keys, the storage, pairing and the link between a Terminal and its Adapter
- * (docs/channels.md C5). The one in a Terminal also talks to the main processor
+ * (docs/channels.md C5), and in an Adapter the powerline. The one in a Terminal also talks to the main processor
  * (docs/console.md); the one in an Adapter shows the code for pairing with its light. Plain
  * C99, no RTOS, no allocation. ../../radio has the rest.
  *
@@ -19,6 +19,7 @@
 #define GRIDNET_UNIT_H
 
 #include "../console/console.h"
+#include "../plc/plc.h"
 #include "air.h"
 #include "link.h"
 
@@ -51,6 +52,10 @@ struct gn_unit_host {
 	/* Our own network, from now on. */
 	void (*serve)(void *ctx, const char *name, const char *passphrase);
 	void (*light)(void *ctx, bool on);
+	/* The powerline modem: see struct gn_plc_host. */
+	void (*modem_reset)(void *ctx, bool on);
+	void (*modem_request)(void *ctx, bool on);
+	void (*modem_write)(void *ctx, const uint8_t *data, size_t len, bool command);
 };
 
 struct gn_unit {
@@ -81,6 +86,10 @@ struct gn_unit {
 			bool open; /* can be paired with, until gn_adapter says otherwise */
 			bool lit;
 			int64_t light_at, silent_at;
+			struct gn_plc plc;
+			struct gn_air waiting; /* for the powerline */
+			bool offered; /* the first of them: the modem has it */
+			bool on_line;
 		} adapter;
 	} is;
 };
@@ -97,6 +106,9 @@ void gn_unit_mesh(struct gn_unit *u, const uint8_t *data, size_t len, int8_t str
 void gn_unit_sent(struct gn_unit *u, int64_t now);
 /* From the link. `mac`: from which Terminal; not used in a Terminal. */
 void gn_unit_link(struct gn_unit *u, const uint8_t mac[GN_MAC_SIZE], const uint8_t *data, size_t len, int64_t now);
+
+/* Only in an Adapter: bytes from the powerline modem. */
+void gn_unit_modem(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now);
 
 /* Only in a Terminal: bytes from the main processor, and see link.h. */
 void gn_unit_bytes(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now);

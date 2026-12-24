@@ -149,13 +149,13 @@ class TestTogether(RouterCase):
                 switched = r.choice(media)
                 up = switched in down
                 (down.discard if up else down.add)(switched)
-                pair.do(lambda x: x.switch(switched, up))
+                pair.do(lambda x: x.switch(switched, up) if up or step % 2 else x.leave(switched))
             elif action < 0.35:
                 pkt = self.packet(src, relayed=r.random() < 0.1)
                 pair.do(lambda x: (x.on_overheard(pkt, medium), x.on_receive(pkt, medium)))
             elif action < 0.75:
                 entries = [
-                    (r.choice(everyone + [ME]), r.choice([0, 1, 4, 5, 8, 9, 20, 58, 59, 60, 62, 63, 64, 64, 64, 65, 255]))
+                    (r.choice(everyone + [ME, src]), r.choice([0, 1, 4, 5, 8, 9, 20, 58, 59, 60, 62, 63, 64, 64, 64, 65, 255]))
                     for _ in range(r.randint(1, max_entries))
                 ]
                 payload = routing.pack_route_entries(entries) + bytes(r.choice([0, 0, 3]))

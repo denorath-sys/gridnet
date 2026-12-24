@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /*
- * Packets on their way to the Wi-Fi radio: what waits for its turn, and how a packet looks
+ * Packets on their way to the Wi-Fi radio, or the powerline modem: what waits for its turn, and how a packet looks
  * there. Plain C99.
  *
  * An ESP-NOW frame holds 250 bytes, and a packet can have 251. So it goes without its CRC-16:
  * Wi-Fi has a CRC-32 of its own for each frame. The link between Terminal and Adapter does the
- * same.
+ * same. On the powerline all of a packet goes out.
  */
 #ifndef GRIDNET_AIR_H
 #define GRIDNET_AIR_H
@@ -38,6 +38,11 @@ bool gn_air_add(struct gn_air *a, const uint8_t *packet, size_t len, struct gn_c
 const uint8_t *gn_air_next(struct gn_air *a, const struct gn_node *node, enum gn_interface iface, int64_t now,
 			   size_t *len);
 void gn_air_sent(struct gn_air *a);
+/* Or, instead of these two: the next frame that is still wanted, which stays the next one until
+ * gn_air_drop(). */
+const uint8_t *gn_air_peek(struct gn_air *a, const struct gn_node *node, enum gn_interface iface, int64_t now,
+			   size_t *len);
+void gn_air_drop(struct gn_air *a);
 void gn_air_clear(struct gn_air *a);
 /* When to call gn_air_next() again although nothing has happened: a driver that never says that
  * a frame is out must not silence us for good. */

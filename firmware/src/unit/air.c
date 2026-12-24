@@ -36,26 +36,39 @@ bool gn_air_add(struct gn_air *a, const uint8_t *packet, size_t len, struct gn_c
 	return true;
 }
 
+void gn_air_drop(struct gn_air *a)
+{
+	if (a->count) {
+		a->from = (uint8_t)((a->from + 1u) % GN_AIR_WAITING);
+		a->count--;
+	}
+}
+
+const uint8_t *gn_air_peek(struct gn_air *a, const struct gn_node *node, enum gn_interface iface, int64_t now,
+			   size_t *len)
+{
+	while (a->count && !gn_node_still_wanted(node, iface, a->waiting[a->from].claim, now)) {
+		gn_air_drop(a);
+	}
+	*len = a->waiting[a->from].len;
+	return a->count ? a->waiting[a->from].data : NULL;
+}
+
 const uint8_t *gn_air_next(struct gn_air *a, const struct gn_node *node, enum gn_interface iface, int64_t now,
 			   size_t *len)
 {
+	const uint8_t *frame;
+
 	if (a->sending && now - a->since < PATIENCE) {
 		return NULL;
 	}
-	a->sending = false;
-	while (a->count) {
-		const unsigned at = a->from;
-
-		a->from = (uint8_t)((at + 1) % GN_AIR_WAITING);
-		a->count--;
-		if (gn_node_still_wanted(node, iface, a->waiting[at].claim, now)) {
-			a->sending = true;
-			a->since = now;
-			*len = a->waiting[at].len;
-			return a->waiting[at].data;
-		}
+	frame = gn_air_peek(a, node, iface, now, len);
+	a->sending = frame != NULL;
+	if (frame) {
+		a->since = now;
+		gn_air_drop(a); /* what is in it stays until something is added */
 	}
-	return NULL;
+	return frame;
 }
 
 void gn_air_sent(struct gn_air *a)

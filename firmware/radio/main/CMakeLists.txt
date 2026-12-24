@@ -8,6 +8,7 @@ else()
 endif()
 idf_component_register(
 	SRCS main.c ${air}
+	     ${src}/plc/plc.c
 	     ${src}/unit/unit.c ${src}/unit/link.c ${src}/unit/air.c
 	     ${src}/node/node.c ${src}/node/quota.c ${src}/node/siphash.c ${src}/router/router.c
 	     ${src}/auth/auth.c ${src}/pairing/pairing.c ${src}/storage/storage.c ${src}/inbox/inbox.c

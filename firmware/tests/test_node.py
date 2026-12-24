@@ -283,7 +283,10 @@ class TestTogether(NodeCase):
                     waiting.append(msg)
             elif action > 0.985:
                 up = channel.name in pair.py._down
-                pair.do(lambda: pair.py.switch(channel, up), lambda: pair.c.switch(channel, up))
+                if up or r.random() < 0.5:
+                    pair.do(lambda: pair.py.switch(channel, up), lambda: pair.c.switch(channel, up))
+                else:
+                    pair.do(lambda: pair.py.leave(channel), lambda: pair.c.leave(channel))
                 tally["switched"] += 1
             elif action < 0.94:
                 text = r.randbytes(20)

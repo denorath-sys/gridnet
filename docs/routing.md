@@ -382,6 +382,21 @@ stays: one repetition is enough.
 - **What it costs.** One frame of a few milliseconds for each node, for the message and again for its `ACK`. For 60 flats and 180 messages that was a minute of channel time. The allowances of [`threat-model.md`](threat-model.md) D9 apply to each repetition.
 - **Two hops still use a route** once R7 has found it, and with mains nearly everything does.
 
+### R11 — Saying goodbye (new in REV 0.8)
+
+A Terminal whose Adapter is back turns its mesh off. Through REV 0.7 it did so
+without a word, and its neighbours went on believing for up to 1000 s that it
+could be reached there, and others through it. After every outage the first
+message over such a path was lost, sometimes two in a row, and each cost 30 s.
+
+So **a node that turns off an interface itself first sends `ROUTE` with its own address
+at 64** there. Nobody else can say that, because a `ROUTE` is signed. Whoever hears it forgets
+the sender on that interface and every route through it, and ignores the rest
+of the packet. If it is lost, the old way still works: R8 distrusts the path.
+
+In the firmware's test street, twelve messages sent at once right after an outage were all there after 33 to
+126 s before, and now take about 5 s, or 35 s if two of them collide on the powerline.
+
 ### An interface can go away (new in REV 0.7)
 
 When a link is known to be gone, everyone heard on it is forgotten at once, with
@@ -490,4 +505,4 @@ smaller than before.
 
 ---
 
-Last updated: 2026 — REV 0.7
+Last updated: 2026 — REV 0.8
