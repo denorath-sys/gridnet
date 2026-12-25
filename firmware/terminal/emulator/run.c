@@ -173,9 +173,55 @@ static uint8_t board_display(uint8_t out, uint32_t hz, unsigned mode)
 
 /* ------------------------------- the ESP32-C3 ----------------------------- */
 
+/* As long as it is not spoken to it sleeps, in every state: it cannot sleep more than that. */
+#define RADIO_AWAKE (200 * MS)
+
+static struct {
+	uint64_t until, from; /* it hears */
+	unsigned edges;
+	unsigned long missed, woken;
+	uint64_t awake;
+} radio;
+
+static void radio_stirs(void)
+{
+	const uint64_t since = radio.until > cycles ? radio.until - RADIO_AWAKE : cycles;
+
+	radio.awake += cycles - since;
+	radio.until = cycles + RADIO_AWAKE;
+}
+
+static bool radio_hears(uint8_t byte)
+{
+	if (cycles >= radio.until) {
+		radio.awake += radio.until ? RADIO_AWAKE : 0;
+		radio.until = 0;
+		for (unsigned i = 0; i < 9; i++) { /* with the start bit in front and the stop bit behind */
+			const unsigned line = byte << 1 | 0x200;
+
+			radio.edges += !(line >> i & 1) && line >> (i + 1) & 1;
+		}
+		if (radio.edges < 3) {
+			radio.missed++;
+			return false;
+		}
+		radio.edges = 0;
+		radio.woken++;
+		radio.from = cycles + 3 * MS + rnd(4 * MS);
+		radio.until = radio.from + RADIO_AWAKE;
+	}
+	if (cycles < radio.from) {
+		radio.missed += byte != 0;
+		return false;
+	}
+	radio_stirs();
+	return true;
+}
+
 static void radio_sends(void *ctx, const uint8_t *data, size_t len)
 {
 	(void)ctx;
+	radio_stirs();
 	while (len-- && !board.radio_off) {
 		uart_send_in(0, *data++);
 	}
@@ -187,7 +233,7 @@ static uint64_t answers_at;
 
 static void radio_gets(uint8_t byte)
 {
-	const size_t got = gn_line_push(&esp.line, byte);
+	const size_t got = radio_hears(byte) ? gn_line_push(&esp.line, byte) : 0;
 
 	if (got && !esp.deaf && !board.radio_off) {
 		memcpy(asked, esp.line.buf, got);
@@ -467,10 +513,17 @@ static void use(void)
 	assert(panel_brightness() == 1);
 	run(10000);
 	assert(panel.asleep && !board.light);
-	slept = chip.slept;
+	slept = chip.slept_slowly;
 	from = cycles;
-	run(20000);
-	printf("  with the display dark it sleeps %.1f %% of the time\n", 100.0 * (double)(chip.slept - slept) / (double)(cycles - from));
+	radio_stirs();
+	radio.awake = 0;
+	radio.woken = 0;
+
+	run(300000);
+	printf("  with the display dark it sleeps %.1f %% of the time at 8 MHz\n",
+	       100.0 * (double)(chip.slept_slowly - slept) / (double)(cycles - from));
+	assert(radio.woken >= 9 && radio.woken <= 11); /* it asks every 30 s, and has not lost the time */
+	printf("  and keeps the ESP32-C3 awake for %.1f %% of the time\n", 100.0 * (double)radio.awake / (double)(cycles - from));
 	report(key_for('n', &(bool){0}, &(bool){0}), true);
 	from = cycles;
 	while (panel.asleep) {
@@ -492,12 +545,54 @@ static void use(void)
 	run(35000);
 	assert(panel.asleep);
 
+	/* Keys and letters at any moment of a nap. */
+	press(GN_KEY_ESCAPE);
+	for (unsigned i = 0; i < 26 /* as many people as fit on the screen */; i++) {
+		if (!panel.asleep) {
+			run(1000); /* a short press while it stores something goes unnoticed */
+			assert(!esp.mails);
+			board.button = true;
+			run(60 + rnd(40));
+			board.button = false;
+			run(200);
+		}
+		assert(panel.asleep);
+		run(rnd(400));
+		run_until(cycles + rnd(100 * MS));
+		if (i % 2) {
+			char text[20];
+
+			snprintf(text, sizeof(text), "Letter %u", i);
+			arrives((struct gn_addr){{1, 4, (uint8_t)i, 1}}, GN_MSG, 2, true, 0, text);
+			WAIT_FOR(text, 5000);
+		} else {
+			press(GN_KEY_ESCAPE);
+			run(200);
+		}
+		assert(!panel.asleep);
+	}
+
+	/* At a computer the ESP32-C3 has to stay awake. */
+	run(121000);
+	assert(panel.asleep);
+	board.cable = true;
+	run(2000);
+	from = cycles;
+	radio_stirs();
+	radio.awake = 0;
+	run(20000);
+	radio_stirs();
+	assert(radio.awake > (cycles - from) / 100 * 99);
+	board.cable = false;
+	press(GN_KEY_ESCAPE);
+	run(2000);
+
 	/* Switched off and on. */
 	from = cycles;
 	off_and_on();
 	costs("a start", WAIT_FOR("GRIDNET  01.03.07.12", 5000));
 	WAIT_FOR("Ayse", 2000);
-	WAIT_FOR("Thu 24 Dec  06:3", 100);
+	WAIT_FOR("Thu 24 Dec  06:", 100);
 
 	/* The battery, the cable and the button. */
 	board.cell = 3620;
@@ -687,6 +782,9 @@ static void report_state(void)
 			printf("  %-22s %5u of %5u bytes used\n", stack[i].name, stack[i].base + stack[i].size - stack[i].lowest, stack[i].size);
 		}
 	}
+	printf("  damaged bytes: %lu and %lu; the ESP32-C3 was woken up %lu times and missed %lu bytes\n", chip.uart[0].damaged,
+	       chip.uart[1].damaged, radio.woken, radio.missed);
+	assert(!chip.uart[0].damaged && !chip.uart[1].damaged);
 	printf("  lost bytes: %lu from the ESP32-C3, %lu from the keyboard; the watchdog bit %lu times\n",
 	       chip.uart[0].lost, chip.uart[1].lost, chip.resets_by_dog);
 	printf("  the longest turn of the loop: %.2f s\n", (double)longest_turn / 108e6);

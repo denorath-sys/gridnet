@@ -9,8 +9,8 @@ chip, on Espressif's QEMU. That has no radio, so there [`air_emulated.c`](main/a
 
 | | Terminal | Adapter |
 |---|---|---|
-| Flash | 614 KB of 1536 | 611 KB of 1536 |
-| RAM before Wi-Fi starts | 162 KB of 314 | 162 KB of 314 |
+| Flash | 627 KB of 1536 | 611 KB of 1536 |
+| RAM before Wi-Fi starts | 167 KB of 314 | 162 KB of 314 |
 
 How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usually some 50 KB.
 
@@ -66,3 +66,5 @@ What it measured, with an air that loses nothing:
 | Stack of the one task that was used | 2.5 KB of 10 |
 
 It cannot tell whether we use Wi-Fi rightly, how far it reaches, or what a sleeping radio misses.
+It cannot sleep either: [`sdkconfig.battery`](sdkconfig.battery), with which the chip in the Terminal does, is left out there. So whether it
+sleeps, wakes up at a byte and finds its Adapter again shows only on a board ([`docs/bring-up.md`](../../docs/bring-up.md)).

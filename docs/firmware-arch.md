@@ -68,7 +68,7 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 103.6 KB of flash and 18.1 KB of RAM. That leaves 4.4 KB of flash beside
+**The rest fits the GD32VF103:** 104.3 KB of flash and 18.1 KB of RAM. That leaves 3.7 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -367,7 +367,7 @@ exists yet to measure:
 
 | Component | Current |
 |---|---|
-| MCU (Zephyr tickless idle) | 3mA |
+| MCU (asleep at 8 MHz, without its PLL) | 3mA |
 | ESP32-C3 WiFi modem/light-sleep (wakes for the access point's beacons) | 8mA |
 | Display: OFF | 0mA |
 | Keyboard backlight: OFF | 0mA |
@@ -381,10 +381,7 @@ current as if both were at the same voltage, and came out a third too long.
 
 - Active use: ~12 hours.
 - Active use at full brightness, by day: ~9 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
-- Screen and keys dark, with the firmware as it is now: ~30 hours, from the 145mA that are left of the
-  355. The Terminal goes dark by itself ([`screens.md`](screens.md#going-dark)), but the processor still sleeps
-  at full clock, and the ESP32-C3's radio still listens all the time.
-- Standby (screen off), once those two save as well: ~307 hours (~12.8 days).
+- Standby (screen off): ~307 hours (~12.8 days).
 - **Standby in an outage: ~48 hours (2 days).** Without an access point nobody
   holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the
   time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
@@ -403,8 +400,18 @@ A multi-day runtime figure is physically real for this battery — just only
 in the low-power standby/mesh-listening state, not with the screen on and
 in active use. The two states differ by roughly 25×, which is the number
 worth remembering here; the absolute mA figures are estimates that will
-shift once there is hardware to measure. Of the firmware's part, the display and the keys go dark;
-WiFi sleep and a slower clock for the processor have not been written yet.
+shift once there is hardware to measure.
+
+**How standby comes about.** All of it is written. None of it has been measured.
+
+- **The display and the keys go dark** by themselves ([`screens.md`](screens.md#going-dark)).
+- **The main processor then waits at 8 MHz**, straight from its crystal, with PLL and ADC off ([`nap.c`](../firmware/terminal/src/nap.c)).
+  Asleep at 108 MHz it takes 10.8 mA (data sheet). For 8 MHz the data sheet has no figure; the 3 mA are a guess.
+  On the emulated board it spends 98.6% of the time like this. Whatever there is to do is done at 108 MHz.
+- **The ESP32-C3 sleeps with its radio** while the Terminal is linked to an Adapter, and wakes up every third beacon, some three times a second
+  (`begin_sleep()` in [`main.c`](../firmware/radio/main/main.c)). On the mesh it stays awake.
+- **So the UART between them needs waking up** ([`console.md`](console.md#waking-the-esp32-c3)).
+- **With the cable in, the ESP32-C3 stays awake**, or a computer would not find it at the USB connector.
 
 ## Development Status
 

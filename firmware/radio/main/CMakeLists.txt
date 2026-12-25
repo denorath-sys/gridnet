@@ -21,5 +21,5 @@ idf_component_register(
 	     ${src}/console/console.c ${src}/console/wire.c ${src}/protocol/packet.c ${src}/protocol/crc16.c
 	     ${lib}/monocypher.c ${lib}/monocypher-ed25519.c
 	INCLUDE_DIRS . ${lib}
-	PRIV_REQUIRES esp_wifi esp_event esp_partition nvs_flash esp_timer esp_driver_uart esp_driver_gpio esp_hw_support)
+	PRIV_REQUIRES esp_wifi esp_event esp_partition nvs_flash esp_timer esp_driver_uart esp_driver_gpio esp_hw_support esp_pm)
 target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu11 -Wall -Wextra -Wshadow)

@@ -8,6 +8,7 @@
 #include "esp_event.h"
 #include "esp_mac.h"
 #include "esp_now.h"
+#include "esp_pm.h"
 #include "esp_private/wifi.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
@@ -208,8 +209,22 @@ void air_join(void *ctx, const char *name, const char *passphrase)
 	}
 }
 
+/* With an Adapter the radio wakes up for its beacons only, and the whole chip sleeps with it. The
+ * mesh has no beacons, so there it has to listen all the time. */
 void air_listen(void *ctx, bool always)
 {
+#ifdef CONFIG_PM_ENABLE
+	static esp_pm_lock_handle_t lock;
+	static bool locked;
+
+	if (!lock) {
+		ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "mesh", &lock));
+	}
+	if (always != locked) {
+		locked = always;
+		ESP_ERROR_CHECK(always ? esp_pm_lock_acquire(lock) : esp_pm_lock_release(lock));
+	}
+#endif
 	esp_wifi_set_ps(always ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
 }
 

@@ -29,6 +29,8 @@ build() { # <role> [emulated]
 	mkdir -p "$out"
 	cp "$here/sdkconfig.defaults" "$out/defaults"
 	echo "CONFIG_GRIDNET_$role=y" >> "$out/defaults"
+	# It runs on a battery, and QEMU cannot sleep.
+	[ "$1${2:-}" != terminal ] || cat "$here/sdkconfig.battery" >> "$out/defaults"
 	[ -z "${2:-}" ] || echo "CONFIG_GRIDNET_EMULATED=y" >> "$out/defaults"
 	[ -f "$out/build.ninja" ] && cmp -s "$out/defaults" "$out/defaults.used" || {
 		rm -f "$out/sdkconfig"

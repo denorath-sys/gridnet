@@ -8,6 +8,7 @@
 
 #include "../../src/machine/machine.h"
 #include "files.h"
+#include "nap.h"
 #include "spi.h"
 
 /* Names as in GigaDevice's data sheet; the board's drawing counts SPI from 1. */
@@ -66,12 +67,35 @@ static bool take(struct queue *q, uint8_t *byte)
 	return true;
 }
 
+/* The ESP32-C3 sleeps when it has not heard from us for 200 ms (firmware/radio/main/main.c).
+ * Whatever wakes it up is lost to it. Zeros mean nothing, and three are enough. */
+#define AWAKE 100
+#define WAKING 10
+
+static int64_t spoken_at = INT64_MIN / 2;
+
+static bool wake_radio(void)
+{
+	if (now() - spoken_at < AWAKE) {
+		return false;
+	}
+	for (int i = 0; i < 8; i++) {
+		uart_poll_out(RADIO, 0);
+	}
+	spoken_at = now();
+	return true;
+}
+
 static void on_to_radio(void *ctx, const uint8_t *data, size_t len)
 {
 	ARG_UNUSED(ctx);
+	if (wake_radio()) {
+		k_msleep(WAKING);
+	}
 	while (len--) {
 		uart_poll_out(RADIO, *data++);
 	}
+	spoken_at = now();
 }
 
 /* ------------------------------ single lines ------------------------------ */
@@ -80,6 +104,9 @@ static void on_reset_radio(void *ctx, bool active)
 {
 	ARG_UNUSED(ctx);
 	set(RADIO_RESET, !active);
+	if (active) {
+		k_msleep(12); /* the least it needs is 10, and whoever calls may be late */
+	}
 }
 
 static void on_key_light(void *ctx, bool on)
@@ -158,8 +185,14 @@ static void power_begin(void)
 	gpio_init(GPIOA, GPIO_MODE_AIN, GPIO_OSPEED_2MHZ, BATTERY | POWER_OFF);
 	gpio_init(GPIOA, GPIO_MODE_IN_FLOATING, GPIO_OSPEED_2MHZ, POWER_KEY);
 	gpio_init(GPIOB, GPIO_MODE_IN_FLOATING, GPIO_OSPEED_2MHZ, CABLE);
+}
 
-	/* A quarter of 54 MHz: 14 are allowed. */
+static unsigned on_battery(void *ctx)
+{
+	uint32_t sum = 0;
+
+	ARG_UNUSED(ctx);
+	/* It is off in between. Its clock is a quarter of 54 MHz: 14 are allowed. */
 	RCU_CFG0 = (RCU_CFG0 & ~(RCU_CFG0_ADCPSC | RCU_CFG0_ADCPSC_2)) | BIT(14);
 	ADC_CTL1(ADC0) = ADC_CTL1_ADCON | ADC_CTL1_ETERC | ADC_CTL1_ETSRC; /* starts when told to */
 	k_busy_wait(20);
@@ -171,19 +204,13 @@ static void power_begin(void)
 	}
 	ADC_SAMPT1(ADC0) = 7 << (3 * 3); /* as slowly as it can, for 100k behind 100 nF */
 	ADC_RSQ2(ADC0) = 3;
-}
-
-static unsigned on_battery(void *ctx)
-{
-	uint32_t sum = 0;
-
-	ARG_UNUSED(ctx);
 	for (int i = 0; i < 16; i++) {
 		ADC_CTL1(ADC0) |= ADC_CTL1_SWRCST;
 		while (!(ADC_STAT(ADC0) & ADC_STAT_EOC)) {
 		}
 		sum += ADC_RDATA(ADC0);
 	}
+	ADC_CTL1(ADC0) = 0;
 	return sum * 6600 / (16 * 4096);
 }
 
@@ -244,6 +271,8 @@ static void begin(void)
 	uart_irq_rx_enable(KEYBOARD);
 }
 
+#define WORTH_IT 5 /* ms */
+
 int main(void)
 {
 	static const struct gn_machine_host host = {
@@ -259,20 +288,27 @@ int main(void)
 	};
 
 	begin();
-	gn_machine_init(&machine, &host, k_uptime_get());
+	gn_machine_init(&machine, &host, now());
 	for (;;) {
 		uint8_t byte;
 		int64_t next;
 
 		while (take(&keyboard, &byte)) {
-			gn_machine_keyboard(&machine, byte, k_uptime_get());
+			gn_machine_keyboard(&machine, byte, now());
 		}
 		while (take(&radio, &byte)) {
-			gn_machine_radio(&machine, byte, k_uptime_get());
+			gn_machine_radio(&machine, byte, now());
 		}
-		next = gn_machine_run(&machine, k_uptime_get());
+		next = gn_machine_run(&machine, now());
 		still_alive();
-		next -= k_uptime_get();
-		k_sem_take(&arrived, next > 0 ? K_MSEC(next) : K_NO_WAIT);
+		if (machine.power.cable) {
+			wake_radio(); /* and it stays awake, or no computer would find it at the cable */
+		}
+		next -= now();
+		if (machine.dark && next >= WORTH_IT) {
+			nap(&arrived, (unsigned)next);
+		} else {
+			k_sem_take(&arrived, next > 0 ? K_MSEC(next) : K_NO_WAIT);
+		}
 	}
 }

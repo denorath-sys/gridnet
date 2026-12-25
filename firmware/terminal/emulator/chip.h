@@ -22,8 +22,9 @@ struct uart {
 	uint64_t next_in, sent_at;
 	uint32_t ctl0, baud;
 	uint8_t data;
+	uint64_t changed_at; /* its clock or its divider */
 	bool has, overrun;
-	unsigned long lost, sent, got;
+	unsigned long lost, sent, got, damaged;
 	void (*out)(uint8_t byte);
 };
 
@@ -66,8 +67,9 @@ static struct {
 		bool calibrated, has;
 	} adc;
 	unsigned long instructions, resets_by_dog;
-	uint64_t slept;
-	bool sleeps;
+	uint64_t slept, slept_slowly;
+	bool sleeps, slow; /* 8 MHz from the crystal; `cycles` are of 108 MHz all the same */
+	uint64_t mtime, mtime_at, pll_at;
 } chip;
 
 static struct {
@@ -98,6 +100,53 @@ static void fail(const char *why, ...)
 
 /* ---------------------------------- clocks -------------------------------- */
 
+/* What the processor's own clock counts: a quarter of its cycles. */
+static uint64_t mtime(void)
+{
+	return chip.mtime + (cycles - chip.mtime_at) / (chip.slow ? 54 : 4);
+}
+
+/* When it will have got there. */
+static uint64_t mtime_reaches(uint64_t time)
+{
+	return time <= chip.mtime ? 0 : time - chip.mtime > UINT64_MAX / 64 ? UINT64_MAX :
+								     chip.mtime_at + (time - chip.mtime) * (chip.slow ? 54 : 4);
+}
+
+static void clocks_check(void);
+
+static void clocks_choose(uint32_t cfg0)
+{
+	const bool slow = (cfg0 & 3) == 1;
+
+	if (slow != chip.slow) {
+		chip.mtime = mtime();
+		chip.mtime_at = cycles;
+		chip.slow = slow;
+		chip.next_event = 0;
+	}
+	if (slow && !(chip.rcu[0] & 0x10000)) {
+		fail("the crystal is not on");
+	}
+	if (cfg0 & 2 && (!(chip.rcu[0] & 0x01000000) || cycles < chip.pll_at)) {
+		fail("the PLL is not ready");
+	}
+	if (slow && chip.adc.ctl & 1) {
+		fail("the ADC is on in a nap");
+	}
+	if (cfg0 & 2) {
+		clocks_check();
+	} else if (cfg0 & 0xF0) {
+		fail("8 MHz are divided");
+	}
+	for (unsigned n = 0; n < 2; n++) {
+		chip.uart[n].changed_at = cycles;
+		if (cycles < chip.uart[n].sent_at) {
+			fail("USART%u: its clock changes in the middle of a byte", 2 * n);
+		}
+	}
+}
+
 static void clocks_check(void)
 {
 	const uint32_t cfg0 = chip.rcu[1], cfg1 = chip.rcu[11];
@@ -117,7 +166,14 @@ static uint32_t apb2(void)
 {
 	const unsigned psc = chip.rcu[1] >> 11 & 7;
 
-	return 108000000u >> (psc < 4 ? 0 : psc - 3);
+	return (chip.slow ? 8000000u : 108000000u) >> (psc < 4 ? 0 : psc - 3);
+}
+
+static uint32_t apb1(void)
+{
+	const unsigned psc = chip.rcu[1] >> 8 & 7;
+
+	return (chip.slow ? 8000000u : 108000000u) >> (psc < 4 ? 0 : psc - 3);
 }
 
 static void needs_clock(unsigned bus, unsigned bit)
@@ -229,6 +285,9 @@ static uint8_t spi_exchange(unsigned n, uint8_t out)
 	unsigned selected = 0;
 
 	needs_clock(n ? 1 : 2, n ? 14 : 12);
+	if (chip.slow) {
+		fail("SPI%u is used in a nap", n);
+	}
 	if ((ctl & 0x344) != 0x344 || ctl & 0x880) {
 		fail("SPI%u: CTL0 %08x", n, ctl);
 	}
@@ -299,11 +358,15 @@ static void uart_run(unsigned n)
 	struct uart *u = &chip.uart[n];
 
 	while (u->head != u->tail && cycles >= u->next_in) {
-		const uint8_t byte = u->in[u->tail++ % sizeof(u->in)];
+		uint8_t byte = u->in[u->tail++ % sizeof(u->in)];
 
 		u->next_in += BYTE_TIME;
 		if ((u->ctl0 & 0x2004) != 0x2004) {
 			continue; /* it does not listen yet */
+		}
+		if (cycles < u->changed_at + BYTE_TIME || abs((int)((n ? apb1() : apb2()) / u->baud) - 115200) > 1200) {
+			byte = (uint8_t)rnd(256);
+			u->damaged++;
 		}
 		if (u->has) {
 			u->overrun = true;
@@ -327,7 +390,7 @@ static uint32_t uart_access(unsigned n, uint32_t at, bool write, uint32_t v)
 		       (cycles >= u->sent_at ? 0x40u : 0);
 	case 4:
 		if (write) {
-			const uint32_t clock = n ? 54000000 : apb2();
+			const uint32_t clock = n ? apb1() : apb2();
 
 			if ((u->ctl0 & 0x2008) != 0x2008 || u->ctl0 & 0x1400 || (pin_mode(n ? 1 : 0, n ? 10 : 9) & 12) != 8) {
 				fail("USART%u is not set up to send", n * 2);
@@ -350,6 +413,7 @@ static uint32_t uart_access(unsigned n, uint32_t at, bool write, uint32_t v)
 	case 8:
 		if (write) {
 			u->baud = v;
+			u->changed_at = cycles;
 		}
 		return u->baud;
 	case 12:
@@ -436,6 +500,7 @@ static uint32_t adc_access(uint32_t at, bool write, uint32_t v)
 		}
 		if (v & 1 && !(chip.adc.ctl & 1)) {
 			chip.adc.on_at = cycles;
+			chip.adc.calibrated = false;
 		} else if (v & 1 && v == chip.adc.ctl && !(v & 0x400000)) {
 			fail("ADC: this would start it by itself");
 		}
@@ -490,7 +555,7 @@ static bool irq_line(unsigned i)
 {
 	switch (i) {
 	case 7:
-		return cycles / 4 >= chip.mtimecmp;
+		return mtime() >= chip.mtimecmp;
 	case 56:
 	case 58:
 		return chip.uart[i == 58].ctl0 & 0x20 && (chip.uart[i == 58].has || chip.uart[i == 58].overrun);
@@ -539,8 +604,10 @@ static void events(void)
 			next = chip.uart[i].next_in;
 		}
 	}
-	if (chip.mtimecmp > cycles / 4 && chip.mtimecmp < next / 4) {
-		next = chip.mtimecmp * 4;
+	const uint64_t timer = mtime_reaches(chip.mtimecmp);
+
+	if (timer > cycles && timer < next) {
+		next = timer;
 	}
 	chip.next_event = next;
 	if (chip.mstatus & 8 || chip.sleeps) {
@@ -623,7 +690,7 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 			return 0;
 		}
 		if (at <= 0xD1000004 && !write) {
-			return (uint32_t)(cycles / 4 >> (at & 4 ? 32 : 0));
+			return (uint32_t)(mtime() >> (at & 4 ? 32 : 0));
 		}
 		break;
 	case 0x40021000:
@@ -631,16 +698,25 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 			uint32_t *r = &chip.rcu[offset / 4];
 
 			if (write) {
+				const bool changes = offset == 4 && (*r ^ v) & 0x203F3FF3; /* and not only the ADC's */
+
+				if (offset == 0 && v & ~*r & 0x01000000) {
+					chip.pll_at = cycles + 200 * (MS / 1000);
+				}
+				if (offset == 0 && !chip.slow && (chip.rcu[1] & 3) == 2 && !(v & 0x01000000)) {
+					fail("the PLL is switched off, but in use");
+				}
 				*r = v;
-				if (offset == 4 && (v & 3) == 2) {
-					clocks_check();
+				if (changes && (v & 3 || chip.slow)) {
+					clocks_choose(v);
 				}
 				if (offset == 12 || offset == 16) {
 					devices_reset(offset == 12 ? v : 0, offset == 16 ? v : 0);
 				}
 			}
-			/* Everything that is switched on is ready at once. */
-			return offset == 0 ? (*r & 0x15010001) * 3 | (*r & ~0x3F030003u)
+			/* Everything that is switched on is ready at once, but the PLL. */
+			return offset == 0 ? ((*r & 0x15010001) * 3 | (*r & ~0x3F030003u)) &
+							     ~(cycles < chip.pll_at ? 0x02000000u : 0u)
 			       : offset == 4 ? (*r & ~12u) | (*r & 3) << 2 : *r;
 		}
 		break;
@@ -1197,11 +1273,17 @@ static void run_until(uint64_t end)
 				const uint64_t to = chip.next_event > cycles ? chip.next_event : cycles + 1;
 
 				chip.slept += to - cycles;
+				chip.slept_slowly += chip.slow ? to - cycles : 0;
 				cycles = to;
 				continue;
 			}
 		}
+		const uint64_t before = cycles;
+
 		step();
+		if (chip.slow) {
+			cycles += (cycles - before) * 25 / 2;
+		}
 	}
 }
 
@@ -1220,6 +1302,10 @@ static void reset(void)
 	chip.mstatus = 0x1800;
 	chip.mcause = chip.mil = chip.mth = chip.cfg = 0;
 	chip.mtimecmp = UINT64_MAX;
+	chip.mtime = mtime();
+	chip.mtime_at = cycles;
+	chip.slow = false;
+	chip.pll_at = 0;
 	memset(chip.irq, 0, sizeof(chip.irq));
 	memset(chip.rcu, 0, sizeof(chip.rcu));
 	chip.rcu[0] = 0x83;
