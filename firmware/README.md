@@ -28,7 +28,7 @@ run at all, and the one for the powerline modem only against a stand-in made fro
 | [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
 | [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). |
 | [`keyboard-controller`](keyboard-controller/main.c) | The program of the CH32V203K8T6 that reads the keys |
-| [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip |
+| [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip, battery and power button |
 | [`terminal`](terminal/) | That program on Zephyr, with its drivers, and an emulated Main Board to try it on |
 | [`src/boot`](src/boot/boot.h), [`bootloader`](bootloader/) | Installs signed newer firmware from the microSD card, through power cuts, and starts it |
 | [`src/unit`](src/unit/unit.h) | What joins all of the ESP32-C3's program, and the link between Terminal and Adapter |
@@ -64,8 +64,8 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
-The whole program of the GD32VF103 takes 101.3 KB of flash and 18.0 KB of RAM. That leaves
-6.7 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
+The whole program of the GD32VF103 takes 102.7 KB of flash and 18.1 KB of RAM. That leaves
+5.3 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32

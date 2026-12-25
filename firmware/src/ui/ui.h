@@ -11,6 +11,7 @@
  *     silent:   gn_ui_silent(&ui, silent);
  *     changed:  gn_ui_changed(&ui);
  *     trouble:  gn_ui_trouble(&ui, trouble);
+ *     battery:  gn_ui_power(&ui, percent, cable);
  *     and in the loop, after gn_screen_run():
  *               gn_ui_key(&ui, key);        for each
  *               gn_ui_run(&ui, now);        before gn_post_run(), so that a person
@@ -40,6 +41,7 @@ struct gn_palette {
 extern const struct gn_palette gn_ui_palette[2]; /* by night, by day */
 
 #define GN_LIGHT_LEVELS 5
+#define GN_LOW_BATTERY 10 /* percent */
 
 /* Keys are characters, or one of these. */
 enum gn_key {
@@ -84,7 +86,8 @@ struct gn_ui {
 	uint8_t view, before; /* and where Escape goes from the view of a person */
 	uint8_t draw;         /* what has to be drawn */
 	uint32_t minute;      /* that the clock shows */
-	bool silent, trouble, conflicts;
+	bool silent, trouble, conflicts, cable;
+	uint8_t battery; /* percent; more than 100 if it is not known */
 	const char *notice;
 	uint8_t light[3]; /* whether it is day, and the levels by night and by day */
 
@@ -133,5 +136,6 @@ void gn_ui_news(struct gn_ui *u, uint8_t news);
 void gn_ui_changed(struct gn_ui *u);
 void gn_ui_silent(struct gn_ui *u, bool silent);
 void gn_ui_trouble(struct gn_ui *u, bool trouble);
+void gn_ui_power(struct gn_ui *u, uint8_t percent, bool cable);
 
 #endif

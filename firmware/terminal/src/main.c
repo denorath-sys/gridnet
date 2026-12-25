@@ -145,6 +145,67 @@ static uint8_t on_display_read(void *ctx, uint8_t first)
 	return data[1];
 }
 
+/* ---------------------------------- power --------------------------------- */
+
+#define BATTERY BIT(3)	  /* PA3, channel 3: half of the cell's voltage */
+#define CABLE BIT(0)	  /* PB0: half of the cable's voltage */
+#define POWER_KEY BIT(11) /* PA11 */
+#define POWER_OFF BIT(12) /* PA12: low lets go of the 5 V, which hold themselves otherwise */
+
+static void power_begin(void)
+{
+	RCU_APB2EN |= RCU_APB2EN_PAEN | RCU_APB2EN_ADC0EN;
+	gpio_init(GPIOA, GPIO_MODE_AIN, GPIO_OSPEED_2MHZ, BATTERY | POWER_OFF);
+	gpio_init(GPIOA, GPIO_MODE_IN_FLOATING, GPIO_OSPEED_2MHZ, POWER_KEY);
+	gpio_init(GPIOB, GPIO_MODE_IN_FLOATING, GPIO_OSPEED_2MHZ, CABLE);
+
+	/* A quarter of 54 MHz: 14 are allowed. */
+	RCU_CFG0 = (RCU_CFG0 & ~(RCU_CFG0_ADCPSC | RCU_CFG0_ADCPSC_2)) | BIT(14);
+	ADC_CTL1(ADC0) = ADC_CTL1_ADCON | ADC_CTL1_ETERC | ADC_CTL1_ETSRC; /* starts when told to */
+	k_busy_wait(20);
+	ADC_CTL1(ADC0) |= ADC_CTL1_RSTCLB;
+	while (ADC_CTL1(ADC0) & ADC_CTL1_RSTCLB) {
+	}
+	ADC_CTL1(ADC0) |= ADC_CTL1_CLB;
+	while (ADC_CTL1(ADC0) & ADC_CTL1_CLB) {
+	}
+	ADC_SAMPT1(ADC0) = 7 << (3 * 3); /* as slowly as it can, for 100k behind 100 nF */
+	ADC_RSQ2(ADC0) = 3;
+}
+
+static unsigned on_battery(void *ctx)
+{
+	uint32_t sum = 0;
+
+	ARG_UNUSED(ctx);
+	for (int i = 0; i < 16; i++) {
+		ADC_CTL1(ADC0) |= ADC_CTL1_SWRCST;
+		while (!(ADC_STAT(ADC0) & ADC_STAT_EOC)) {
+		}
+		sum += ADC_RDATA(ADC0);
+	}
+	return sum * 6600 / (16 * 4096);
+}
+
+static bool on_cable(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return GPIO_ISTAT(GPIOB) & CABLE;
+}
+
+static bool on_button(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return GPIO_ISTAT(GPIOA) & POWER_KEY;
+}
+
+static void on_off(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	GPIO_BC(GPIOA) = POWER_OFF;
+	gpio_init(GPIOA, GPIO_MODE_OUT_OD, GPIO_OSPEED_2MHZ, POWER_OFF);
+}
+
 /* -------------------------------- watchdog -------------------------------- */
 
 void still_alive(void)
@@ -176,6 +237,7 @@ static void begin(void)
 	k_msleep(2); /* until it has seen both; it would bite after 0.3 s */
 	still_alive();
 
+	power_begin();
 	uart_irq_callback_user_data_set(RADIO, on_uart, &radio);
 	uart_irq_callback_user_data_set(KEYBOARD, on_uart, &keyboard);
 	uart_irq_rx_enable(RADIO);
@@ -193,6 +255,7 @@ int main(void)
 		.apps = {NULL, files_ram_read, files_ram_write, files_card},
 		.display = {NULL, on_display_reset, on_display_wait, on_display_write, on_display_read},
 		.clock = {NULL, on_clock_wires, on_clock_sda},
+		.power = {NULL, on_battery, on_cable, on_button, on_off},
 	};
 
 	begin();

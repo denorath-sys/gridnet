@@ -22,3 +22,8 @@ design used before datasheet verification — see
 ESP32-C3-MINI-1/1U datasheet (v2.2) before use: 53 distinct pad numbers,
 pad 49 (GND) present as the expected 3x3 array of thermal-pad vias under
 the module, matching Table 3-1's pin definitions.
+
+`SOT-563_0.3mm_pads.kicad_mod` is KiCad's own `Package_TO_SOT_SMD:SOT-563` with pads 0.3mm
+wide instead of 0.35mm, as Texas Instruments draws them for the TPS61023. The
+pins are 0.5mm apart, so only this leaves the 0.2mm between pads that
+the rest of the board keeps.

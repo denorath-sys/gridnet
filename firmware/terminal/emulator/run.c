@@ -42,7 +42,31 @@ static struct {
 	unsigned out_len;
 	bool fast;
 	uint64_t panel_at;
-} board;
+	unsigned cell;		   /* millivolts */
+	bool cable, button, off; /* off: the 5 V have been let go */
+} board = {.cell = 3900};
+
+/* What the resistors at PA3 and PB0 leave of it. */
+static unsigned board_millivolts(unsigned channel)
+{
+	if (channel != 3) {
+		fail("nothing is at channel %u", channel);
+	}
+	return board.cell / 2;
+}
+
+static bool board_input(unsigned port, unsigned pin, bool otherwise)
+{
+	const bool cable = port == 1 && pin == 0;
+
+	if (!cable && !(port == 0 && pin == 11)) {
+		return otherwise;
+	}
+	if (pin_mode(port, pin) != 4) {
+		return false; /* read by the way, with a whole port */
+	}
+	return cable ? board.cable : board.button;
+}
 
 static void panel_time(void)
 {
@@ -113,6 +137,12 @@ static void board_pins(void)
 	}
 	board.radio_off = off;
 	board.light = (pin_mode(1, 5) & 3) && pin_high(1, 5);
+	if (!pin_high(0, 12) && pin_mode(0, 12) & 3) {
+		if ((pin_mode(0, 12) & 12) != 4) {
+			fail("PA12 may only be pulled low");
+		}
+		board.off = !board.button; /* it holds the 5 V up */
+	}
 }
 
 static uint8_t board_display(uint8_t out, uint32_t hz, unsigned mode)
@@ -435,6 +465,48 @@ static void use(void)
 	costs("a start", WAIT_FOR("GRIDNET  01.03.07.12", 5000));
 	WAIT_FOR("Ayse", 2000);
 	WAIT_FOR("Thu 24 Dec  06:3", 100);
+
+	/* The battery, the cable and the button. */
+	board.cell = 3620;
+	WAIT_FOR("BATTERY 10%", 30000);
+	board.cable = true;
+	board.cell = 3990;
+	WAIT_FOR("Thu 24 Dec", 5000);
+	press('T');
+	WAIT_FOR("%, the cable is in", 2000);
+	shot("battery");
+	press(GN_KEY_ESCAPE);
+	board.cable = false;
+	board.button = true;
+	run(1000);
+	board.button = false;
+	run(1000);
+	assert(!board.off);
+	board.button = true;
+	costs("until the button switches it off", WAIT_FOR("when you let go", 3000));
+	run(5000);
+	assert(!board.off && !chip.resets_by_dog);
+	board.button = false;
+	run(50);
+	assert(board.off);
+	/* The press that switches it on does not switch it off. */
+	board.off = false;
+	board.button = true;
+	off_and_on();
+	run(5000);
+	board.button = false;
+	WAIT_FOR("Ayse", 5000);
+	assert(!panel_shows("let go"));
+	board.cell = 3240;
+	WAIT_FOR("The battery is empty.", 60000);
+	run(1000);
+	assert(!board.off);
+	run(3000);
+	assert(board.off && !chip.resets_by_dog);
+	board.cell = 3900;
+	board.off = false;
+	off_and_on();
+	WAIT_FOR("Ayse", 5000);
 
 	/* The flash chip has no contact: nothing is lost by that. */
 	flash.dead = true;

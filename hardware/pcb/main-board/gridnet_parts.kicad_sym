@@ -2,7 +2,7 @@
 	(version 20241209)
 	(generator "gridnet_build_library")
 	(generator_version "9.0")
- (symbol "AMS1117-3.3"
+ (symbol "LDL1117S33"
  		(property "Reference" "U"
  			(at -3.81 3.175 0)
  			(effects
@@ -11,7 +11,7 @@
  				)
  			)
  		)
- 		(property "Value" "AMS1117-3.3"
+ 		(property "Value" "LDL1117S33"
  			(at 0 3.175 0)
  			(effects
  				(font
@@ -29,7 +29,7 @@
  				(hide yes)
  			)
  		)
- 		(property "Datasheet" "http://www.advanced-monolithic.com/pdf/ds1117.pdf"
+ 		(property "Datasheet" "https://www.st.com/resource/en/datasheet/ldl1117.pdf"
  			(at 2.54 -6.35 0)
  			(effects
  				(font
@@ -65,7 +65,7 @@
  				(hide yes)
  			)
  		)
- 	  (symbol "AMS1117-3.3_0_1"
+ 	  (symbol "LDL1117S33_0_1"
    			(rectangle
    				(start -5.08 -5.08)
    				(end 5.08 1.905)
@@ -78,7 +78,7 @@
    				)
    			)
    		)
-   (symbol "AMS1117-3.3_1_1"
+   (symbol "LDL1117S33_1_1"
    			(pin power_in line
    				(at -7.62 0 0)
    				(length 2.54)
@@ -741,12 +741,12 @@
  		)
  		(embedded_fonts no)
  	)
- (symbol "MCP73831-2-OT"
+ (symbol "MCP73871"
  		(exclude_from_sim no)
  		(in_bom yes)
  		(on_board yes)
  		(property "Reference" "U"
- 			(at -7.62 6.35 0)
+ 			(at -7.62 24.13 0)
  			(effects
  				(font
  					(size 1.27 1.27)
@@ -754,8 +754,8 @@
  				(justify left)
  			)
  		)
- 		(property "Value" "MCP73831-2-OT"
- 			(at 1.27 6.35 0)
+ 		(property "Value" "MCP73871"
+ 			(at -15.24 21.59 0)
  			(effects
  				(font
  					(size 1.27 1.27)
@@ -763,8 +763,8 @@
  				(justify left)
  			)
  		)
- 		(property "Footprint" "Package_TO_SOT_SMD:SOT-23-5"
- 			(at 1.27 -6.35 0)
+ 		(property "Footprint" "Package_DFN_QFN:QFN-20-1EP_4x4mm_P0.5mm_EP2.5x2.5mm"
+ 			(at 5.08 -22.86 0)
  			(effects
  				(font
  					(size 1.27 1.27)
@@ -774,8 +774,8 @@
  				(hide yes)
  			)
  		)
- 		(property "Datasheet" "http://ww1.microchip.com/downloads/en/DeviceDoc/20001984g.pdf"
- 			(at 0 -18.288 0)
+ 		(property "Datasheet" "http://www.mouser.com/ds/2/268/22090a-52174.pdf"
+ 			(at -3.81 13.97 0)
  			(effects
  				(font
  					(size 1.27 1.27)
@@ -783,7 +783,7 @@
  				(hide yes)
  			)
  		)
- 		(property "Description" "Single cell, Li-Ion/Li-Po charge management controller, 4.20V, Tri-State Status Output, in SOT23-5 package"
+ 		(property "Description" "Single cell, Li-Ion/Li-Po charge management controller"
  			(at 0 0 0)
  			(effects
  				(font
@@ -801,7 +801,7 @@
  				(hide yes)
  			)
  		)
- 		(property "ki_fp_filters" "SOT?23*"
+ 		(property "ki_fp_filters" "QFN*4x4mm*P0.5mm*"
  			(at 0 0 0)
  			(effects
  				(font
@@ -810,10 +810,10 @@
  				(hide yes)
  			)
  		)
- 		(symbol "MCP73831-2-OT_0_1"
+ 		(symbol "MCP73871_0_1"
  			(rectangle
- 				(start -7.62 5.08)
- 				(end 7.62 -5.08)
+ 				(start -15.24 20.32)
+ 				(end 15.24 -20.32)
  				(stroke
  					(width 0.254)
  					(type default)
@@ -823,47 +823,11 @@
  				)
  			)
  		)
- 		(symbol "MCP73831-2-OT_1_1"
+ 		(symbol "MCP73871_1_1"
  			(pin input line
- 				(at -10.16 -2.54 0)
+ 				(at -17.78 15.24 0)
  				(length 2.54)
- 				(name "PROG"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "5"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin power_in line
- 				(at 0 7.62 270)
- 				(length 2.54)
- 				(name "V_{DD}"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "4"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin power_in line
- 				(at 0 -7.62 90)
- 				(length 2.54)
- 				(name "V_{SS}"
+ 				(name "VPCC"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -878,10 +842,10 @@
  					)
  				)
  			)
- 			(pin power_out line
- 				(at 10.16 2.54 180)
+ 			(pin input line
+ 				(at -17.78 10.16 0)
  				(length 2.54)
- 				(name "V_{BAT}"
+ 				(name "SEL"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -896,10 +860,211 @@
  					)
  				)
  			)
- 			(pin tri_state line
- 				(at 10.16 -2.54 180)
+ 			(pin bidirectional line
+ 				(at -17.78 5.08 0)
  				(length 2.54)
- 				(name "STAT"
+ 				(name "PROG1"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "13"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin input line
+ 				(at -17.78 2.54 0)
+ 				(length 2.54)
+ 				(name "PROG2"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "4"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin bidirectional line
+ 				(at -17.78 0 0)
+ 				(length 2.54)
+ 				(name "PROG3"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "12"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin bidirectional line
+ 				(at -17.78 -5.08 0)
+ 				(length 2.54)
+ 				(name "THERM"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "5"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin input line
+ 				(at -17.78 -10.16 0)
+ 				(length 2.54)
+ 				(name "~{TE}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "9"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin input line
+ 				(at -17.78 -15.24 0)
+ 				(length 2.54)
+ 				(name "CE"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "17"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin power_in line
+ 				(at 0 22.86 270)
+ 				(length 2.54)
+ 				(name "IN"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "18"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin passive line
+ 				(at 0 22.86 270)
+ 				(length 2.54)
+ 				(hide yes)
+ 				(name "IN"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "19"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin power_in line
+ 				(at 0 -22.86 90)
+ 				(length 2.54)
+ 				(name "V_{SS}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "10"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin passive line
+ 				(at 0 -22.86 90)
+ 				(length 2.54)
+ 				(hide yes)
+ 				(name "V_{SS}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "11"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin passive line
+ 				(at 0 -22.86 90)
+ 				(length 2.54)
+ 				(hide yes)
+ 				(name "V_{SS}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "21"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin power_out line
+ 				(at 17.78 15.24 180)
+ 				(length 2.54)
+ 				(name "OUT"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -907,6 +1072,134 @@
  					)
  				)
  				(number "1"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin passive line
+ 				(at 17.78 15.24 180)
+ 				(length 2.54)
+ 				(hide yes)
+ 				(name "OUT"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "20"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin power_out line
+ 				(at 17.78 7.62 180)
+ 				(length 2.54)
+ 				(name "V_{BAT}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "14"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin passive line
+ 				(at 17.78 7.62 180)
+ 				(length 2.54)
+ 				(hide yes)
+ 				(name "V_{BAT}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "15"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin input line
+ 				(at 17.78 2.54 180)
+ 				(length 2.54)
+ 				(name "V_{BAT_SENSE}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "16"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin open_collector line
+ 				(at 17.78 -5.08 180)
+ 				(length 2.54)
+ 				(name "~{PG}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "6"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin open_collector line
+ 				(at 17.78 -10.16 180)
+ 				(length 2.54)
+ 				(name "STAT1/~{LBO}"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "8"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 			)
+ 			(pin open_collector line
+ 				(at 17.78 -12.7 180)
+ 				(length 2.54)
+ 				(name "STAT2"
+ 					(effects
+ 						(font
+ 							(size 1.27 1.27)
+ 						)
+ 					)
+ 				)
+ 				(number "7"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1406,126 +1699,96 @@
 		)
 	)
 
-	(symbol "IP5306"
+	(symbol "TPS61023"
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
 		(property "Reference" "U"
-			(at -10.16 12.7 0)
+			(at -10.16 7.62 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "IP5306"
-			(at -10.16 15.24 0)
+		(property "Value" "TPS61023"
+			(at -10.16 10.16 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.3x2.3mm"
+		(property "Footprint" "gridnet_footprints:SOT-563_0.3mm_pads"
 			(at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Datasheet" "https://datasheet.lcsc.com/lcsc/2304140030_INJOINIC-IP5306_C181692.pdf"
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps61023.pdf"
 			(at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(property "Description" "Boost converter + Li-ion charge/battery management IC (common power-bank IC) -- pinout verified against the real Injoinic IP5306 datasheet (V1.3): VIN/LED1/LED2/LED3/KEY/BAT/SW/VOUT + PowerPAD-as-GND, eSOP8 — CUSTOM SYMBOL, generic rectangle body"
+		(property "Description" "Boost converter, 0.5 to 5.5V in, 3.7A switch -- pinout from the Texas Instruments datasheet (SLVSF14) — CUSTOM SYMBOL, generic rectangle body"
 			(at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes))
 		)
-		(symbol "IP5306_0_1"
+		(symbol "TPS61023_0_1"
 		(rectangle
-			(start -10.16 10.16)
-			(end 10.16 -10.16)
+			(start -10.16 5.08)
+			(end 10.16 -5.08)
 			(stroke (width 0.254) (type default))
 			(fill (type background))
 		)
 		)
-		(symbol "IP5306_1_1"
+		(symbol "TPS61023_1_1"
 			(pin power_in line
-				(at -12.7 5.08 0)
-				(length 2.54)
-				(name "VIN"
-					(effects (font (size 1.27 1.27)))
-				)
-				(number "1"
-					(effects (font (size 1.27 1.27)))
-				)
-			)
-			(pin output line
 				(at -12.7 2.54 0)
 				(length 2.54)
-				(name "LED1"
-					(effects (font (size 1.27 1.27)))
-				)
-				(number "2"
-					(effects (font (size 1.27 1.27)))
-				)
-			)
-			(pin passive line
-				(at -12.7 0.0 0)
-				(length 2.54)
-				(name "LED2"
+				(name "VIN"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "3"
 					(effects (font (size 1.27 1.27)))
 				)
 			)
-			(pin passive line
+			(pin input line
+				(at -12.7 0.0 0)
+				(length 2.54)
+				(name "EN"
+					(effects (font (size 1.27 1.27)))
+				)
+				(number "2"
+					(effects (font (size 1.27 1.27)))
+				)
+			)
+			(pin power_in line
 				(at -12.7 -2.54 0)
 				(length 2.54)
-				(name "LED3"
+				(name "GND"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "4"
 					(effects (font (size 1.27 1.27)))
 				)
 			)
-			(pin power_in line
-				(at -12.7 -5.08 0)
+			(pin passive line
+				(at 12.7 2.54 180)
 				(length 2.54)
-				(name "GND"
-					(effects (font (size 1.27 1.27)))
-				)
-				(number "9"
-					(effects (font (size 1.27 1.27)))
-				)
-			)
-			(pin input line
-				(at 12.7 3.81 180)
-				(length 2.54)
-				(name "KEY"
+				(name "SW"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "5"
 					(effects (font (size 1.27 1.27)))
 				)
 			)
-			(pin power_in line
-				(at 12.7 1.27 180)
+			(pin power_out line
+				(at 12.7 0.0 180)
 				(length 2.54)
-				(name "BAT"
+				(name "VOUT"
 					(effects (font (size 1.27 1.27)))
 				)
 				(number "6"
 					(effects (font (size 1.27 1.27)))
 				)
 			)
-			(pin passive line
-				(at 12.7 -1.27 180)
+			(pin input line
+				(at 12.7 -2.54 180)
 				(length 2.54)
-				(name "SW"
+				(name "FB"
 					(effects (font (size 1.27 1.27)))
 				)
-				(number "7"
-					(effects (font (size 1.27 1.27)))
-				)
-			)
-			(pin power_out line
-				(at 12.7 -3.81 180)
-				(length 2.54)
-				(name "VOUT"
-					(effects (font (size 1.27 1.27)))
-				)
-				(number "8"
+				(number "1"
 					(effects (font (size 1.27 1.27)))
 				)
 			)

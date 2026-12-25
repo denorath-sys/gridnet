@@ -17,7 +17,7 @@ program, and `build_case.py` makes all of them.
 - **A floor that carries the boards and the battery, and a hood that carries display, speaker and antenna.** The hood lifts straight off.
 - **Each of them in two pieces**, because 300 mm do not fit on a home printer. The seams are at different places, so each piece ties the two others together.
 - **The keyboard is tilted by 6°** and lies on nine screwed posts and ten rests. Its right end lies on the rests only, as there is no room for screws there.
-- **Everything reached from outside is on the left:** the button, USB-C, the microSD card, and the lights for battery and charging. The antenna is at the back.
+- **Everything reached from outside is on the left:** the button, USB-C, the microSD card, and the lights for charging and full. The antenna is at the back.
 
 ## What to buy
 
@@ -55,7 +55,7 @@ straight ones the cables do not fit.
 
 It reads the places of parts and holes from the boards' files and writes nothing if one of these fails:
 
-- 126 things inside are clear of the case, and the groups are clear of each other: boards with their parts, plugs with their cables' sockets, display, speaker, battery;
+- 144 things inside are clear of the case, and the groups are clear of each other: boards with their parts, plugs with their cables' sockets, display, speaker, battery;
 - the hood with the display comes off upwards without touching anything;
 - USB-C socket and card slot are at the board's edge, and a plug and two fingertips get in; the button moves and does not press by itself;
 - the whole picture can be seen, and the glass does not touch the window's edge;

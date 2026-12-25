@@ -21,6 +21,7 @@
 #include "../keyboard/keyboard.h"
 #include "../ui/ui.h"
 #include "clock.h"
+#include "power.h"
 
 struct gn_machine_host {
 	void *ctx;
@@ -35,6 +36,7 @@ struct gn_machine_host {
 	struct gn_apps_host apps;
 	struct gn_display_host display;
 	struct gn_clock_host clock;
+	struct gn_power_host power;
 };
 
 /* All private to machine.c. */
@@ -54,7 +56,10 @@ struct gn_machine {
 	int64_t clock_at;
 	uint32_t time;     /* at that time, or 0 */
 	bool key_light;
+	bool leaving; /* it switches off */
+	int64_t off_at;
 
+	struct gn_power power;
 	struct gn_display display;
 	struct gn_keyboard keyboard;
 	struct gn_screen screen;

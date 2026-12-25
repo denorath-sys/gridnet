@@ -60,6 +60,11 @@ static struct {
 		uint64_t psc_at, rld_at, bites_at;
 		uint64_t fed_at;
 	} dog;
+	struct {
+		uint32_t ctl, sampt, rsq;
+		uint64_t on_at, done_at;
+		bool calibrated, has;
+	} adc;
 	unsigned long instructions, resets_by_dog;
 	uint64_t slept;
 	bool sleeps;
@@ -74,6 +79,8 @@ static struct {
 /* Of the board; called whenever something changes. */
 static void board_pins(void);
 static void board_tick(void); /* each millisecond */
+static unsigned board_millivolts(unsigned channel); /* at a pin of port A */
+static bool board_input(unsigned port, unsigned pin, bool otherwise);
 static uint8_t board_display(uint8_t out, uint32_t hz, unsigned mode);
 
 static void fail(const char *why, ...)
@@ -407,6 +414,69 @@ static uint32_t dog_access(uint32_t at, bool write, uint32_t v)
 	return 0;
 }
 
+/* ------------------------------ analogue inputs --------------------------- */
+
+static uint32_t adc_access(uint32_t at, bool write, uint32_t v)
+{
+	const unsigned psc = (chip.rcu[1] >> 14 & 3) | (chip.rcu[1] >> 28 & 1) << 2;
+	const uint32_t hz = apb2() / (psc == 7 ? 16 : psc == 5 ? 12 : psc < 4 ? 2 * psc + 2 : 4 * psc - 8);
+	const uint64_t clock = 108000000 / hz;
+	static uint16_t value;
+
+	needs_clock(2, 9);
+	switch (at) {
+	case 0x00:
+		return write ? 0 : (uint32_t)(chip.adc.has && cycles >= chip.adc.done_at) << 1;
+	case 0x08:
+		if (!write) {
+			return chip.adc.ctl & ~0xCu;
+		}
+		if (hz > 14000000) {
+			fail("ADC: its clock is %u Hz", hz);
+		}
+		if (v & 1 && !(chip.adc.ctl & 1)) {
+			chip.adc.on_at = cycles;
+		} else if (v & 1 && v == chip.adc.ctl && !(v & 0x400000)) {
+			fail("ADC: this would start it by itself");
+		}
+		if (v & 4) {
+			if (cycles < chip.adc.on_at + 14 * clock) {
+				fail("ADC: calibrated too soon after it was switched on");
+			}
+			chip.adc.calibrated = true;
+		}
+		chip.adc.ctl = v & ~0x40000Cu;
+		if (v & 0x400000) {
+			const unsigned channel = chip.adc.rsq & 31;
+
+			if ((v & 0x1E0001) != 0x1E0001 || !chip.adc.calibrated || channel > 7 || pin_mode(0, channel)) {
+				fail("ADC: is not ready: CTL1 %08x, channel %u", v, channel);
+			}
+			if ((chip.adc.sampt >> 3 * channel & 7) != 7) {
+				fail("ADC: too fast for the resistors on the board");
+			}
+			value = (uint16_t)(board_millivolts(channel) * 4096 / 3300);
+			chip.adc.done_at = cycles + 252 * clock;
+			chip.adc.has = true;
+		}
+		return 0;
+	case 0x10:
+		chip.adc.sampt = write ? v : chip.adc.sampt;
+		return chip.adc.sampt;
+	case 0x34:
+		chip.adc.rsq = write ? v : chip.adc.rsq;
+		return chip.adc.rsq;
+	case 0x4C:
+		if (!chip.adc.has || cycles < chip.adc.done_at) {
+			fail("ADC: read before it is done");
+		}
+		chip.adc.has = false;
+		return value;
+	default:
+		fail("ADC: register %02x", at);
+	}
+}
+
 /* -------------------------------- interrupts ------------------------------ */
 
 static unsigned irq_level(unsigned i)
@@ -595,7 +665,7 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 				uint32_t in = 0;
 
 				for (unsigned i = 0; i < 16; i++) {
-					in |= (uint32_t)pin_high(port, i) << i;
+					in |= (uint32_t)board_input(port, i, pin_high(port, i)) << i;
 				}
 				board_pins();
 				return port == 1 && !ds3231_sda(NULL) ? in & ~0x80u : in;
@@ -612,6 +682,8 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 		board_pins();
 		return 0;
 	}
+	case 0x40012400:
+		return adc_access(offset, write, v);
 	case 0x40013000:
 	case 0x40003800: {
 		const unsigned n = (at & ~0x3FFu) == 0x40003800;
@@ -1154,6 +1226,7 @@ static void reset(void)
 	chip.rcu[5] = 0x14;
 	memset(chip.spi, 0, sizeof(chip.spi));
 	memset(&chip.dog, 0, sizeof(chip.dog));
+	memset(&chip.adc, 0, sizeof(chip.adc));
 	chip.dog.rld_new = 0xFFF;
 	for (unsigned i = 0; i < 5; i++) {
 		memset(chip.gpio[i], 0, sizeof(chip.gpio[i]));

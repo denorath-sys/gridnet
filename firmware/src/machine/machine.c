@@ -8,6 +8,7 @@
 #define ASK_CLOCK 60000
 #define LOOK_AT_RADIO 30000
 #define PULL 20 /* ms the ESP32-C3 is held in reset; 10 are needed */
+#define READ_IT 3000 /* ms for the user to see why */
 /* It may take long to start, so each time it gets twice as long: 10 s to 11 minutes. */
 #define PULL_AGAIN 10000
 #define PULL_LONGEST 6
@@ -222,6 +223,48 @@ static void begin(struct gn_machine *m, bool erase)
 	gn_post_init(&m->post, &m->archive, &m->screen, &post);
 	gn_apps_init(&m->apps, &m->host->apps, &m->archive, &m->post);
 	gn_ui_init(&m->ui, &ui, &m->archive, &m->post, &m->contacts, &m->apps);
+	gn_ui_power(&m->ui, m->power.percent, m->power.cable);
+}
+
+/* ---------------------------------- power --------------------------------- */
+
+static void leave(struct gn_machine *m, enum gn_power_end why)
+{
+	static const char *const reasons[] = {
+		[GN_POWER_BUTTON] = "GRIDNET switches off when you let go of the button.",
+		[GN_POWER_EMPTY] = "The battery is empty. GRIDNET switches off.",
+	};
+	uint8_t row[GN_UI_WIDTH];
+
+	memset(row, ' ', sizeof(row));
+	gn_display_cursor(&m->display, GN_UI_WIDTH, 0);
+	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
+		gn_display_draw(&m->display, 0, y, GN_LOOK_NORMAL, row, sizeof(row));
+	}
+	gn_display_draw(&m->display, 2, 12, GN_LOOK_BRIGHT, (const uint8_t *)reasons[why], strlen(reasons[why]));
+	m->leaving = true;
+	m->off_at = m->now + (why == GN_POWER_BUTTON ? 0 : READ_IT);
+}
+
+/* True if nothing else is to be done any more. No file is being written now. */
+static bool look_at_power(struct gn_machine *m)
+{
+	const struct gn_power_host *host = &m->host->power;
+	enum gn_power_end end;
+	bool changed = false;
+
+	if (!m->leaving) {
+		end = gn_power_run(&m->power, host, m->now, &changed);
+		if (end != GN_POWER_ON) {
+			leave(m, end);
+		} else if (changed && m->works) {
+			gn_ui_power(&m->ui, m->power.percent, m->power.cable);
+		}
+	}
+	if (m->leaving && m->now >= m->off_at) {
+		host->off(host->ctx);
+	}
+	return m->leaving;
 }
 
 /* -------------------------------- everything ------------------------------ */
@@ -257,6 +300,7 @@ void gn_machine_init(struct gn_machine *m, const struct gn_machine_host *host, i
 	host->reset_radio(host->ctx, false);
 	gn_keyboard_init(&m->keyboard);
 	ask_clock(m);
+	gn_power_init(&m->power, &host->power, now);
 	gn_display_init(&m->display, &host->display);
 	begin(m, false);
 }
@@ -264,7 +308,7 @@ void gn_machine_init(struct gn_machine *m, const struct gn_machine_host *host, i
 void gn_machine_radio(struct gn_machine *m, uint8_t byte, int64_t now)
 {
 	m->now = now;
-	if (m->works) {
+	if (m->works && !m->leaving) {
 		gn_screen_push(&m->screen, byte, now);
 	}
 }
@@ -272,7 +316,9 @@ void gn_machine_radio(struct gn_machine *m, uint8_t byte, int64_t now)
 void gn_machine_keyboard(struct gn_machine *m, uint8_t byte, int64_t now)
 {
 	m->now = now;
-	on_key(m, gn_keyboard_push(&m->keyboard, byte, now));
+	if (!m->leaving) {
+		on_key(m, gn_keyboard_push(&m->keyboard, byte, now));
+	}
 }
 
 static int64_t earlier(int64_t a, int64_t b)
@@ -285,6 +331,9 @@ int64_t gn_machine_run(struct gn_machine *m, int64_t now)
 	int64_t next = now + COME_BACK;
 
 	m->now = now;
+	if (look_at_power(m)) {
+		return next;
+	}
 	on_key(m, gn_keyboard_run(&m->keyboard, now));
 	ask_clock(m);
 	look_at_display(m);

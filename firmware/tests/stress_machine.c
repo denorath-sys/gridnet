@@ -122,6 +122,34 @@ static bool on_card(void *ctx, bool on)
 	return true;
 }
 
+static unsigned cell = 3900;
+static bool cable, button, let_go;
+
+static unsigned on_battery(void *ctx)
+{
+	(void)ctx;
+	return cell - 8 + rnd(17);
+}
+
+static bool on_cable(void *ctx)
+{
+	(void)ctx;
+	return cable;
+}
+
+static bool on_button(void *ctx)
+{
+	(void)ctx;
+	return button;
+}
+
+static void on_off(void *ctx)
+{
+	(void)ctx;
+	assert(disk.cut < 0 || damaged);
+	let_go = true;
+}
+
 static const struct gn_machine_host host = {
 	.to_radio = on_to_radio,
 	.reset_radio = on_reset_radio,
@@ -131,6 +159,7 @@ static const struct gn_machine_host host = {
 	.apps = {NULL, ram_read, ram_write, on_card},
 	.display = {NULL, panel_reset, panel_wait, panel_write, panel_read},
 	.clock = {NULL, ds3231_wires, ds3231_sda},
+	.power = {NULL, on_battery, on_cable, on_button, on_off},
 };
 
 static void boot(void)
@@ -325,6 +354,129 @@ static void time_goes_on(void)
 	ds3231.reg[15] = 0;
 	boot();
 	run(1000);
+}
+
+static int shown_percent(void)
+{
+	char line[81];
+	const char *at;
+
+	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
+		panel_line(y, line);
+		at = strstr(line, "Battery ");
+		if (at) {
+			return atoi(at + 8 + strspn(at + 8, " "));
+		}
+	}
+	return -1;
+}
+
+static void battery_and_button(void)
+{
+	int last = 100;
+
+	cell = 4200;
+	boot();
+	run(2000);
+	press('T');
+	MUST_SEE("100%");
+	/* It empties within an hour: what is shown only falls, and never jumps. */
+	for (cell = 4200; cell > 3310; cell -= 2) {
+		run(9000);
+		const int percent = shown_percent();
+
+		assert(percent <= last && last - percent <= 5 && percent % 5 == 0);
+		assert(panel_shows("BATTERY ") == (percent <= 10));
+		last = percent;
+	}
+	assert(last == 0 && !let_go);
+	/* The cable goes in. A cell that is charged looks fuller than it is. */
+	cable = true;
+	for (; cell < 4200; cell += 2) {
+		run(9000);
+		const int percent = shown_percent();
+
+		assert(percent >= last && percent - last <= 5);
+		last = percent;
+	}
+	MUST_SEE("%, the cable is in");
+	run(3600000);
+	assert(last == 95 && !let_go); /* that it is full tells the green light */
+	cable = false;
+	run(2000);
+	MUST_SEE("100% ");
+	assert(!panel_shows("BATTERY "));
+	/* A heavy load for a moment does not switch it off, and with a cable nothing does. */
+	cell = 3900;
+	run(60000);
+	cell = 3000;
+	run(3000);
+	cell = 3900;
+	run(60000);
+	assert(!let_go);
+	cable = true;
+	cell = 2900;
+	run(600000);
+	assert(!let_go);
+	cable = false;
+	run(5000);
+	assert(!let_go);
+	run(20000);
+	MUST_SEE("The battery is empty.");
+	assert(let_go);
+	let_go = false;
+	/* No cell at all: it runs from the cable. */
+	cell = 100;
+	cable = true;
+	boot();
+	run(60000);
+	press('T');
+	MUST_SEE("none");
+	assert(!panel_shows("BATTERY ") && !let_go);
+	cable = false;
+	cell = 3900;
+	run(3000);
+	MUST_SEE("65%");
+
+	/* The button: short, long, and still down from switching it on. */
+	button = true;
+	run(1400);
+	button = false;
+	run(100);
+	assert(!let_go);
+	button = true;
+	run(1600);
+	MUST_SEE("when you let go of the button");
+	assert(let_go);
+	press('S'); /* nothing else happens any more */
+	arrives(ayse, GN_MSG, 2, true, 0, "Good night");
+	run(5000);
+	MUST_SEE("when you let go of the button");
+	let_go = false;
+	boot();
+	run(10000);
+	assert(!let_go);
+	button = false;
+	run(100);
+	button = true;
+	run(1600);
+	assert(let_go);
+	button = let_go = false;
+	boot();
+	run(3000);
+	MUST_SEE("Good night");
+
+	/* While an endless loop runs, and while the memory chip cannot be read. */
+	bad_flash = true;
+	boot();
+	run(1000);
+	button = true;
+	run(1600);
+	assert(let_go);
+	button = let_go = bad_flash = false;
+	ds3231_show(CLOCK);
+	boot();
+	run(3000);
 }
 
 static void radio_hangs(void)
@@ -529,6 +681,7 @@ int main(void)
 	first_start();
 	a_letter();
 	time_goes_on();
+	battery_and_button();
 	radio_hangs();
 	display_fails();
 	flash_fails();

@@ -398,6 +398,17 @@ static void first_start(void)
 	write_text("0");
 	press(GN_KEY_ENTER);
 	MUST_SEE("Thu 24 Dec  06:30");
+	MUST_SEE("none"); /* a battery */
+	gn_ui_power(&ui, 5, false);
+	run(100);
+	MUST_SEE("BATTERY 5%");
+	gn_ui_power(&ui, 5, true);
+	run(100);
+	MUST_SEE("5%, the cable is in");
+	MUST_SEE("Thu 24 Dec  06:30");
+	gn_ui_power(&ui, 65, false);
+	run(100);
+	MUST_SEE("65%");
 	shot("8-this-terminal");
 	press(GN_KEY_ESCAPE);
 	MUST_SEE("Press N to write to somebody");
