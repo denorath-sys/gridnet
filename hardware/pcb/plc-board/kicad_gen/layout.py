@@ -34,9 +34,9 @@ def mains(s: Schematic) -> None:
     s.at("RV1", 40, 32)
     s.wire((40, 20), "RV1.1")
     s.wire("RV1.2", (40, 44))
-    s.at("R22", 54, 32)
-    s.wire((54, 20), "R22.1")
-    s.wire("R22.2", (54, 44))
+    s.at("R22", 57, 32)
+    s.wire((57, 20), "R22.1")
+    s.wire("R22.2", (57, 44))
     s.at("U1", 114, 32, text="-14,-7")
     s.wire("U1.4", (130, 30))
     s.name("PSU_5V", 123, 30)
@@ -65,12 +65,12 @@ def mains(s: Schematic) -> None:
     s.dashes((114, 37), (114, 57))
     s.dashes((114, 71), (114, 90))
     s.note(93, 85, "MAINS, 230 V", 2.0)
-    s.note(117, 85, "isolated, can be touched", 2.0)
-    s.note(3, 86, "F1 comes before everything. RV1 takes surges, R22 empties C17 when the\nplug is pulled. D1 is behind C17, where only the signal is.")
+    s.note(117, 85, "low voltage", 2.0)
+    s.note(3, 84, "F1 comes before everything. RV1 takes surges and has a thermal cutoff inside.\nR22 empties C17 when the plug is pulled. D1 is behind C17, where only the signal is.\nT1 is not made to protect people: the closed case is. Touch neither side.")
 
 
 def supplies(s: Schematic) -> None:
-    s.frame(166, 14, 158, 94, "2  Supplies: 5 V from two sources, 3.3 V, 12.6 V")
+    s.frame(166, 14, 158, 94, "2  Supplies: 5 V, 3.3 V, 12.6 V")
     # 5 V from the mains, and whether it is there
     s.wire((8, 20), "D5.2")
     s.name("PSU_5V", 8, 20)
@@ -88,20 +88,16 @@ def supplies(s: Schematic) -> None:
     s.wire("D5.1", "U3.3")
     s.power("+5V", (58, 20))
     s.flag(80, 20)
-    # from the Terminal
-    s.at("J4", 14, 66, text="-8,-20")
-    s.wire("J4.A4", "D6.2")
-    s.name("USB_5V", 27, 54)
+    # on the bench
+    s.at("J4", 14, 54, mirror=True, text="-3,-5")
+    s.wire("J4.1", "D6.2")
+    s.name("BENCH_5V", 21, 54)
     s.flag(36, 54)
     s.at("D6", 42, 54, 180)
     s.wire("D6.1", (50, 54), (50, 20))
-    s.wire("J4.A5", (44, 58), "R9.1")
-    s.name("USB_CC1", 27, 58)
-    s.at("R9", 44, 70)
-    s.wire("J4.B5", (34, 60), "R10.1")
-    s.name("USB_CC2", 27, 60)
-    s.at("R10", 34, 70)
-    s.power("GND", "R9.2", "R10.2", "J4.A1", "J4.S1")
+    s.wire("J4.2", (22, 56), (22, 59))
+    s.power("GND", (22, 59))
+    s.note(8, 66, "J4 is for tests on 5 V, inside the case.\nNever together with the mains.")
     # hold-up
     s.at("R11", 62, 28)
     s.wire((62, 20), "R11.1")
@@ -154,7 +150,7 @@ def supplies(s: Schematic) -> None:
     s.at("C10", 147, 60)
     s.wire((147, 52), "C10.1")
     s.power("GND", "C10.2")
-    s.note(56, 84, "MAINS_OK is 3 V as long as the mains supply works. J4 takes 5 V from the\nTerminal when the mains fail; C7 bridges the seconds until then.\n+12V is 12.6 V: 0.6 V x (1 + R12/R13).")
+    s.note(56, 84, "MAINS_OK is 3 V as long as the mains supply works. When it fails, C7 gives\nthe Wi-Fi module some seconds to say so.\n+12V is 12.6 V: 0.6 V x (1 + R12/R13).")
 
 
 def modem(s: Schematic) -> None:

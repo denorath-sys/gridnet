@@ -34,8 +34,8 @@ No internet, no cell towers, no central servers, no accounts.
 *electrical* neighbours, on the same segment and in practice the same phase. The Wi-Fi mesh carries to *physical* ones, through
 walls into the next flat. Both run all the time, and the router picks for each destination ([`docs/channels.md`](docs/channels.md)).
 
-**When the power fails,** the Terminal runs from its battery and joins the mesh itself. Nobody has to do anything. Dead
-wires still conduct, so a USB-C cable from the Terminal to the Adapter brings the power line back as well.
+**When the power fails,** the Terminal runs from its battery and joins the mesh itself. Nobody has to do anything. The Adapters
+are silent until the mains is back, so for that time only the radio carries.
 
 ## Why?
 
@@ -118,10 +118,10 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 |---|---|
 | **Powerline modem** | ST7580 at 110 kHz (CENELEC band B), 4800 bit/s |
 | **Wireless** | ESP32-C3. The Terminal reaches it by Wi-Fi, once [paired](docs/pairing.md) by a code that its light flashes |
-| **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. In a power cut: USB-C from the Terminal |
-| **Protection** | Fuse, varistor S20K275, and clamps behind the coupling capacitor |
+| **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
+| **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $202** at single-unit prices, $148.04 and $54.37. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $204** at single-unit prices, $148.04 and $55.72. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 
@@ -210,8 +210,8 @@ GRIDNET puts a low-voltage signal on the mains through a transformer. It does no
 
 - **The signal is small.** For the band in use, EN 50065-1 appears to allow general equipment 1.26 Vrms. The ST7580 could deliver 4.95 Vrms, so the firmware turns it down to about 0.76. That is calculated, not measured yet.
 - **It sits at 110 kHz**, 2200 times the grid frequency, where household power supplies filter it out. Smart meters and HomePlug work in the same way.
-- **Galvanic isolation is what protects the user.** The ST7580 reaches the line only through the coupling transformer, and the HLK-5M05 is an isolated supply. The USB-C cable to the Terminal sits on that isolated secondary, and people touch it while the Adapter is in a wall socket.
-- **Protection**: a fuse before everything else, a varistor for surges, and clamps around the modem.
+- **The closed case is what protects the user.** Nothing that conducts leaves the Adapter except the pins of its plug; the Terminal reaches it by Wi-Fi. Behind the case the coupling transformer and the HLK-5M05 separate the electronics from the mains, but the transformer is not made to protect people.
+- **Protection**: a fuse before everything else, a varistor for surges that cuts itself off when it overheats, and clamps around the modem.
 
 ⚠️ **Not certified, and not measured.** GRIDNET cannot claim to meet EN 50065-1 before the emissions of a prototype have
 been measured. The Adapter is connected to the mains. Do not build it without experience with mains voltage.
@@ -229,6 +229,7 @@ They are listed here so that nobody has to discover them.
 - **A signature proves who said it, not that it is true.** A node can announce a route that does not exist, and only be identified for it.
 - **Strangers are limited, the patient are not.** Unknown keys share a small allowance of airtime, but a key that has been around for a day gets its own.
 - **Duplicate addresses are found but not resolved.** One of the two owners has to choose another.
+- **No power line in a power cut.** The Adapter has no battery and, for safety, no socket to feed it through. Who is out of reach by radio is out of reach until the mains is back.
 - **The range is unmeasured.** Every figure for routing and channels comes from data sheets and arithmetic.
 - **Stolen devices, traffic analysis and jamming** are out of scope.
 

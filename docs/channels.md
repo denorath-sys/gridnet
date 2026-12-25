@@ -1,6 +1,6 @@
 # GRIDNET — The Two Channels
 
-**REV 0.4**
+**REV 0.5**
 
 [`protocol.md`](protocol.md) ranks the channels: powerline first, Wi-Fi mesh
 second, the mesh used when "line damaged or PLC failed". The README frames
@@ -79,6 +79,9 @@ weaker version of PLC's; it is orthogonal to it, and it covers PLC's
 most likely gap.
 
 ## The energy argument points the same way
+
+> Written while the Adapter could be fed from the Terminal by cable. Since REV 0.5 it cannot, and in an outage there is
+> only the mesh. The comparison stays as the reason why little is lost by that.
 
 During a grid outage the Adapter runs from the Terminal's battery, so both
 channels draw from the same 24.8 Wh. Using [`plc-adapter-power.md`](plc-adapter-power.md)'s
@@ -201,7 +204,7 @@ used twice gives away encrypted text ([`threat-model.md`](threat-model.md) D10).
 
 - **Link up: the Adapter works, the Terminal rests.** Its only neighbour is its Adapter, which advertises it on the wire and on the mesh like anything heard on another interface. The Terminal forwards nothing, and its radio can sleep between the access point's beacons.
 - **Link down: the Terminal turns the mesh on** and forwards for others like an Adapter does. To the rest of the network a node has gone silent and another can be heard. There is nothing to hand over and nothing to agree on, because the Terminal was a whole node all along.
-- **The link comes back**, with mains or with the USB-C cable: the Terminal says goodbye on the mesh ([`routing.md`](routing.md) R11) and turns it off again. During an outage the cable is needed for the powerline only, for reaching places that radio does not.
+- **The link comes back** with the mains: the Terminal says goodbye on the mesh ([`routing.md`](routing.md) R11) and turns it off again.
 - **Away from home** is the same as an outage.
 
 How the two get to know each other, and what keeps others off the link, is in
@@ -218,7 +221,7 @@ To the router that is what it takes for granted: that all on one interface hear 
 
 **In the simulator**, with radio reaching only the flats beside, above and below:
 
-| 36 flats, no mains, no cable | Delivered |
+| 36 flats, no mains | Delivered |
 |---|---|
 | The REV 0.1 design | nothing: the Terminals do not mesh |
 | The same, if the Terminals had meshed | only to flats at most 2 away |
@@ -253,4 +256,4 @@ within it. Everything beyond that is radio.
 
 ---
 
-Last updated: 2026 — REV 0.4
+Last updated: 2026 — REV 0.5

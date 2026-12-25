@@ -1,5 +1,5 @@
 GRIDNET — Electrical Safety and Regulatory Analysis
-REV 0.9
+REV 1.0
 
 Overview
 --------
@@ -8,6 +8,10 @@ GRIDNET couples a low-voltage signal onto household mains wiring in the
 CENELEC signalling band, through a transformer, to carry data between
 adapters. This document covers what that means for connected equipment,
 for people, and for regulatory compliance.
+
+**REV 1.0 closes the case.** The Adapter's USB-C connector is gone and nothing that conducts leaves the case except the pins of
+the plug. The varistor has a thermal cutoff inside. Both answer faults that would have been dangerous; see "When a part fails".
+It is on paper only: no board and no case has been made.
 
 **REV 0.9 is a correction of the protection circuit.** Up to then the Adapter's board had a TVS diode P6KE250CA
 straight across the mains and no fuse. That diode conducts above some 250 V, and the peak of 230 V is 325 V:
@@ -31,8 +35,8 @@ with it:
    EN 50065-1. That was false by a factor of 5 to 24 — see "Regulatory
    compliance" below.
 
-What replaces it: the adapter is powered from the Terminal's battery over
-a detachable cable during an outage, and the signal is driven by the
+What replaces it: during an outage the adapter is off and the Terminals mesh
+by radio. With mains, the signal is driven by the
 ST7580's own integrated power amplifier at a level that the firmware keeps below the limit of the standard.
 
 Regulatory compliance
@@ -133,34 +137,31 @@ EN 50065-1 rather than above it.
 | Smart meter (DLMS) | 9–95 kHz | ~1V | 1990s |
 | GRIDNET | 95–140 kHz | ≤1.26 Vrms planned (class 122, to be confirmed) | — |
 
-Galvanic isolation
-------------------
+What protects people
+-------------------
 
-This is mandatory and non-negotiable in the design, and REV 0.6 gives it
-one more job than it had before.
+**The closed case of insulating material.** Nothing that conducts leaves it except the pins of the plug: no connector, no
+cable to the Terminal, no metal screw, no lead of a light. The Terminal reaches the Adapter by Wi-Fi only.
 
-There is no direct electrical connection between the mains and any
-low-voltage circuit:
+Treat everything inside as live, on both sides of the board. Behind the case there is a second line, which keeps the
+electronics alive and is not counted on for people:
 
-- The **ST7580's line interface** reaches the mains only through the
-  coupling transformer.
-- The **HLK-5M05** is an isolated AC-DC module; its output ground is the
-  adapter's logic ground and is galvanically separate from L and N.
-- The **USB-C cable to the Terminal** sits on that isolated secondary.
-  This is new in REV 0.6 and it matters: the user physically handles this
-  cable while the adapter is plugged into a wall socket. Two barriers
-  stand between them and the mains: the one inside the HLK-5M05 and the
-  one inside the coupling transformer `T1`.
+- The **ST7580** reaches the mains only through the coupling transformer `T1`. It is sold with "functional insulation", which is not meant to protect people.
+- The **HLK-5M05** is an isolated AC-DC module.
+- **7.96 mm** without copper between the two sides, on all four layers.
 
-Consequences:
+What the case has to be (it is not drawn yet):
 
-- As long as both barriers hold, the user cannot receive a mains shock through the Terminal or its cable.
-- **If one of them fails, they can.** `T1` is sold with "functional insulation", which is not meant to protect people.
-- Earlier revisions said here that the design follows IEC 60950/62368. Nobody has checked that against the text of the standards, so the claim is withdrawn.
+- Insulating and flame retardant (UL 94 V-0), and closed so that it takes a tool to open.
+- **No openings**, also not for the three lights: they shine through a thin or clear part of the wall.
+- Room for the heat: up to some 4 W while sending, 0.5 W at rest. The varistor is rated for 85 °C around it. To be measured.
+- `J2` and `J4` are inside, for the bench. **Never use them while the plug is in a wall socket.**
 
-Anyone reviewing this project for safety should start here: the isolation
-barrier is the single load-bearing safety property, and the adapter-to-
-Terminal cable is the newest thing depending on it.
+Up to REV 0.9 a USB-C cable led from the isolated side to the Terminal, and people would have touched it while the Adapter was in the wall
+socket. Earlier still, this document said that the design follows IEC 60950/62368. Nobody has checked that against the text of the
+standards, so the claim is withdrawn.
+
+Anyone reviewing this project for safety should start here.
 
 Protection circuit
 ------------------
@@ -170,14 +171,26 @@ In the order in which the mains meets it (`hardware/pcb/plc-board`):
 | Part | Where | What it does |
 |---|---|---|
 | **Fuse** `F1`, T1AH 250 V | First, before everything else | Slow, 1 A, ceramic: it can break 1500 A. A glass fuse of this size breaks 35 A and does not belong in a wall socket. In a holder with a cover |
-| **Varistor** `RV1`, S20K275 | Across the mains, behind the fuse | Takes surges. A varistor at its end becomes a short circuit; then the fuse goes |
+| **Varistor** `RV1`, TMOV20RP275E | Across the mains, behind the fuse | Takes surges. When it overheats, a cutoff inside opens it for good; if it becomes a short circuit, the fuse goes |
 | **Bleeder** `R22`, 1 MΩ, 1600 V | Across the mains | Empties `C17` when the plug is pulled: below 60 V within 0.3 s, because its pins can be touched |
 | **X1 capacitor** `C17`, 150 nF | In series with the transformer | Keeps the 230 V away from the transformer |
 | **TVS** `D1`, P6KE15CA | Behind `C17`, across the transformer | Takes what a surge pushes through `C17`. There are only some volts of signal here |
 | `D9`, `D10`, `D11` | On the isolated side | Keep what still gets through within what the ST7580 stands |
 
-This is what the data sheet of the HLK-5M05 and ST's application note AN4068 ask for. There is no thermal fuse at the varistor;
-a product would want one.
+This is what the data sheet of the HLK-5M05 and ST's application note AN4068 ask for. **Nothing shows when `RV1` has cut itself off:**
+the Adapter goes on working, without protection from surges.
+
+### Distances on the board
+
+Copper to copper, measured on all four layers of REV 1.1. The figures asked for come from a reviewer of the published schematic (IEC 60664-1,
+pollution degree 2, material group IIIb, overvoltage category II). We have not read the standard.
+
+| | On the board | Asked for |
+|---|---|---|
+| Line to neutral, before the fuse | 5.08 mm | 2.5 mm |
+| Line before the fuse to line behind it | 2.55 mm | 2.5 mm |
+| Line to neutral, behind the fuse | 2.50 mm | 2 mm |
+| Mains side to low voltage | 7.96 mm | 5 mm, reinforced |
 
 ### When a part fails
 
@@ -185,18 +198,18 @@ One fault at a time, by thought and calculation only; nothing has been tested, a
 
 | Fault | What happens | State |
 |---|---|---|
-| **`T1` breaks down between its windings** | Its pin 7 is tied straight to `AC_N`. With the plug turned round, that is the live wire. It then reaches `ST_VSSA`, GND and the shell of the USB-C connector. Nothing limits the current, and the fuse protects nobody from a shock | **Open, dangerous.** Remove the USB-C connector and close the case, or take a transformer with reinforced insulation |
-| **`RV1` wears out, or the neutral of the house breaks** | It conducts some tenths of an ampere for a long time. At 0.5 A and 275 V that is 137 W, and a 1 A fuse carries it for ever. It can burn | **Open, dangerous.** Needs a thermal fuse touching it, or a varistor with one inside |
-| The HLK-5M05 breaks down between its sides | As with `T1` | Open. Rests on the maker's word |
+| **`T1` breaks down between its windings** | Its pin 7 is tied straight to `AC_N`. With the plug turned round, that is the live wire. It then reaches `ST_VSSA`, GND and everything on the low-voltage side | **Stays inside the case** since REV 1.1. Up to REV 1.0 it reached the shell of a USB-C connector. Rests on a case without openings, which has not been drawn yet |
+| **`RV1` wears out, or the neutral of the house breaks** | It conducts some tenths of an ampere for a long time. At 0.5 A and 275 V that is 137 W, and a 1 A fuse carries it for ever. A plain varistor can burn | The [TMOV20RP275E](https://datasheet.lcsc.com/datasheet/pdf/0ce147474912915d8267dfaf71a9c9f0.pdf) opens by itself; UL 1449 tests it for this. Its maker warns that some units heat up, arc and vent before that, and that the device around them has to contain it: **the case has to be flame retardant (UL 94 V-0)** |
+| The HLK-5M05 breaks down between its sides | As with `T1` | Stays inside the case |
 | `C17` becomes a short circuit | `D1` conducts the mains, the fuse goes | `D1` has to fail as a short. To be confirmed |
 | `D1` becomes a short circuit | `C17` limits the current to 11 mA. No signal | Harmless |
 | `R22` breaks | The pins of the plug may stay charged after it is pulled | Open. Two resistors, or a measurement with the supply connected |
 | `R12` breaks, or `R13` becomes a short circuit | The 12.6 V supply rises until a part gives way: `U4`, `C10` | Open. Up to 5 W of heat in the case |
 | The HLK-5M05 gives more than 5 V | The supercapacitor `C7` (5.4 V) is overcharged and can vent | Open |
 
-**The board must not be connected to the mains before the two dangerous ones are solved and a qualified person has looked at it.**
+**The board must not be connected to the mains before the case exists and a qualified person has looked at both.**
 
-**Not a layer of safety for people.** All this protects the parts and prevents fire. What protects people is the barrier described above.
+**Not a layer of safety for people.** All this protects the parts and prevents fire. What protects people is the case described above.
 
 **Layer 3 has been removed.** Earlier revisions specified a relay
 (HK19F), an optocoupler (PC817) and a voltage-sensing circuit whose sole
@@ -208,11 +221,9 @@ rather than left as unexplained parts.
 What happens during a grid outage
 ----------------------------------
 
-There is no voltage injection and therefore no arbitration between
-adapters. Each adapter is powered by its own Terminal over the USB-C
-cable, and all of them transmit and receive normally using CSMA/CA at the
-data layer, exactly as they do when the grid is up. The wire remains a
-conductor whether or not it is energised.
+The adapters are off, and nothing is on the wire: no voltage and no signal.
+The Terminals carry on by radio from their batteries. When the mains is
+back, the adapters start by themselves.
 
 This also removes the inverter master protocol entirely, which existed
 only to ensure exactly one device injected energy at a time. See
@@ -239,12 +250,10 @@ like this to operate in the A-band, and docs/protocol.md still needs
 updating on that point. Elsewhere, check local EMC regulations.
 
 **What happens when the power goes out?**
-The adapter loses mains power and runs from the Terminal's battery over
-the USB-C cable, which the user connects. A supercapacitor in the adapter
-keeps it alive long enough to tell the Terminal that mains has gone so the
-Terminal can prompt for the cable. Networking continues normally on
-battery power; nothing is injected onto the wire.
+The adapter goes off. The Terminals carry on from their batteries and pass
+messages on by radio, without anybody doing anything. The power line carries
+again when the mains is back.
 
-Last updated: 2026 — REV 0.9
+Last updated: 2026 — REV 1.0
 See also: docs/plc-adapter-power.md — the power architecture and the
 analysis behind this revision

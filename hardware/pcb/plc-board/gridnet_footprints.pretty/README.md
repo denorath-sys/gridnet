@@ -20,3 +20,10 @@ array), matching Table 3-1 of the ESP32-C3-MINI-1/1U datasheet. This
 plain (non-U) variant has an on-module PCB antenna; the -1U has an
 on-module W.FL/MHF III jack instead. Neither has an RF pad -- the pad
 count and layout are the same for both.
+
+`RV_Littelfuse_TMOV20RP275E.kicad_mod`
+--------------------------------------
+
+Drawn here, from the dimensions in Littelfuse's data sheet of 2017-09-14: body at most 23.0 x 9.5 mm, leads
+6.5 to 8.5 mm apart along the body and 2.0 to 4.5 mm across it, at most 0.86 mm thick. Pads at the middle of
+both ranges, holes 1.2 mm. **Lay a real part on a paper print at 1:1 before ordering.**

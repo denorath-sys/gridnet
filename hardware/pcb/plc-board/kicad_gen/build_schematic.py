@@ -23,7 +23,7 @@ PROJECT = "plc-board"
 
 def build() -> Schematic:
     lib_text = open("../gridnet_parts.kicad_sym", encoding="utf-8").read()
-    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.0")
+    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.1")
 
     # ------------------------------------------------------------------ #
     # Mains input + protection: docs/electrical-safety.md
@@ -52,9 +52,11 @@ def build() -> Schematic:
     sch.net(fuse, "2", "AC_L")
     sch.pwr_flag("AC_L")  # the wall outlet again, through F1
 
-    # S20K275: "S20" = 20mm disc; closest real KiCad footprint is the
-    # 21.5mm/10mm-pitch one (no exact-20mm option in the bundled library).
-    mov = sch.place("Device:Varistor", "RV", "S20K275", footprint_override="Varistor:RV_Disc_D21.5mm_W7.5mm_P10mm", ref="RV1")
+    # With a thermal cutoff inside. A plain varistor that wears out, or sees
+    # 400 V because the neutral of the house broke, carries some tenths of an
+    # ampere for ever: too little for F1, enough to set it on fire.
+    mov = sch.place("Device:Varistor", "RV", "TMOV20RP275E",
+                    footprint_override="gridnet_footprints:RV_Littelfuse_TMOV20RP275E", ref="RV1")
     sch.net(mov, "1", "AC_L")
     sch.net(mov, "2", "AC_N")
 
@@ -87,47 +89,24 @@ def build() -> Schematic:
     sch.power_pin(psu_cout, "2", "GND")
 
     # ------------------------------------------------------------------ #
-    # Terminal power inlet + source ORing (see docs/plc-adapter-power.md)
+    # Where the 5V comes from
     #
-    # This adapter has no battery. When the grid fails the HLK-5M05 stops,
-    # so the Terminal supplies 5V over a detachable USB-C cable instead --
-    # see that document for why the energy store lives in the Terminal
-    # rather than here, and what that costs.
+    # From the mains, and on the bench from J4. Up to REV 1.0 there was a USB-C
+    # socket here for the Terminal's battery. It is gone: if T1 broke down, its
+    # shell would have carried the mains to whoever held the cable. Now nothing
+    # that conducts leaves the case. In a power cut the Terminals mesh without
+    # the Adapter (docs/channels.md C5).
     #
-    # The two sources are ORed with Schottky diodes rather than an
-    # ideal-diode controller, consistent with this BOM's price point. The
-    # ~0.3V drop leaves ~4.7V, above the boost's input minimum and still
-    # enough headroom for the AMS1117 at the ~100mA it supplies.
-    #
-    # Safety note: this connector sits on the HLK-5M05's isolated secondary,
-    # which is also this board's GND. The user handles this cable, so the
-    # isolation barrier docs/electrical-safety.md calls non-negotiable is
-    # what stands between them and the mains side.
+    # J4 is for step 5 of docs/bring-up.md and stays inside the case. D6 keeps
+    # the bench supply and the HLK-5M05 apart, and does nothing if J4 is
+    # connected the wrong way round.
     # ------------------------------------------------------------------ #
 
-    usb = sch.place(
-        "Connector:USB_C_Receptacle_USB2.0_14P", "J", "TERMINAL_5V_IN",
-        footprint_override="Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
-        ref="J4",
-    )
-    sch.net(usb, "A4", "USB_5V")
-    sch.pwr_flag("USB_5V")  # externally sourced -- the Terminal's +5V rail
-    for p in ("B4", "A9", "B9"):
-        sch.net(usb, p, "USB_5V")
-    for p in ("A1", "B1", "A12", "B12", "S1"):
-        sch.power_pin(usb, p, "GND")
-    # Fixed 5.1k "UFP sink" strapping, same as the Terminal's own inlet.
-    # This port only ever takes power; there is no USB data on this board.
-    cc1 = sch.place("Device:R", "R", "5.1k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R9")
-    sch.net(usb, "A5", "USB_CC1")
-    sch.net(cc1, "1", "USB_CC1")
-    sch.power_pin(cc1, "2", "GND")
-    cc2 = sch.place("Device:R", "R", "5.1k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R10")
-    sch.net(usb, "B5", "USB_CC2")
-    sch.net(cc2, "1", "USB_CC2")
-    sch.power_pin(cc2, "2", "GND")
-    for p in ("A6", "B6", "A7", "B7"):
-        sch.no_connect(usb, p)  # D+/D- -- power-only inlet, no USB data on this board
+    bench = sch.place("Connector_Generic:Conn_01x02", "J", "BENCH_5V",
+                      footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical", ref="J4")
+    sch.net(bench, "1", "BENCH_5V")
+    sch.pwr_flag("BENCH_5V")
+    sch.power_pin(bench, "2", "GND")
 
     or_psu = sch.place("Device:D_Schottky", "D", "SS34", footprint_override="Diode_SMD:D_SMA", ref="D5")
     # KiCad's diode symbols and footprints number the cathode 1 and the anode
@@ -135,16 +114,16 @@ def build() -> Schematic:
     sch.net(or_psu, "2", "PSU_5V")
     sch.net(or_psu, "1", "+5V")
     # Tells the ESP32-C3 whether mains is there: PSU_5V is ahead of D5, so the
-    # Terminal's cable and the supercapacitor do not reach it. 5V -> 2.98V.
+    # bench supply and the supercapacitor do not reach it. 5V -> 2.98V.
     ac_top = sch.place("Device:R", "R", "68k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R29")
     ac_bot = sch.place("Device:R", "R", "100k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R30")
     sch.net(ac_top, "1", "PSU_5V")
     sch.net(ac_top, "2", "MAINS_OK")
     sch.net(ac_bot, "1", "MAINS_OK")
     sch.power_pin(ac_bot, "2", "GND")
-    or_usb = sch.place("Device:D_Schottky", "D", "SS34", footprint_override="Diode_SMD:D_SMA", ref="D6")
-    sch.net(or_usb, "2", "USB_5V")
-    sch.net(or_usb, "1", "+5V")
+    or_bench = sch.place("Device:D_Schottky", "D", "SS34", footprint_override="Diode_SMD:D_SMA", ref="D6")
+    sch.net(or_bench, "2", "BENCH_5V")
+    sch.net(or_bench, "1", "+5V")
     # +5V used to be driven straight off the HLK-5M05's output pin. Now both
     # sources reach it through the ORing diodes, which are passive, so no
     # power-output pin sits on the net any more even though it is genuinely
@@ -156,8 +135,7 @@ def build() -> Schematic:
     #
     # Its job is not to keep the adapter running -- it is to keep the
     # ESP32-C3 alive long enough to tell the Terminal over Wi-Fi that mains
-    # has gone, so the Terminal can put "connect the adapter cable" on
-    # screen. The AMS1117 is what ends it: 3.3V needs about 4.3V in, and the
+    # has gone, so the Terminal turns the mesh on at once. The AMS1117 is what ends it: 3.3V needs about 4.3V in, and the
     # module still runs at 3.0V. See docs/plc-adapter-power.md.
     #
     # C7 is a pair of cells with a low series resistance (0.16 ohm). A 5.5V
