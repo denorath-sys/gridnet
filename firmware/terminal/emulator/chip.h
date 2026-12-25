@@ -66,6 +66,11 @@ static struct {
 		uint64_t on_at, done_at;
 		bool calibrated, has;
 	} adc;
+	struct {
+		uint32_t timer, mode, car, dac, value, dma, count, left, to, from;
+		bool done;
+		uint64_t next;
+	} sound;
 	unsigned long instructions, resets_by_dog;
 	uint64_t slept, slept_slowly;
 	bool sleeps, slow; /* 8 MHz from the crystal; `cycles` are of 108 MHz all the same */
@@ -81,6 +86,7 @@ static struct {
 /* Of the board; called whenever something changes. */
 static void board_pins(void);
 static void board_tick(void); /* each millisecond */
+static void board_sound(unsigned value, uint32_t takes); /* the converter at PA4, for so many cycles from now on */
 static unsigned board_millivolts(unsigned channel); /* at a pin of port A */
 static bool board_input(unsigned port, unsigned pin, bool otherwise);
 static uint8_t board_display(uint8_t out, uint32_t hz, unsigned mode);
@@ -138,6 +144,9 @@ static void clocks_choose(uint32_t cfg0)
 		clocks_check();
 	} else if (cfg0 & 0xF0) {
 		fail("8 MHz are divided");
+	}
+	if (chip.sound.timer & 1) {
+		fail("the clock changes in the middle of a sound");
 	}
 	for (unsigned n = 0; n < 2; n++) {
 		chip.uart[n].changed_at = cycles;
@@ -542,6 +551,81 @@ static uint32_t adc_access(uint32_t at, bool write, uint32_t v)
 	}
 }
 
+/* ----------------------------------- sound -------------------------------- */
+
+/* TIMER5, the converter, and the channel of DMA1 that serves it. */
+static uint32_t sound_access(uint32_t at, bool write, uint32_t v)
+{
+	uint32_t *r = NULL;
+
+	chip.next_event = 0;
+	switch (at) {
+	case 0x40001000:
+	case 0x40001004:
+	case 0x4000102C:
+		needs_clock(1, 4);
+		r = at == 0x40001000 ? &chip.sound.timer : at == 0x40001004 ? &chip.sound.mode : &chip.sound.car;
+		if (write && r == &chip.sound.timer && v & 1 && !(*r & 1)) {
+			chip.sound.next = cycles + chip.sound.car + 1;
+		}
+		break;
+	case 0x40007400:
+	case 0x40007408:
+		needs_clock(1, 29);
+		r = at == 0x40007400 ? &chip.sound.dac : &chip.sound.value;
+		break;
+	case 0x40020404:
+	case 0x40020430:
+	case 0x40020434:
+	case 0x40020438:
+	case 0x4002043C:
+		if (!(chip.rcu[5] >> 1 & 1)) {
+			fail("DMA1 has no clock");
+		}
+		if (at == 0x40020404) {
+			chip.sound.done = chip.sound.done && !(write && v & 0x300);
+			return 0;
+		}
+		if (write && at != 0x40020430 && chip.sound.dma & 1) {
+			fail("DMA1: changed while it is on");
+		}
+		if (at == 0x40020430 && write && v & 1 && (v != 0x6B3 || chip.sound.to != 0x40007408 || !chip.sound.count)) {
+			fail("DMA1: %08x, to %08x", v, chip.sound.to);
+		}
+		r = at == 0x40020430 ? &chip.sound.dma : at == 0x40020434 ? &chip.sound.count :
+		    at == 0x40020438 ? &chip.sound.to : &chip.sound.from;
+		chip.sound.left = write && at == 0x40020434 ? v : chip.sound.left;
+		break;
+	default:
+		fail("sound: register %08x", at);
+	}
+	if (write) {
+		*r = v;
+	}
+	return *r;
+}
+
+static void sound_run(void)
+{
+	while (chip.sound.timer & 1 && cycles >= chip.sound.next) {
+		uint16_t value;
+		const uint32_t at = chip.sound.from + 2 * (chip.sound.count - chip.sound.left) - RAM_AT;
+
+		if (chip.sound.mode != 0x20 || (chip.sound.dac & 0xFFFF) != 0x1005 || !(chip.sound.dma & 1) ||
+		    pin_mode(0, 4) || at >= RAM_SIZE) {
+			fail("sound: not set up: %08x, %08x, %08x", chip.sound.mode, chip.sound.dac, chip.sound.dma);
+		}
+		board_sound(chip.sound.value & 0xFFF, chip.sound.car + 1);
+		memcpy(&value, chip.ram + at, 2);
+		chip.sound.value = value;
+		if (!--chip.sound.left) {
+			chip.sound.left = chip.sound.count;
+			chip.sound.done = true;
+		}
+		chip.sound.next += chip.sound.car + 1;
+	}
+}
+
 /* -------------------------------- interrupts ------------------------------ */
 
 static unsigned irq_level(unsigned i)
@@ -559,6 +643,8 @@ static bool irq_line(unsigned i)
 	case 56:
 	case 58:
 		return chip.uart[i == 58].ctl0 & 0x20 && (chip.uart[i == 58].has || chip.uart[i == 58].overrun);
+	case 77:
+		return chip.sound.done && chip.sound.dma & 2;
 	default:
 		return false;
 	}
@@ -567,7 +653,7 @@ static bool irq_line(unsigned i)
 /* The one that would come next if the level was `above`, or 0. */
 static unsigned irq_next(unsigned above)
 {
-	static const uint8_t known[] = {7, 56, 58};
+	static const uint8_t known[] = {7, 56, 58, 77};
 	unsigned best = 0;
 
 	for (unsigned k = 0; k < sizeof(known); k++) {
@@ -593,6 +679,7 @@ static void events(void)
 	}
 	uart_run(0);
 	uart_run(1);
+	sound_run();
 	if (chip.dog.on && cycles >= chip.dog.bites_at) {
 		chip.resets_by_dog++;
 		reset();
@@ -608,6 +695,9 @@ static void events(void)
 
 	if (timer > cycles && timer < next) {
 		next = timer;
+	}
+	if (chip.sound.timer & 1 && chip.sound.next < next) {
+		next = chip.sound.next;
 	}
 	chip.next_event = next;
 	if (chip.mstatus & 8 || chip.sleeps) {
@@ -758,6 +848,10 @@ static uint32_t device(uint32_t at, unsigned size, bool write, uint32_t v)
 		board_pins();
 		return 0;
 	}
+	case 0x40001000:
+	case 0x40007400:
+	case 0x40020400:
+		return sound_access(at, write, v);
 	case 0x40012400:
 		return adc_access(offset, write, v);
 	case 0x40013000:
@@ -1292,6 +1386,7 @@ static void run_until(uint64_t end)
 /* The button, the watchdog, or after the power was away. */
 static void reset(void)
 {
+	memset(&chip.sound, 0, sizeof(chip.sound));
 	uint8_t ram[RAM_SIZE];
 
 	memcpy(ram, chip.ram, sizeof(ram));

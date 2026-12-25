@@ -151,12 +151,13 @@ static void draw(void *c, unsigned x, unsigned y, enum gn_look l, const uint8_t 
 static void cursor(void *c, unsigned x, unsigned y) { lcd_write((const uint8_t *)&x, 1); }
 static void light(void *c, bool day, unsigned l) { lcd_write(&gn_ui_palette[day].back, l); }
 #endif
+static void ring(void *c, unsigned l) { lcd_write((const uint8_t *)&l, 1); }
 static bool set_seconds(void *c, uint32_t t) { return t; }
 #endif
 static uint32_t seconds(void *c) { return k_uptime_get() / 1000; }
 #ifdef WITH_UI
 static bool installed(void *c, const struct gn_app_name *n) { return gn_apps_installed(&apps, n); }
-static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds, light };
+static const struct gn_ui_host ui_host = { 0, draw, cursor, seconds, set_seconds, light, ring };
 static void changed(void *c, uint8_t b) { gn_ui_changed(&interface); }
 static void trouble(void *c, bool t) { gn_ui_trouble(&interface, t); }
 #else

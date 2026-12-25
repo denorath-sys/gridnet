@@ -90,6 +90,15 @@ static void on_key_light(void *ctx, bool on)
 	light = on;
 }
 
+static unsigned rung;
+
+static void on_ring(void *ctx, unsigned loudness)
+{
+	(void)ctx;
+	assert(loudness >= 1 && loudness <= GN_LOUDEST);
+	rung++;
+}
+
 static bool on_mount(void *ctx, bool erase)
 {
 	(void)ctx;
@@ -155,6 +164,7 @@ static const struct gn_machine_host host = {
 	.to_radio = on_to_radio,
 	.reset_radio = on_reset_radio,
 	.key_light = on_key_light,
+	.ring = on_ring,
 	.mount = on_mount,
 	.files = &fs,
 	.apps = {NULL, ram_read, ram_write, on_card},
@@ -559,34 +569,54 @@ static void display_sleeps(void)
 	press(GN_KEY_ENTER);
 	run(121000);
 	assert(panel.asleep);
+	rung = 0;
 	arrives(ayse, GN_MSG, 2, true, 0, "Are you awake?");
 	run(3000);
 	assert(panel_brightness() == 3 && light);
 	MUST_SEE("Are you awake?");
+	assert(rung == 1);
 	MUST_SEE("1 NEW");
 	run(30000);
 	assert(panel.asleep && !light);
 	arrives(ayse, GN_MSG, 2, true, 0, "Hello?"); /* she waits already */
 	run(3000);
-	assert(panel.asleep);
+	assert(panel.asleep && rung == 1);
 	run(600000);
 	arrives(ayse, GN_MSG, 2, true, 0, "It is about the bridge.");
 	run(3000);
-	assert(!panel.asleep);
+	assert(!panel.asleep && rung == 2);
 	MUST_SEE("3 NEW");
 	press(GN_KEY_DOWN);
 	run(100);
 	assert(!panel_shows(" NEW"));
+
+	/* Whoever has just touched a key and has her before them needs no sound. */
+	run(11000);
+	arrives(ayse, GN_MSG, 2, true, 0, "Now I see you.");
+	run(1000);
+	MUST_SEE("Now I see you.");
+	assert(rung == 2);
+	run(15000);
+	arrives(ayse, GN_MSG, 2, true, 0, "Still there?");
+	run(3000);
+	assert(rung == 3);
+	/* Somebody else does, but many at once ring once. */
+	run(11000);
+	press(GN_KEY_DOWN);
+	arrives((struct gn_addr){{1, 3, 7, 81}}, GN_MSG, 2, true, 0, "Me, too");
+	arrives((struct gn_addr){{1, 3, 7, 82}}, GN_MSG, 2, true, 0, "And me");
+	run(3000);
+	assert(rung == 4);
 	run(121000);
 	assert(panel.asleep);
 
 	/* From a stranger it waits until one looks. */
 	arrives((struct gn_addr){{9, 9, 9, 9}}, GN_MSG, 2, false, 0, "Buy something!");
 	run(5000);
-	assert(panel.asleep);
+	assert(panel.asleep && rung == 4);
 	press(GN_KEY_ESCAPE);
 	run(100);
-	MUST_SEE("1 NEW");
+	MUST_SEE("3 NEW");
 	press(GN_KEY_ESCAPE);
 	press(GN_KEY_DOWN);
 

@@ -9,6 +9,7 @@
 #include "../../src/machine/machine.h"
 #include "files.h"
 #include "nap.h"
+#include "sound.h"
 #include "spi.h"
 
 /* Names as in GigaDevice's data sheet; the board's drawing counts SPI from 1. */
@@ -113,6 +114,12 @@ static void on_key_light(void *ctx, bool on)
 {
 	ARG_UNUSED(ctx);
 	set(KEY_LIGHT, on);
+}
+
+static void on_ring(void *ctx, unsigned loudness)
+{
+	ARG_UNUSED(ctx);
+	sound_ring(loudness);
 }
 
 static void on_clock_wires(void *ctx, bool scl, bool sda)
@@ -265,6 +272,7 @@ static void begin(void)
 	still_alive();
 
 	power_begin();
+	sound_begin();
 	uart_irq_callback_user_data_set(RADIO, on_uart, &radio);
 	uart_irq_callback_user_data_set(KEYBOARD, on_uart, &keyboard);
 	uart_irq_rx_enable(RADIO);
@@ -279,6 +287,7 @@ int main(void)
 		.to_radio = on_to_radio,
 		.reset_radio = on_reset_radio,
 		.key_light = on_key_light,
+		.ring = on_ring,
 		.mount = files_mount,
 		.files = &files,
 		.apps = {NULL, files_ram_read, files_ram_write, files_card},
@@ -305,7 +314,7 @@ int main(void)
 			wake_radio(); /* and it stays awake, or no computer would find it at the cable */
 		}
 		next -= now();
-		if (machine.dark && next >= WORTH_IT) {
+		if (machine.dark && next >= WORTH_IT && !sound_rings()) {
 			nap(&arrived, (unsigned)next);
 		} else {
 			k_sem_take(&arrived, next > 0 ? K_MSEC(next) : K_NO_WAIT);

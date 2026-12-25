@@ -12,6 +12,7 @@
  *     changed:  gn_ui_changed(&ui);
  *     trouble:  gn_ui_trouble(&ui, trouble);
  *     battery:  gn_ui_power(&ui, percent, cable);
+ *     ring:     gn_ui_ring(&ui, box, watched); for a letter in that box; `watched` if somebody is there
  *     away:     gn_ui_away(&ui);              the display is dark: until the next key, what
  *                                             comes counts as not read
  *     and in the loop, after gn_screen_run():
@@ -43,6 +44,7 @@ struct gn_palette {
 extern const struct gn_palette gn_ui_palette[2]; /* by night, by day */
 
 #define GN_LIGHT_LEVELS 5
+#define GN_LOUDEST 3
 #define GN_LOW_BATTERY 10 /* percent */
 
 /* Keys are characters, or one of these. */
@@ -74,6 +76,7 @@ struct gn_ui_host {
 	/* The palette from now on, and the backlight from 1 to GN_LIGHT_LEVELS. Called
 	 * before anything is drawn; if `day` changes, everything is drawn anew. */
 	void (*light)(void *ctx, bool day, unsigned level);
+	void (*ring)(void *ctx, unsigned loudness); /* from 1 to GN_LOUDEST */
 };
 
 /* All private to ui.c. */
@@ -91,7 +94,7 @@ struct gn_ui {
 	bool silent, trouble, conflicts, cable, away;
 	uint8_t battery; /* percent; more than 100 if it is not known */
 	const char *notice;
-	uint8_t light[3]; /* whether it is day, and the levels by night and by day */
+	uint8_t light[4]; /* whether it is day, the levels by night and by day, and the loudness or 0 */
 
 	uint8_t box;     /* chosen in the list of conversations */
 	uint8_t person;  /* chosen in the address book */
@@ -139,6 +142,8 @@ void gn_ui_changed(struct gn_ui *u);
 void gn_ui_silent(struct gn_ui *u, bool silent);
 void gn_ui_trouble(struct gn_ui *u, bool trouble);
 void gn_ui_power(struct gn_ui *u, uint8_t percent, bool cable);
+/* Unless the sound is off, or somebody has that conversation before them. */
+void gn_ui_ring(struct gn_ui *u, uint8_t box, bool watched);
 void gn_ui_away(struct gn_ui *u);
 void gn_ui_back(struct gn_ui *u); /* gn_ui_key() does it, too */
 

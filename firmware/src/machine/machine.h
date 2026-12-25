@@ -29,6 +29,7 @@ struct gn_machine_host {
 	/* Its EN line: held low, or let go. */
 	void (*reset_radio)(void *ctx, bool active);
 	void (*key_light)(void *ctx, bool on);
+	void (*ring)(void *ctx, unsigned loudness); /* from 1 to GN_LOUDEST; returns at once */
 	/* The file system. A chip that is empty is formatted; one that holds something is
 	 * only if `erase`, because all messages are lost then. */
 	bool (*mount)(void *ctx, bool erase);
@@ -60,7 +61,7 @@ struct gn_machine {
 	bool dark, dim, day;
 	bool ignore; /* a key that is held down: it only made light */
 	uint8_t level;
-	int64_t touched_at, until, call_at;
+	int64_t touched_at, until, call_at, ring_at;
 	uint32_t letters; /* the number of the newest that is known here */
 
 	bool leaving; /* it switches off */

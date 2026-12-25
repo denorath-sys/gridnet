@@ -86,6 +86,70 @@ static bool open_drain(unsigned pin)
 	return pin_high(1, pin);
 }
 
+static const char *shots, *firmware;
+
+/* What the loudspeaker got: the converter behind R13 and C3, C31 and R16, and the amplifier. */
+static struct {
+	bool on;
+	double filtered, middle, last, loudest, step; /* volts at the input; the largest jump within 1/44100 s */
+	int16_t wave[44100 * 3];
+	unsigned len;
+	uint64_t at, rang;
+	double seconds;
+	unsigned zeros; /* how often it passed zero, upwards */
+} heard;
+
+static bool amplifier_on(void)
+{
+	return (pin_mode(0, 8) & 3) && pin_high(0, 8);
+}
+
+static void board_sound(unsigned value, uint32_t takes)
+{
+	const double volts = (value < 250 ? 250 : value > 3850 ? 3850 : value) * 3.3 / 4096;
+
+	/* 27 steps or so for each sample; both filters are slow against that. */
+	for (uint32_t i = 0; i < takes; i += 128) {
+		const double dt = 128 / 108e6;
+
+		heard.filtered += (volts - heard.filtered) * dt / (1000 * 100e-9);
+		heard.middle += (heard.filtered - heard.middle) * dt / (118000 * 100e-9);
+	}
+	const double now = amplifier_on() ? heard.filtered - heard.middle : 0;
+
+	if (amplifier_on()) {
+		heard.zeros += now >= 0 && heard.last < 0;
+		heard.seconds += takes / 108e6;
+		heard.loudest = now > heard.loudest ? now : heard.loudest;
+		heard.step = now - heard.last > heard.step ? now - heard.last : heard.last - now > heard.step ? heard.last - now : heard.step;
+	}
+	heard.last = now;
+	for (; heard.at < cycles + takes; heard.at += 108000000 / 44100) {
+		if (heard.at + takes < cycles) {
+			heard.at = cycles;
+		}
+		if (heard.len < sizeof(heard.wave) / 2) {
+			heard.wave[heard.len++] = (int16_t)(now * 20000);
+		}
+	}
+}
+
+static void write_wave(const char *name)
+{
+	char path[300];
+	const uint32_t bytes = heard.len * 2;
+	const uint32_t head[11] = {0x46464952, bytes + 36, 0x45564157, 0x20746D66, 16, 0x10001, 44100, 88200, 0x100002, 0x61746164, bytes};
+	FILE *f;
+
+	if (!shots) {
+		return;
+	}
+	snprintf(path, sizeof(path), "%s/%s.wav", shots, name);
+	f = fopen(path, "wb");
+	assert(f && fwrite(head, sizeof(head), 1, f) == 1 && fwrite(heard.wave, 1, bytes, f) == bytes);
+	fclose(f);
+}
+
 static void board_pins(void)
 {
 	for (unsigned i = 0; i < 4; i++) {
@@ -136,6 +200,13 @@ static void board_pins(void)
 		esp.line.len = 0;
 	}
 	board.radio_off = off;
+	if (amplifier_on() && !(chip.sound.timer & 1)) {
+		fail("the loudspeaker is on without a sound");
+	}
+	if (amplifier_on() && !heard.on) {
+		heard.rang++;
+	}
+	heard.on = amplifier_on();
 	board.light = (pin_mode(1, 5) & 3) && pin_high(1, 5);
 	if (!pin_high(0, 12) && pin_mode(0, 12) & 3) {
 		if ((pin_mode(0, 12) & 12) != 4) {
@@ -326,7 +397,6 @@ static unsigned wait_for(const char *text, unsigned most, int at)
 }
 #define WAIT_FOR(text, most) wait_for(text, most, __LINE__)
 
-static const char *shots, *firmware;
 
 static void shot(const char *name)
 {
@@ -540,9 +610,39 @@ static void use(void)
 	board.button = false;
 	run(300);
 	assert(panel.asleep && !board.light && !board.off);
+	memset(&heard, 0, sizeof(heard));
 	arrives(ayse, GN_MSG, 2, true, 0, "Good evening!");
 	costs("a letter, until the display is back and shows it", WAIT_FOR("Good evening!", 5000));
-	run(35000);
+	run(1000);
+	printf("  it rings for %.2f s; %u waves, up to %.2f V at the amplifier, jumps of up to %.2f V\n", heard.seconds, heard.zeros,
+	       heard.loudest, heard.step);
+	fflush(stdout);
+	assert(heard.rang == 1 && !heard.on && heard.zeros > 400 && heard.zeros < 540 && heard.loudest > 0.3 && heard.loudest < 0.5);
+	assert(heard.step < 0.1);
+	write_wave("message");
+	run(34000);
+	assert(panel.asleep);
+
+	/* The loudest, as the user hears it when they choose it. */
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
+	press('T');
+	memset(&heard, 0, sizeof(heard));
+	press('S');
+	run(1000);
+	assert(heard.rang == 1 && heard.loudest > 1 && heard.loudest < 1.5 && panel_shows("loud"));
+	press('S');
+	run(1000);
+	assert(heard.rang == 1);
+	press('S');
+	press('S');
+	run(1000);
+	assert(heard.rang == 2 && panel_shows("medium"));
+	press(GN_KEY_ESCAPE);
+	board.button = true;
+	run(150);
+	board.button = false;
+	run(300);
 	assert(panel.asleep);
 
 	/* Keys and letters at any moment of a nap. */

@@ -19,6 +19,8 @@
 #define STAY_WITH_CABLE 600000
 #define STAY_FOR_LETTER 30000
 #define DIM 10000
+#define RING_AGAIN 10000
+#define WATCHED 15000 /* since the last key: whoever writes sees the answer come */
 #define CALL_AGAIN 600000 /* for a conversation that has been waiting already */
 
 /* ---------------------------------- time ---------------------------------- */
@@ -80,6 +82,13 @@ static void on_light(void *ctx, bool day, unsigned level)
 	m->level = (uint8_t)level;
 	m->dim = false;
 	gn_display_light(&m->display, day, level);
+}
+
+static void on_ring(void *ctx, unsigned loudness)
+{
+	const struct gn_machine *m = ctx;
+
+	m->host->ring(m->host->ctx, loudness);
 }
 
 /* Instead of the screens, which need the files. */
@@ -168,6 +177,10 @@ static void look_at_letter(struct gn_machine *m, uint8_t box)
 	    (b->unread == 1 || m->now >= m->call_at)) {
 		m->until = m->now + STAY_FOR_LETTER;
 		m->call_at = m->now + CALL_AGAIN;
+		if (m->now >= m->ring_at) {
+			m->ring_at = m->now + RING_AGAIN;
+			gn_ui_ring(&m->ui, box, !m->dark && m->now - m->touched_at < WATCHED);
+		}
 		make_light(m);
 	}
 }
@@ -289,7 +302,7 @@ static void begin(struct gn_machine *m, bool erase)
 {
 	const struct gn_screen_callbacks screen = {m, on_write, on_reply, on_news, on_live, on_silent, on_mismatch};
 	const struct gn_post_callbacks post = {m, on_time, on_installed, on_changed, on_trouble};
-	const struct gn_ui_host ui = {m, on_draw, on_cursor, on_time, on_set_time, on_light};
+	const struct gn_ui_host ui = {m, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 
 	/* As long as the first line of draw_trouble(), and in its place. */
 	static const char wait[] = "GRIDNET is starting            ";

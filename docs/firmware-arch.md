@@ -68,7 +68,7 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 104.3 KB of flash and 18.1 KB of RAM. That leaves 3.7 KB of flash beside
+**The rest fits the GD32VF103:** 105.8 KB of flash and 18.2 KB of RAM. That leaves 2.2 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage

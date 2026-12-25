@@ -40,6 +40,7 @@ static const struct gn_addr everybody = {{255, 255, 255, 255}}, nobody = {{0}};
 const struct gn_palette gn_ui_palette[2] = {{0x00, {0xF4, 0xAC, 0xF9}}, {0xFF, {0x00, 0x49, 0x02}}};
 
 static const char light_path[] = "/lfs/light";
+static const char *const loudness[GN_LOUDEST + 1] = {"off", "quiet", "medium", "loud"};
 static const char try_later[] = "That did not work. Please try again.";
 
 static bool same(struct gn_addr a, struct gn_addr b)
@@ -503,6 +504,8 @@ static void draw_self(struct gn_ui *u)
 	labelled(u, y++, "On the way");
 	put_number(u, puts_at(u, VALUE, u->light[0] ? "day, brightness " : "night, brightness "), u->light[1 + u->light[0]], 1);
 	labelled(u, y++, "Display");
+	puts_at(u, VALUE, loudness[u->light[3]]);
+	labelled(u, y++, "Sound");
 	if (u->battery <= 100) {
 		puts_at(u, put_number(u, VALUE, u->battery, 1), u->cable ? "%, the cable is in" : "%");
 	} else {
@@ -795,7 +798,7 @@ static void draw_foot(struct gn_ui *u)
 		[TALK] = "Enter send   Up/Down older/newer   Tab about them   Esc back",
 		[PEOPLE] = "Enter write   A add   I about them   D delete   Esc back",
 		[PERSON] = "N name   W write   D delete   Esc back",
-		[SELF] = "A address   T clock   P pair   L day or night   + - brightness   Esc back",
+		[SELF] = "A address  T clock  P pair  S sound  L day or night  + - brightness  Esc back",
 		[PAIR] = "Enter choose   R start over   Esc back",
 		[CONFLICT] = "Y accept the other key   N keep the one so far   Esc later",
 		[APPS] = "Enter start   S stop   B may call all   C copy from card   D delete   Esc back",
@@ -1205,6 +1208,15 @@ static void key_person(struct gn_ui *u, uint32_t key)
 	}
 }
 
+static void remember(struct gn_ui *u)
+{
+	const struct gn_fs *fs = &u->archive->fs;
+
+	if (!fs->write(fs->ctx, light_path, 0, u->light, sizeof(u->light))) {
+		u->notice = "This will be forgotten when switched off.";
+	}
+}
+
 static void key_self(struct gn_ui *u, uint32_t key)
 {
 	if (key == GN_KEY_ESCAPE) {
@@ -1213,6 +1225,13 @@ static void key_self(struct gn_ui *u, uint32_t key)
 		type(u, OWN_ADDRESS);
 	} else if (key == 't') {
 		type(u, TIME);
+	} else if (key == 's') {
+		u->light[3] = (uint8_t)((u->light[3] + 1) % (GN_LOUDEST + 1));
+		u->draw |= BODY;
+		if (u->light[3]) {
+			u->host.ring(u->host.ctx, u->light[3]);
+		}
+		remember(u);
 	} else if (key == 'p') {
 		u->found_count = 0;
 		u->chosen = 0;
@@ -1273,16 +1292,15 @@ static void key_conflict(struct gn_ui *u, uint32_t key)
 	}
 }
 
-static bool light_is_valid(const uint8_t light[3])
+static bool light_is_valid(const uint8_t light[4])
 {
-	return light[0] <= 1 && light[1] >= 1 && light[1] <= GN_LIGHT_LEVELS && light[2] >= 1 && light[2] <= GN_LIGHT_LEVELS;
+	return light[3] <= GN_LOUDEST && light[0] <= 1 && light[1] >= 1 && light[1] <= GN_LIGHT_LEVELS && light[2] >= 1 && light[2] <= GN_LIGHT_LEVELS;
 }
 
 /* False if the key is not for the light. */
 static bool key_light(struct gn_ui *u, uint32_t key, bool typing)
 {
-	const struct gn_fs *fs = &u->archive->fs;
-	uint8_t light[3];
+	uint8_t light[4];
 
 	memcpy(light, u->light, sizeof(light));
 	if (key == GN_KEY_LIGHT || (key == 'l' && !typing)) {
@@ -1298,9 +1316,7 @@ static bool key_light(struct gn_ui *u, uint32_t key, bool typing)
 		u->draw |= light[0] != u->light[0] ? ALL : u->view == SELF ? BODY : 0;
 		memcpy(u->light, light, sizeof(light));
 		u->host.light(u->host.ctx, light[0], light[1 + light[0]]);
-		if (!fs->write(fs->ctx, light_path, 0, light, sizeof(light))) {
-			u->notice = "The display will forget this when switched off.";
-		}
+		remember(u);
 	}
 	return true;
 }
@@ -1558,6 +1574,13 @@ void gn_ui_power(struct gn_ui *u, uint8_t percent, bool cable)
 	u->draw |= u->view == SELF ? BAR | BODY : BAR;
 }
 
+void gn_ui_ring(struct gn_ui *u, uint8_t box, bool watched)
+{
+	if (u->light[3] && !(watched && u->view == TALK && box == talk_box(u))) {
+		u->host.ring(u->host.ctx, u->light[3]);
+	}
+}
+
 void gn_ui_away(struct gn_ui *u)
 {
 	u->away = true;
@@ -1620,7 +1643,7 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 	u->box = GN_NO_BOX;
 	u->battery = UINT8_MAX;
 	if (!archive->fs.read(archive->fs.ctx, light_path, 0, u->light, sizeof(u->light)) || !light_is_valid(u->light)) {
-		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS}, sizeof(u->light));
+		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS, 2}, sizeof(u->light));
 	}
 	gn_ui_redraw(u);
 }

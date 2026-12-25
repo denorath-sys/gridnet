@@ -127,6 +127,16 @@ static void on_light(void *ctx, bool day, unsigned level)
 	}
 }
 
+static unsigned rung, loudness;
+
+static void on_ring(void *ctx, unsigned level)
+{
+	(void)ctx;
+	assert(level >= 1 && level <= GN_LOUDEST);
+	rung++;
+	loudness = level;
+}
+
 static void on_cursor(void *ctx, unsigned x, unsigned y)
 {
 	(void)ctx;
@@ -213,7 +223,7 @@ static void boot(void)
 {
 	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
 	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_changed, on_trouble};
-	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light};
+	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 	const struct gn_apps_host apps_host = {NULL, ram_read, ram_write, on_card};
 	const struct gn_fs fs = disk_fs(&disk);
 
@@ -655,9 +665,33 @@ static void light(void)
 	assert(display.level == 4);
 	press('-');
 	/* Nonsense in the file: as if there were none. */
-	assert(disk_fs(&disk).write(&disk, "/lfs/light", 0, (const uint8_t[]){7, 0, 9}, 3));
+	assert(disk_fs(&disk).write(&disk, "/lfs/light", 0, (const uint8_t[]){7, 0, 9, 1}, 4));
 	boot();
 	assert(!display.day && display.level == 3);
+
+	/* The sound: each press lets it be heard, but the one that switches it off. */
+	press('t');
+	MUST_SEE("medium");
+	rung = 0;
+	press('s');
+	MUST_SEE("loud");
+	assert(rung == 1 && loudness == 3);
+	press('s');
+	MUST_SEE("off");
+	assert(rung == 1);
+	gn_ui_ring(&ui, 0, false);
+	assert(rung == 1);
+	press('s');
+	MUST_SEE("quiet");
+	assert(rung == 2 && loudness == 1);
+	boot();
+	run(1000);
+	gn_ui_ring(&ui, 0, false);
+	assert(rung == 3 && loudness == 1);
+	press('t');
+	press('s');
+	press(GN_KEY_ESCAPE);
+	assert(loudness == 2);
 	run(1000);
 	up_to_date();
 }
