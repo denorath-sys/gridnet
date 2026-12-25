@@ -12,6 +12,7 @@
 enum { WRITE_DATA = 0x00, READ_DATA = 0x40, SELECT = 0x80, READ_STATUS = 0xC0 };
 
 enum {
+	POWER = 0x01,
 	MEMORY = 0x02,
 	FONT_SIZE = 0x22,
 	FONT_X = 0x2A, /* low byte first, then the same of y */
@@ -20,7 +21,8 @@ enum {
 	BTE_OPERATION = 0x51,
 	BTE_SOURCE = 0x54, /* x, y, each low byte first; then the same of the destination, width, height */
 	BACK_COLOUR = 0x60, /* red, green, blue; then the same of the foreground */
-	PLL_DIVIDER = 0x89,
+	PLL_INPUT = 0x88,
+	PLL_DIVIDER,
 	PWM_CONTROL = 0x8A,
 	PWM_DUTY = 0x8B,
 	CLEAR = 0x8E,
@@ -36,14 +38,14 @@ enum { EXPAND = 0x78, INVERT = 0x52 };
 /* The timing is that of the module's maker, but a system clock of 20 MHz * 12 / 4 = 60 MHz,
  * as the data sheet of the module allows no more. */
 static const uint8_t settings[][2] = {
-	{0x88, 11}, {PLL_DIVIDER, PLL_BY_4},
+	{PLL_INPUT, 11}, {PLL_DIVIDER, PLL_BY_4},
 	{0x10, 0x00}, /* 256 colours */
 	{0x04, 0x81}, /* a dot takes two clocks */
 	{0x14, 99}, {0x15, 0}, {0x16, 3}, {0x17, 3}, {0x18, 11}, /* 800 dots, and what is around them */
 	{0x19, 0xDF}, {0x1A, 1}, {0x1B, 32}, {0x1C, 0}, {0x1D, 22}, {0x1E, 0}, {0x1F, 1}, /* 480 rows */
 	{0x30, 0}, {0x31, 0}, {0x32, 0}, {0x33, 0}, {0x34, 0x1F}, {0x35, 3}, {0x36, 0xDF}, {0x37, 1}, /* all of it */
 	{PWM_CONTROL, 0x00}, /* dark */
-	{0x01, 0x80}, /* on */
+	{POWER, 0x80}, /* on */
 };
 
 static void select(struct gn_display *d, uint8_t number)
@@ -84,12 +86,32 @@ bool gn_display_init(struct gn_display *d, const struct gn_display_host *host)
 	host->wait(host->ctx, 10);
 	host->reset(host->ctx, false);
 	host->wait(host->ctx, 20);
+	/* It may be asleep, and its data sheet does not say that a reset ends that. */
+	set(d, POWER, 0x00);
+	host->wait(host->ctx, 10);
 	for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
 		set(d, settings[i][0], settings[i][1]);
 		host->wait(host->ctx, 1); /* the clock needs 0.1 ms, and the maker waits after some others */
 	}
 	d->fast = true;
 	return gn_display_ok(d);
+}
+
+/* Section 6-1-2-3 wants its slow clock first, and the order. */
+void gn_display_sleep(struct gn_display *d)
+{
+	if (!d->lost) {
+		set(d, PWM_CONTROL, 0x00);
+		d->fast = false;
+		set(d, PLL_INPUT, 7);
+		d->host.wait(d->host.ctx, 1);
+		set(d, PLL_DIVIDER, 3);
+		d->host.wait(d->host.ctx, 1);
+		set(d, POWER, 0x00);
+		d->host.wait(d->host.ctx, 100);
+		set(d, POWER, 0x02);
+	}
+	d->lost = true;
 }
 
 bool gn_display_ok(struct gn_display *d)

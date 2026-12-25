@@ -8,6 +8,7 @@
  * Turkish ones. The chip gets one bit for a dot and makes the colours itself.
  *
  *     gn_display_init(&d, &host);       takes some 80 ms; false if there is no display
+ *     gn_display_sleep();               dark, and takes 0.3 mA; gn_display_init() wakes it up
  *     gn_display_light(), gn_display_draw(), gn_display_cursor() for struct gn_ui_host
  *     now and then:
  *     if (!gn_display_ok(&d) && gn_display_init(&d, &host)) { gn_ui_redraw(&ui); }
@@ -40,6 +41,8 @@ struct gn_display {
 };
 
 bool gn_display_init(struct gn_display *d, const struct gn_display_host *host);
+/* It forgets everything and nothing is sent to it any more, whatever is drawn. Takes 100 ms. */
+void gn_display_sleep(struct gn_display *d);
 /* False if it has forgotten its settings, or no longer answers. */
 bool gn_display_ok(struct gn_display *d);
 /* Clears the display the first time, and when `day` changes. */

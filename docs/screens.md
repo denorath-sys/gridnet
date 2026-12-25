@@ -134,6 +134,18 @@ PWM output of the RA8875 (jumper J16 of the display closed, J15 open).
 - **Names come only from the user's own address book.** Nobody can choose what they are called on somebody else's screen.
 - **If something does not work, the screen says so**: the ESP32-C3 does not answer, or the memory takes nothing.
 
+## Going dark
+
+The display and its light take more than half of what the Terminal uses, so both go off when nobody is there, and
+the light under the keys with them.
+
+- **After two minutes without a key**, or ten with the cable in. For the last ten seconds the display is dim. A key pressed then does what it always does.
+- **Any key makes light, and does nothing else**: whoever pressed it could not see what it would do. The display is back after 0.2 s.
+- **A short press of the button** at the left makes light, too, or makes dark at once.
+- **A message makes light for half a minute.** It counts as unread until a key is pressed, even if its conversation is on the display. If a conversation already has unread messages, the next ones make light only once every ten minutes.
+- **Strangers do not make light**, and neither do messages for applications. Otherwise anybody could empty the battery.
+- **Everything else goes on**: messages are stored, and applications run.
+
 ## Text
 
 Texts are UTF-8 ([`protocol.md`](protocol.md)). The display shows one byte for each
@@ -153,6 +165,7 @@ colours of the text from it (data sheet, BTE "Color Expansion"). The whole scree
 
 - **The light goes on last**, so nobody sees what happens to be in the display's memory at first.
 - **If the display loses its settings**, after a disturbance or a short power failure, the driver can tell. Then it starts the display again and everything is drawn anew.
+- **Asleep it takes 0.32 mA** instead of 20 to 50 (data sheet, without the backlight). It is started anew afterwards, as it may have forgotten everything. That is also right if the processor was restarted meanwhile and does not know that the display sleeps.
 - **If the display hangs or its cable is off**, the driver gives up after a limited wait, and the Terminal goes on without it.
 
 **To be tried on the hardware:** whether the RA8875 takes a row of 100 bytes in one go at 6.75 MHz. The data sheet

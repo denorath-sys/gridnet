@@ -379,7 +379,7 @@ static void draw_talk(struct gn_ui *u)
 	while (y > TALK_TOP) {
 		line(u, --y, GN_LOOK_NORMAL);
 	}
-	if (!u->back && box != GN_NO_BOX && u->archive->box[box].unread) {
+	if (!u->back && !u->away && box != GN_NO_BOX && u->archive->box[box].unread) {
 		gn_archive_mark_read(u->archive, box);
 		u->draw |= BAR;
 	}
@@ -1372,6 +1372,7 @@ void gn_ui_key(struct gn_ui *u, uint32_t key)
 	const uint32_t small = key >= 'A' && key <= 'Z' ? key + 0x20 : key == 0x131 || key == 0x130 ? 'i' : key;
 	const bool here = u->typing && (u->typing != LETTER || u->view == TALK);
 
+	gn_ui_back(u);
 	if (u->notice) {
 		u->notice = NULL;
 		u->draw |= FOOT;
@@ -1557,6 +1558,17 @@ void gn_ui_power(struct gn_ui *u, uint8_t percent, bool cable)
 	u->draw |= u->view == SELF ? BAR | BODY : BAR;
 }
 
+void gn_ui_away(struct gn_ui *u)
+{
+	u->away = true;
+}
+
+void gn_ui_back(struct gn_ui *u)
+{
+	u->draw |= u->away && u->view == TALK ? BODY : 0; /* now it has been read */
+	u->away = false;
+}
+
 static void ask(struct gn_ui *u, int64_t now)
 {
 	const uint16_t what = (uint16_t)(u->want & -u->want);
@@ -1606,6 +1618,7 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 	u->contacts = contacts;
 	u->apps = apps;
 	u->box = GN_NO_BOX;
+	u->battery = UINT8_MAX;
 	if (!archive->fs.read(archive->fs.ctx, light_path, 0, u->light, sizeof(u->light)) || !light_is_valid(u->light)) {
 		memcpy(u->light, (const uint8_t[]){0, 3, GN_LIGHT_LEVELS}, sizeof(u->light));
 	}
@@ -1615,7 +1628,6 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 void gn_ui_redraw(struct gn_ui *u)
 {
 	u->host.light(u->host.ctx, u->light[0], u->light[1 + u->light[0]]);
-	u->battery = UINT8_MAX;
 	u->draw = ALL;
 	memset(u->row, ' ', sizeof(u->row));
 }

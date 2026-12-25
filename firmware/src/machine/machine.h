@@ -56,6 +56,13 @@ struct gn_machine {
 	int64_t clock_at;
 	uint32_t time;     /* at that time, or 0 */
 	bool key_light;
+	/* The display goes dark when nobody is there. */
+	bool dark, dim, day;
+	bool ignore; /* a key that is held down: it only made light */
+	uint8_t level;
+	int64_t touched_at, until, call_at;
+	uint32_t letters; /* the number of the newest that is known here */
+
 	bool leaving; /* it switches off */
 	int64_t off_at;
 

@@ -459,6 +459,39 @@ static void use(void)
 	run(20000);
 	printf("  with nothing to do it sleeps %.1f %% of the time\n", 100.0 * (double)(chip.slept - slept) / (double)(cycles - from));
 
+	/* Nobody is there. */
+	press(GN_KEY_DOWN);
+	run(105000);
+	assert(panel_brightness() == 3 && !panel.asleep);
+	run(8000);
+	assert(panel_brightness() == 1);
+	run(10000);
+	assert(panel.asleep && !board.light);
+	slept = chip.slept;
+	from = cycles;
+	run(20000);
+	printf("  with the display dark it sleeps %.1f %% of the time\n", 100.0 * (double)(chip.slept - slept) / (double)(cycles - from));
+	report(key_for('n', &(bool){0}, &(bool){0}), true);
+	from = cycles;
+	while (panel.asleep) {
+		run(1);
+		assert(cycles - from < 1000 * MS);
+	}
+	run(20);
+	WAIT_FOR("Ayse", 2000);
+	costs("a key, until the display is back", (unsigned)((cycles - from) / MS));
+	report(key_for('n', &(bool){0}, &(bool){0}), false);
+	assert(board.light && panel_brightness() == 3 && !panel_shows("To whom"));
+	board.button = true;
+	run(150);
+	board.button = false;
+	run(300);
+	assert(panel.asleep && !board.light && !board.off);
+	arrives(ayse, GN_MSG, 2, true, 0, "Good evening!");
+	costs("a letter, until the display is back and shows it", WAIT_FOR("Good evening!", 5000));
+	run(35000);
+	assert(panel.asleep);
+
 	/* Switched off and on. */
 	from = cycles;
 	off_and_on();

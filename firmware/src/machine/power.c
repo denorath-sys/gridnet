@@ -2,6 +2,7 @@
 #include "power.h"
 
 #define HOLD 1500 /* ms; a touch in a bag must not do it */
+#define TOUCH 40 /* less is the contact bouncing */
 #define LOOK 1000
 #define NO_CELL 2000 /* mV: below this there is none, or its own protection has cut it off */
 #define EMPTY 3300   /* mV: some 3 % are left, enough for months of lying about */
@@ -59,12 +60,17 @@ enum gn_power_end gn_power_run(struct gn_power *p, const struct gn_power_host *h
 {
 	const uint8_t percent_was = p->percent;
 	const bool cable_was = p->cable;
+	enum gn_power_end end = GN_POWER_ON;
 
 	if (!host->button(host->ctx)) {
+		end = p->armed && now - p->down_at >= TOUCH && p->down ? GN_POWER_TOUCHED : end;
+		p->down = false;
 		p->armed = true; /* it is no longer the press that has switched it on */
 		p->down_at = now;
 	} else if (p->armed && now - p->down_at >= HOLD) {
 		return GN_POWER_BUTTON;
+	} else {
+		p->down = true;
 	}
 	if (now >= p->look_at) {
 		p->look_at = now + LOOK;
@@ -74,5 +80,5 @@ enum gn_power_end gn_power_run(struct gn_power *p, const struct gn_power_host *h
 	if (p->cable || !p->level || p->level / 8 >= EMPTY) {
 		p->empty_at = now;
 	}
-	return now - p->empty_at >= EMPTY_FOR ? GN_POWER_EMPTY : GN_POWER_ON;
+	return now - p->empty_at >= EMPTY_FOR ? GN_POWER_EMPTY : end;
 }

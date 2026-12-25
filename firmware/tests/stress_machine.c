@@ -124,6 +124,7 @@ static bool on_card(void *ctx, bool on)
 
 static unsigned cell = 3900;
 static bool cable, button, let_go;
+static bool nobody; /* otherwise the display does not go dark */
 
 static unsigned on_battery(void *ctx)
 {
@@ -203,7 +204,9 @@ static void run(int64_t ms)
 		now++;
 		panel.since_pll++;
 		panel.since_reset++;
+		panel.since_power++;
 		if (now % 1000 == 0) {
+			m.touched_at = nobody ? m.touched_at : now;
 			ds3231_pass(1);
 			if (!pulled && wire_version == GN_WIRE_VERSION) {
 				radio_news();
@@ -479,6 +482,169 @@ static void battery_and_button(void)
 	run(3000);
 }
 
+/* Nobody is there. */
+static void display_sleeps(void)
+{
+	nobody = true;
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
+	run(109000);
+	assert(panel_brightness() == 3 && light);
+	run(2000);
+	assert(panel_brightness() == 1 && light);
+	press(GN_KEY_DOWN); /* it is seen, so it does what it should */
+	assert(panel_brightness() == 3);
+	run(121000);
+	assert(panel.asleep && !light);
+
+	/* The first key only makes light, however long it is held. */
+	report(key_for('n', &(bool){0}, &(bool){0}), true);
+	run(5000);
+	assert(!panel.asleep && light && panel_brightness() == 3);
+	assert(!panel_shows("To whom"));
+	report(key_for('n', &(bool){0}, &(bool){0}), false);
+	run(121000);
+	report(key_for(GN_KEY_BRIGHTER, &(bool){0}, &(bool){0}), true);
+	run(3000); /* it would repeat */
+	report(key_for(GN_KEY_BRIGHTER, &(bool){0}, &(bool){0}), false);
+	assert(!panel.asleep && panel_brightness() == 3);
+	press(GN_KEY_BRIGHTER);
+	assert(panel_brightness() == 4);
+	press(GN_KEY_DARKER);
+	press(GN_KEY_KEYBOARD);
+	assert(!light);
+	run(121000);
+	assert(panel.asleep);
+	press(GN_KEY_KEYBOARD);
+	assert(!panel.asleep && !light);
+	press(GN_KEY_KEYBOARD);
+	assert(light);
+
+	/* So does the button, and it makes dark, too. */
+	button = true;
+	run(20);
+	button = false;
+	run(200);
+	assert(!panel.asleep);
+	for (int i = 0; i < 4; i++) {
+		button = true;
+		run(150);
+		button = false;
+		run(300);
+		assert(panel.asleep == (i % 2 == 0) && !let_go);
+	}
+
+	/* Something took long, and nobody has touched the button. */
+	for (int i = 0; i < 3; i++) {
+		now += 700;
+		run(20);
+		assert(!panel.asleep);
+	}
+
+	/* With the cable it stays longer. */
+	press(GN_KEY_ESCAPE);
+	cable = true;
+	run(585000);
+	assert(panel_brightness() == 3);
+	run(16000);
+	assert(panel.asleep);
+
+	/* A letter from somebody one knows makes light for half a minute. It is not read by
+	 * that, even if the conversation is on the display. */
+	cable = false;
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_UP);
+	press(GN_KEY_UP);
+	press(GN_KEY_UP);
+	press(GN_KEY_ENTER);
+	run(121000);
+	assert(panel.asleep);
+	arrives(ayse, GN_MSG, 2, true, 0, "Are you awake?");
+	run(3000);
+	assert(panel_brightness() == 3 && light);
+	MUST_SEE("Are you awake?");
+	MUST_SEE("1 NEW");
+	run(30000);
+	assert(panel.asleep && !light);
+	arrives(ayse, GN_MSG, 2, true, 0, "Hello?"); /* she waits already */
+	run(3000);
+	assert(panel.asleep);
+	run(600000);
+	arrives(ayse, GN_MSG, 2, true, 0, "It is about the bridge.");
+	run(3000);
+	assert(!panel.asleep);
+	MUST_SEE("3 NEW");
+	press(GN_KEY_DOWN);
+	run(100);
+	assert(!panel_shows(" NEW"));
+	run(121000);
+	assert(panel.asleep);
+
+	/* From a stranger it waits until one looks. */
+	arrives((struct gn_addr){{9, 9, 9, 9}}, GN_MSG, 2, false, 0, "Buy something!");
+	run(5000);
+	assert(panel.asleep);
+	press(GN_KEY_ESCAPE);
+	run(100);
+	MUST_SEE("1 NEW");
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_DOWN);
+
+	/* Made dark by hand, a letter makes light only for its own time. */
+	button = true;
+	run(150);
+	button = false;
+	run(300);
+	arrives((struct gn_addr){{1, 3, 7, 80}}, GN_MSG, 2, true, 0, "Good evening");
+	run(3000);
+	assert(!panel.asleep);
+	run(30000);
+	assert(panel.asleep);
+	press(GN_KEY_ESCAPE);
+
+	/* It does not wake up at first. */
+	run(121000);
+	assert(panel.asleep);
+	panel.fault = PANEL_GONE;
+	press(GN_KEY_ESCAPE);
+	run(3000);
+	panel_restart();
+	panel.fault = PANEL_WELL;
+	run(1500);
+	MUST_SEE("GRIDNET  01.03.07.12");
+	assert(panel_brightness() == 3);
+
+	/* We are restarted, and it is not. */
+	run(121000);
+	assert(panel.asleep);
+	boot();
+	run(3000);
+	MUST_SEE("GRIDNET  01.03.07.12");
+	assert(!panel.asleep && panel_brightness() == 3);
+
+	/* What ends it is always shown. */
+	run(121000);
+	assert(panel.asleep);
+	button = true;
+	run(1600);
+	assert(let_go && panel_brightness() == 3);
+	MUST_SEE("when you let go of the button");
+	button = let_go = false;
+	boot();
+	run(125000);
+	assert(panel.asleep);
+	cell = 3000;
+	run(25000);
+	assert(let_go && panel_brightness() == 3);
+	MUST_SEE("The battery is empty.");
+	let_go = false;
+	cell = 3900;
+	ds3231_show(CLOCK);
+	boot();
+	run(3000);
+	nobody = false;
+}
+
 static void radio_hangs(void)
 {
 	int64_t longest = 0;
@@ -682,9 +848,11 @@ int main(void)
 	a_letter();
 	time_goes_on();
 	battery_and_button();
+	display_sleeps();
 	radio_hangs();
 	display_fails();
 	flash_fails();
+	nobody = true;
 	for (state = 1; state <= 5;) {
 		const uint32_t seed = state;
 
