@@ -16,10 +16,10 @@ SANITIZE = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 TESTS = test_against_simulator test_router test_router_in_simulator test_node test_node_in_simulator test_auth test_inbox test_pairing test_console test_forth test_apps
 
 # They do not depend on each other: `make -j` runs them side by side.
-.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_plc stress_unit stress_ui stress_machine $(TESTS)
-test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_plc stress_unit stress_ui stress_machine $(TESTS)
+.PHONY: test clean littlefs stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_card stress_plc stress_unit stress_ui stress_machine $(TESTS)
+test: stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_card stress_plc stress_unit stress_ui stress_machine $(TESTS)
 
-stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_plc stress_unit stress_ui stress_machine: %: build/%
+stress stress_router stress_node stress_auth stress_storage stress_pairing stress_console stress_forth stress_archive stress_apps stress_display stress_keyboard stress_scan stress_boot stress_card stress_plc stress_unit stress_ui stress_machine: %: build/%
 	./build/$@
 
 $(TESTS): build/libgridnet.so

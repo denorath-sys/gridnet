@@ -229,49 +229,86 @@ static bool next(struct gn_card *c, uint32_t *n)
 	return true;
 }
 
-bool gn_card_open(struct gn_card *c, const struct gn_card_host *host, uint32_t *size)
+bool gn_card_begin(struct gn_card *c, const struct gn_card_host *host)
 {
-	uint32_t cluster;
-
 	memset(c, 0, sizeof(*c));
 	c->host = host;
-	if (!start(c) || !find_files(c)) {
+	if (!start(c)) {
+		let_go(c); /* others may be on the bus */
 		return false;
 	}
+	return find_files(c);
+}
+
+enum gn_card_result gn_card_walk(struct gn_card *c, uint32_t directory, bool (*each)(void *to, const uint8_t *entry),
+				 void *to)
+{
+	const bool chained = directory || c->wide;
+	uint32_t cluster = directory ? directory : c->root;
+
 	/* A directory has 65536 entries at most, so one that goes round in a circle ends, too. */
-	cluster = c->root;
 	for (uint32_t i = 0; i < 65536 / 16; i++) {
 		const uint32_t in = i % c->in_cluster;
 		uint32_t sector = c->root + i;
 
-		if (!c->wide && i == c->root_sectors) {
-			return false;
+		if (!chained && i == c->root_sectors) {
+			return GN_CARD_END;
 		}
-		if (c->wide) {
+		if (chained) {
 			if (i && !in && !next(c, &cluster)) {
-				return false;
+				return GN_CARD_ERROR;
 			}
 			if (!is_cluster(c, cluster)) {
-				return false;
+				return i ? GN_CARD_END : GN_CARD_ERROR;
 			}
 			sector = c->data + (cluster - 2) * c->in_cluster + in;
 		}
 		c->table_at = 0;
 		if (!read_sector(c, sector, c->table)) {
-			return false;
+			return GN_CARD_ERROR;
 		}
 		for (const uint8_t *e = c->table; e < c->table + GN_SECTOR; e += 32) {
 			if (!*e) {
-				return false;
+				return GN_CARD_END;
 			}
-			if (!memcmp(e, "GRIDNET BIN", 11) && !(e[11] & 0x18)) { /* no directory, no name of a card */
-				c->first = c->at = number(e + 26, 2) | (c->wide ? number(e + 20, 2) << 16 : 0);
-				*size = number(e + 28, 4);
-				return true;
+			if (each(to, e)) {
+				return GN_CARD_FOUND;
 			}
 		}
 	}
-	return false;
+	return GN_CARD_ERROR;
+}
+
+struct wanted {
+	const char *name;
+	uint8_t kind;
+	const uint8_t *entry;
+};
+
+static bool is_it(void *to, const uint8_t *entry)
+{
+	struct wanted *w = to;
+
+	w->entry = entry;
+	return !memcmp(entry, w->name, GN_CARD_NAME) && (entry[11] & (GN_CARD_LABEL | GN_CARD_DIRECTORY)) == w->kind;
+}
+
+enum gn_card_result gn_card_find(struct gn_card *c, uint32_t directory, const char *name, uint8_t kind, uint32_t *size)
+{
+	struct wanted w = {name, kind, NULL};
+	const enum gn_card_result result = gn_card_walk(c, directory, is_it, &w);
+
+	if (result == GN_CARD_FOUND) {
+		c->first = c->at = number(w.entry + 26, 2) | (c->wide ? number(w.entry + 20, 2) << 16 : 0);
+		c->index = 0;
+		*size = number(w.entry + 28, 4);
+	}
+	return result;
+}
+
+bool gn_card_open(struct gn_card *c, const struct gn_card_host *host, uint32_t *size)
+{
+	return gn_card_begin(c, host) && gn_card_find(c, 0, "GRIDNET BIN", 0, size) == GN_CARD_FOUND;
 }
 
 bool gn_card_read(struct gn_card *c, uint32_t n, uint8_t data[GN_SECTOR])

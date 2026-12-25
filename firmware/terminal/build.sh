@@ -15,7 +15,7 @@ python3 "$here/../bootloader/pack.py" key "$key"
 
 out=$w/build_terminal
 [ -f "$out/build.ninja" ] || cmake -GNinja -S "$here" -B "$out" -DBOARD=longan_nano "-DZEPHYR_MODULES=$modules" \
-	"-DDTC_OVERLAY_FILE=$here/terminal.overlay" -DEXTRA_CFLAGS=-msave-restore > "$out.log" 2>&1 ||
+	"-DDTC_OVERLAY_FILE=$here/terminal.overlay" "-DEXTRA_CFLAGS=-msave-restore -fno-jump-tables" > "$out.log" 2>&1 ||
 	{ cat "$out.log" >&2; exit 1; }
 ninja -C "$out" > "$out.log" 2>&1 || { grep -A5 'error:\|overflowed' "$out.log" >&2; exit 1; }
 grep -A3 'warning:' "$out.log" || true

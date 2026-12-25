@@ -11,7 +11,7 @@ The first 20 KB of the GD32VF103CBT6's flash. It installs newer firmware from th
 | [`main.c`](main.c), [`start.S`](start.S), [`bootloader.ld`](bootloader.ld) | Clocks, SPI, flash; no RTOS and no interrupts |
 | [`pack.py`](pack.py) | Makes keys, and `gridnet.bin` from the firmware |
 
-[`../terminal/build.sh`](../terminal/build.sh) builds it together with the firmware. It takes 18.6 KB, of which most is
+[`../terminal/build.sh`](../terminal/build.sh) builds it together with the firmware. It takes 18.8 KB, of which most is
 Monocypher's Ed25519. It writes with the display's own font, because there is no room for ours.
 
 ## Installing

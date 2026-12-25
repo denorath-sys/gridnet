@@ -6,8 +6,8 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 
 | | |
 |---|---|
-| Flash | 105.8 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 2.2 KB are left |
-| RAM | 18.2 KB of 32, with all stacks |
+| Flash | 92.7 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 15.3 KB are left |
+| RAM | 18.3 KB of 32, with all stacks |
 
 | File | |
 |---|---|
@@ -15,6 +15,7 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 | [`../src/machine/clock.c`](../src/machine/clock.h) | The DS3231M, on two pins that it moves itself |
 | [`src/main.c`](src/main.c) | Pins, UARTs, display, watchdog, sleeping |
 | [`src/files.c`](src/files.c) | LittleFS, the SD card, the RAM chip |
+| [`src/divide.c`](src/divide.c) | Dividing 64 bits, smaller than libgcc does |
 | [`src/nap.c`](src/nap.c) | Waiting with a slow clock |
 | [`src/sound.c`](src/sound.c) | The loudspeaker |
 | [`src/spi.c`](src/spi.c) | The two SPI buses |
@@ -82,6 +83,7 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 - **The watchdog** bites after 6 to 13 s without a turn of the loop or an access to a file.
 - **The ESP32-C3** is asked for its state every 30 s when there is nothing else to ask, or nobody would notice that it hangs. If it is silent it is restarted, then again after 10 s, 20 s, 40 s, up to 11 minutes.
 - **If the flash chip cannot be read** the display says so. Enter tries again; typing `erase` deletes everything on it. A chip is formatted without asking only if it is empty.
+- **The SD card** is read by the [bootloader's code](../src/boot/card.c). Zephyr's FAT library and its SD driver did the same in some 10 KB more. It knows only short names (8 characters and 3), and an application's name is never longer.
 - **Our own SPI driver** replaces Zephyr's. That one took much longer for each short access, and where a chip wants a clock too slow for it, it silently kept that of the chip before. An SD card must not start faster than 400 kHz.
 
 ## Open

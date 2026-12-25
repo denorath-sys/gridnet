@@ -6,6 +6,7 @@
 		/delete-property/ zephyr,display;
 		/delete-property/ zephyr,console;
 		/delete-property/ zephyr,shell-uart;
+		/delete-property/ sdhc0;
 	};
 	aliases {
 		/delete-property/ led0;
@@ -90,14 +91,5 @@
 		compatible = "vnd,spi-device";
 		reg = <1>;
 		spi-max-frequency = <20000000>;
-	};
-	sdhc0: sdhc@2 {
-		compatible = "zephyr,sdhc-spi-slot";
-		reg = <2>;
-		spi-max-frequency = <24000000>;
-		mmc {
-			compatible = "zephyr,sdmmc-disk";
-			disk-name = "SD";
-		};
 	};
 };

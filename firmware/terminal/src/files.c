@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "files.h"
 
-#include <ff.h>
 #include <string.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/fs/fs.h>
 
+#include "../../src/files/card_apps.h"
 #include "../../src/forth/forth.h"
+#include "spi.h"
 
 /* Only one task uses them, and they are too large for its stack. */
 static struct fs_file_t file;
@@ -17,11 +18,64 @@ static struct fs_dirent entry;
 FS_FSTAB_DECLARE_ENTRY(DT_NODELABEL(lfs1));
 static struct fs_mount_t *const chip = &FS_FSTAB_ENTRY(DT_NODELABEL(lfs1));
 
+/* ----------------------------------- card --------------------------------- */
+
+#define CARD_CS BIT(2) /* on port A */
+
+static bool card_is_fast;
+
+static void on_card_speed(void *ctx, bool fast)
+{
+	ARG_UNUSED(ctx);
+	card_is_fast = fast;
+	spi_speed(SPI0, fast ? 24000000 : 400000, false);
+}
+
+static void on_card_select(void *ctx, bool on)
+{
+	still_alive();
+	if (on) {
+		on_card_speed(ctx, card_is_fast); /* the chips have their own */
+	}
+	GPIO_BOP(GPIOA) = on ? CARD_CS << 16 : CARD_CS;
+}
+
+static uint8_t on_card_exchange(void *ctx, uint8_t out)
+{
+	ARG_UNUSED(ctx);
+	spi_bytes(SPI0, &out, &out, 1);
+	return out;
+}
+
+static void on_card_wait(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	k_msleep(1);
+}
+
+static struct gn_card_apps card = {.host = {NULL, on_card_speed, on_card_select, on_card_exchange, on_card_wait}};
+
+static bool on_card(const char *path)
+{
+	return path[1] == 'S';
+}
+
+bool files_card(void *ctx, bool on)
+{
+	ARG_UNUSED(ctx);
+	return !on || gn_card_apps_begin(&card);
+}
+
+/* ---------------------------------- files --------------------------------- */
+
 static int32_t on_size(void *ctx, const char *path)
 {
 	int e;
 
 	ARG_UNUSED(ctx);
+	if (on_card(path)) {
+		return gn_card_apps_size(&card, path);
+	}
 	still_alive();
 	e = fs_stat(path, &entry);
 	return !e ? (int32_t)entry.size : e == -ENOENT ? -1 : -2;
@@ -32,6 +86,9 @@ static bool on_read(void *ctx, const char *path, uint32_t at, uint8_t *data, siz
 	ssize_t n;
 
 	ARG_UNUSED(ctx);
+	if (on_card(path)) {
+		return gn_card_apps_read(&card, path, at, data, len);
+	}
 	fs_file_t_init(&file);
 	still_alive();
 	if (fs_open(&file, path, FS_O_READ)) {
@@ -103,7 +160,7 @@ static bool each_entry(const char *path, void (*each)(void *to, const char *name
 static bool on_list(void *ctx, const char *path, void (*each)(void *to, const char *name), void *to)
 {
 	ARG_UNUSED(ctx);
-	return each_entry(path, each, to);
+	return on_card(path) ? gn_card_apps_list(&card, each, to) : each_entry(path, each, to);
 }
 
 static void one_more(void *to, const char *name)
@@ -197,15 +254,6 @@ bool files_mount(void *ctx, bool erase)
 	ok = !fs_mount(chip);
 	chip->flags |= FS_MOUNT_FLAG_NO_FORMAT;
 	return ok;
-}
-
-bool files_card(void *ctx, bool on)
-{
-	static FATFS fat;
-	static struct fs_mount_t card = {.type = FS_FATFS, .fs_data = &fat, .mnt_point = "/SD:"};
-
-	ARG_UNUSED(ctx);
-	return on ? !fs_mount(&card) : !fs_unmount(&card);
 }
 
 /* The 23LC1024. */
