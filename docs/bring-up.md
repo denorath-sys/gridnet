@@ -109,7 +109,8 @@ bench supply is at `J2`:* the charger would push current into it.
 | 8 | With USB, screen on, hood closed, for half an hour: the current into the pack, and how warm `U1` is | Close to 1 A with a charger of 1.5 A or more. `U1` may get hot; above 110 °C inside it charges more slowly by itself |
 | 9 | On the battery, touch nothing for two minutes, then press a key. Measure the current at `J2` lit and dark | Dim after 110 s, dark after 120, back at once. By estimate, dark without an Adapter some 130 mA at 3.8 V; linked to one some 20 mA on average, with peaks three times a second. Much more there means that the ESP32-C3 does not sleep |
 | 10 | With a paired Adapter: dark and linked for an hour, then send it messages. Then plug it into a computer | Each arrives within some 2 s, and the Terminal never said that the radio does not answer. The computer finds the ESP32-C3 |
-| 11 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
+| 11 | *This Terminal*, then `S` four times | Two notes at loud, quiet and medium, nothing at off. No click before or after. Medium should be heard in the next room |
+| 12 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
 
 On a source that cannot give 1.5 A, a computer's socket for example, the voltage at `J1` should stay near 4.55 V while it charges, and the source should not switch off.
 

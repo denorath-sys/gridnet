@@ -91,7 +91,7 @@ where in the source text.
 
 - **`B`** allows an application to call everybody. Without it such an application is stopped when it tries.
 - **`D`** deletes it with all that it has stored.
-- **While it has the screen, nothing shows that a message has arrived.**
+- **While it has the screen, nothing on it shows that a message has arrived.** There is only the [sound](#sound).
 - What it draws with lines and blocks appears as `+`, `=`, `|` and `#`.
 
 ## Day and night
@@ -133,6 +133,15 @@ PWM output of the RA8875 (jumper J16 of the display closed, J15 open).
 - **Nothing from others reaches the display as a command.** Control characters become spaces, and characters that the display does not have become `?`.
 - **Names come only from the user's own address book.** Nobody can choose what they are called on somebody else's screen.
 - **If something does not work, the screen says so**: the ESP32-C3 does not answer, or the memory takes nothing.
+
+## Sound
+
+**Two short notes tell that a message has arrived**, from the same people for whom the display makes light, and as rarely.
+
+- **`S`** under *This Terminal* sets the loudness: medium, loud, off, quiet. Each press lets it be heard, and it is remembered.
+- **It stays silent for whoever is writing with that person**: their conversation is on the display, and a key was pressed within the last 15 seconds.
+- **Many messages at once ring once.** The next sound comes after ten seconds at the earliest.
+- **It also rings while an application has the screen.**
 
 ## Going dark
 

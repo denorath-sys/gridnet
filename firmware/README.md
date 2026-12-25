@@ -64,8 +64,8 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
-The whole program of the GD32VF103 takes 104.3 KB of flash and 18.1 KB of RAM. That leaves
-3.7 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
+The whole program of the GD32VF103 takes 105.8 KB of flash and 18.2 KB of RAM. That leaves
+2.2 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32
