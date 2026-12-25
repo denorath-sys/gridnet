@@ -8,7 +8,6 @@
 #include "driver/uart.h"
 #include "esp_partition.h"
 #include "esp_pm.h"
-#include "esp_random.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
@@ -40,6 +39,7 @@
 #define MODEM_RXD GPIO_NUM_5
 #define MODEM_RESETN GPIO_NUM_6
 #define MODEM_T_REQ GPIO_NUM_7
+#define MAINS_OK GPIO_NUM_3 /* high while the mains supply works */
 #define LIGHT GPIO_NUM_8 /* the Adapter's, on when low */
 #define STACK 10240
 #define LONGEST_WAIT 3000 /* ms: the watchdog wants to hear from us */
@@ -162,11 +162,6 @@ static bool on_program(void *ctx, uint32_t addr, const void *data, size_t len)
 
 /* ---------------------------------- others -------------------------------- */
 
-static void on_random(void *ctx, uint8_t *out, size_t len)
-{
-	esp_fill_random(out, len); /* real randomness, because the radio is on */
-}
-
 static void on_write(void *ctx, const uint8_t *data, size_t len)
 {
 	stay_awake();
@@ -233,6 +228,11 @@ static void on_light(void *ctx, bool on)
 	air_light(ctx, on);
 }
 
+static bool on_mains(void *ctx)
+{
+	return air_mains(gpio_get_level(MAINS_OK));
+}
+
 /* What makes the modem do something is a low level. */
 static void on_modem_reset(void *ctx, bool on)
 {
@@ -270,6 +270,9 @@ static void begin_modem(void)
 
 static void begin_light(void)
 {
+	const gpio_config_t in = {.pin_bit_mask = 1ull << MAINS_OK, .mode = GPIO_MODE_INPUT};
+
+	ESP_ERROR_CHECK(gpio_config(&in));
 	gpio_set_level(LIGHT, 1);
 	ESP_ERROR_CHECK(gpio_set_direction(LIGHT, GPIO_MODE_OUTPUT_OD));
 }
@@ -319,7 +322,7 @@ static void everything(void *arg)
 	static struct event e;
 	const struct gn_unit_host host = {
 		.flash = {NULL, partition->size / GN_SECTOR_SIZE, on_read, on_erase, on_program},
-		.random = on_random,
+		.random = air_random,
 		.mesh_send = air_mesh_send,
 		.link_send = air_link_send,
 		.write = on_write,
@@ -330,6 +333,7 @@ static void everything(void *arg)
 		.restart = on_restart,
 		.serve = air_serve,
 		.light = on_light,
+		.mains = on_mains,
 		.modem_reset = on_modem_reset,
 		.modem_request = on_modem_request,
 		.modem_write = on_modem_write,

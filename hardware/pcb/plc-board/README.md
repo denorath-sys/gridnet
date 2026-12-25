@@ -1,5 +1,5 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 1.2 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 1.3 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
 The schematic in pictures
@@ -17,6 +17,23 @@ The copper: [top](pictures/copper-1-top.png), [inner 1, ground](pictures/copper-
 
 `kicad_gen/build_schematic.py` says what is connected to what, and `kicad_gen/layout.py` how it is drawn.
 The drawing is refused if the two disagree. The small diamonds are KiCad's `PWR_FLAG`: "this net has a supply".
+
+What changed in REV 1.3
+------------------------
+
+**The ESP32-C3 learns in time that mains has gone.** `R29` and `R30` are 330 Ω and 470 Ω instead of 68 kΩ and 100 kΩ.
+
+They tell it on `IO3` whether the mains supply works. But behind `D5` nothing else empties `C1`, and through 168 kΩ that would have
+taken some 45 seconds, when `C7` keeps the ESP32-C3 alive for 4 or 5. It came out when the firmware began to use the line. Now:
+
+| | `C1` alone | With another 1000 µF inside the HLK-5M05 |
+|---|---|---|
+| `IO3` is surely low (0.8 V) after | 0.2 s | 1.2 s |
+
+- **What is inside the HLK-5M05 is not known.** The second column is a guess on the high side. [`docs/bring-up.md`](../../../docs/bring-up.md) measures it.
+- **They take 6 mA, 31 mW together,** while there is mains.
+- **`check_netlist.py` refuses** other values.
+- **Only two values and the name on the board are new.** No copper, hole or place has changed.
 
 What changed in REV 1.2
 ------------------------
@@ -79,7 +96,7 @@ ordering and read against the figures of ST's application note AN4068, which had
 
 Also:
 
-- **`R29`/`R30`** tell the ESP32-C3 on `IO3` whether the mains supply works. The firmware does not use it yet.
+- **`R29`/`R30`** tell the ESP32-C3 on `IO3` whether the mains supply works. Up to REV 1.2 too slowly.
 - **`J2`** has `IO9` and `EN` as well: without them nothing could be written into the module.
 - **`J3` is gone.** It was the ST7580's JTAG, which ST keeps for itself; AN4068 leaves the pins open.
 - **`C17`'s footprint** was drawn for a case 5 mm wide. A real one is 8 mm.
@@ -596,7 +613,8 @@ The mains supply and the capacitor feed one 5V rail through Schottky diodes. `J4
   together with the mains.
 - **`C7`, the 1.5F supercapacitor**, charges through `R11` (100Ω) and
   discharges through `D7`. It keeps the ESP32-C3 alive for some 4 to 5
-  seconds, long enough to tell the Terminal that mains has gone. The
+  seconds, long enough to tell the Terminal that mains has gone, which it
+  learns from `R29`/`R30` (REV 1.3). The
   arithmetic is in docs/plc-adapter-power.md.
 - **`U5`, the MT3608 boost**, is a real KiCad library part, not a custom
   symbol. Values from its own datasheet: `VREF` = 0.6V and

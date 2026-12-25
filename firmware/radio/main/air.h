@@ -36,6 +36,7 @@ bool post(uint8_t what, const uint8_t *mac, int8_t strength, const void *data, s
 
 /* See struct gn_unit_host in ../../src/unit/unit.h. */
 void air_begin(bool adapter);
+void air_random(void *ctx, uint8_t *out, size_t len);
 void air_mesh_send(void *ctx, const uint8_t *data, size_t len);
 void air_link_send(void *ctx, const uint8_t *mac, const uint8_t *data, size_t len);
 void air_scan(void *ctx);
@@ -44,6 +45,8 @@ void air_leave(void *ctx);
 void air_listen(void *ctx, bool always);
 void air_serve(void *ctx, const char *name, const char *passphrase);
 void air_light(void *ctx, bool on);
+/* What the pin says, or in the emulator the street. */
+bool air_mains(bool pin);
 /* The modem's pin has changed: nothing to do, but the emulator cannot see it. */
 void air_pin(char which, bool low);
 

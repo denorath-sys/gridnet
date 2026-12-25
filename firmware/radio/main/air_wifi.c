@@ -243,3 +243,13 @@ void air_light(void *ctx, bool on)
 void air_pin(char which, bool low)
 {
 }
+
+void air_random(void *ctx, uint8_t *out, size_t len)
+{
+	esp_fill_random(out, len); /* real randomness, because the radio is on */
+}
+
+bool air_mains(bool pin)
+{
+	return pin;
+}

@@ -204,16 +204,17 @@ used twice gives away encrypted text ([`threat-model.md`](threat-model.md) D10).
 
 - **Link up: the Adapter works, the Terminal rests.** Its only neighbour is its Adapter, which advertises it on the wire and on the mesh like anything heard on another interface. The Terminal forwards nothing, and its radio can sleep between the access point's beacons.
 - **Link down: the Terminal turns the mesh on** and forwards for others like an Adapter does. To the rest of the network a node has gone silent and another can be heard. There is nothing to hand over and nothing to agree on, because the Terminal was a whole node all along.
+- **If mains fails, the Adapter says so.** A capacitor keeps it alive for some seconds more ([`plc-adapter-power.md`](plc-adapter-power.md)). It tells its Terminals, says goodbye on the mesh, and is gone.
 - **The link comes back** with the mains: the Terminal says goodbye on the mesh ([`routing.md`](routing.md) R11) and turns it off again.
 - **Away from home** is the same as an outage.
 
 How the two get to know each other, and what keeps others off the link, is in
 [`pairing.md`](pairing.md).
 
-**What tells them apart** ([`link.c`](../firmware/src/unit/link.c)) is whether the Adapter answers. The Terminal says two bytes to it every 5 s. The link
+**What tells them apart** ([`link.c`](../firmware/src/unit/link.c)) is what the Adapter says before it goes, and otherwise whether it answers. The Terminal says two bytes to it every 5 s. The link
 counts as up when it has worked for 3 s, and as down when it has not for 8 s. If the Wi-Fi association is lost, it stops at
 once; an Adapter that stays associated but says nothing for 17 s has hung, and the Terminal leaves it alone for a
-minute. It looks for its Adapters every 10 s.
+minute. An Adapter without mains says two other bytes, and the Terminal turns to the mesh at once and leaves that Adapter alone for 8 s. It looks for its Adapters every 10 s.
 
 **On the link** a packet travels without its CRC, directly in an Ethernet frame of type 0x88B5. There is no IP. Terminals
 that share an Adapter do not hear each other, so the Adapter passes what one of them sends to the others at once.

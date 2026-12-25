@@ -172,6 +172,16 @@ not go on.** Something is not what we calculated, and `GN_PLC_GAIN` in [`plc.h`]
 5. Look at it on the spectrum display (FFT): 220, 330 and 440 kHz should be far below 110 kHz, by our guess 40 dB or more. Write the numbers down. `PA_OUT` must not show any oscillation above 1 MHz, neither in a pause nor in a packet.
 6. Ten minutes of `s`: `chip below 70 C`, or at most `70 to 100`.
 
+### How long it lives without mains
+
+The bench supply at `J4` does not count as mains for the board, so this time it goes to `C1`, where the HLK-5M05 would put its 5 V. Nothing at `J4`.
+
+1. 5.0 V, limit 1 A, plus to the plus of `C1`, ground to `GND`. The bench program says `mains yes`. Leave it for ten minutes, for `C7` to fill.
+2. An oscilloscope or a voltmeter at the joint of `R29` and `R30`: 2.8 to 3.0 V.
+3. Pull the plus wire off. **The joint falls below 0.8 V, and the program says `mains no`, within 1.5 s**: that is `C1` with whatever is inside the HLK-5M05.
+4. **The program goes on for some 4 seconds more.** Count its lines, one a second. Write both times down. If it stops before it has said `mains no`,
+   the Terminal will have to find out by itself that the Adapter is gone, in some 11 s.
+
 ### Two Adapters on a wire
 
 Connect the `J1` of two boards with two wires, both on 5 V at `J4`. Type `s` on one: the other must count `good`, and its blue light flickers. Now
@@ -209,6 +219,7 @@ no converter at `J2`**: the Adapter runs the bench program by itself.
 | 5 | Now with `adapter.bin` and a paired Terminal. An hour of sending, then unplugged: how warm is the case, and `RV1` inside | `RV1` well below 85 °C |
 | 6 | The level between line and neutral at the socket **with the differential probe**, while the Adapter sends. An ordinary probe there puts mains on the oscilloscope's case | The same table as above, or less: the mains load it |
 | 7 | Two Adapters on the same transformer, each paired with a Terminal | Messages arrive |
+| 8 | Unplug one of them, and look at its Terminal | It turns to the mesh within two seconds, and what is written then arrives |
 
 An isolating transformer hides nothing that matters here, but the noise and the load of a real network come only at the wall socket. That is for later,
 after the review has said yes to the barrier, in one's own flat, and never unattended.

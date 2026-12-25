@@ -153,10 +153,18 @@ static void network_ends(int whose)
 	}
 }
 
+static void mains(struct unit *u, bool on)
+{
+	const uint8_t v = on;
+
+	tell(u->me, 'v', &v, 1, NULL, 0);
+}
+
 static void from_air(struct unit *u, const uint8_t *f, size_t len)
 {
 	const size_t name = 1 + strnlen((const char *)f + 1, len - 1) + 1; /* what is behind it */
 	uint16_t left;
+	uint32_t seed;
 	uint8_t mac[6] = {2, 0, 0, 0, 0, (uint8_t)u->me};
 
 	switch (f[0]) {
@@ -167,6 +175,13 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		u->joined = -1;
 		network_ends(u->me);
 		u->name[0] = 0;
+		do {
+			assert(getentropy(&seed, sizeof(seed)) == 0);
+		} while (!seed);
+		tell(u->me, 'r', &seed, sizeof(seed), NULL, 0);
+		if (f[0] == 'a') {
+			mains(u, true);
+		}
 		break;
 	case 'M':
 		on_mesh++;
@@ -605,6 +620,10 @@ static void letters(const char *how, int each, int pulls)
 		if (pulls > 0 && now() >= pull_at) {
 			struct unit *u = &unit[rand() % UNITS];
 
+			if (u->me >= HOMES && rand() % 4) { /* or the capacitor is empty */
+				mains(u, false);
+				pass(rand() % 4000);
+			}
 			unplug(u);
 			pass(rand() % 1500);
 			plug_in(u);
@@ -617,6 +636,8 @@ static void letters(const char *how, int each, int pulls)
 
 int main(int argc, char **argv)
 {
+	int64_t failed;
+
 	assert(argc == 3);
 	qemu = argv[1];
 	dir = argv[2];
@@ -656,10 +677,17 @@ int main(int argc, char **argv)
 	until_links(true);
 	assert(unit[0].joined == HOMES && unit[1].joined == HOMES + 1 && unit[HOMES].light && unit[HOMES + 1].light);
 	letters("through both Adapters", 5, 0);
+	for (int i = HOMES; i < UNITS; i++) { /* its capacitor lasts for some seconds */
+		mains(&unit[i], false);
+	}
+	failed = now();
+	until_links(false);
+	assert(now() - failed < 2000);
+	pass(3000);
 	for (int i = HOMES; i < UNITS; i++) {
+		assert(!unit[i].light && unit[i].starts == 1);
 		unplug(&unit[i]);
 	}
-	until_links(false);
 	letters("without mains", 5, 0);
 	for (int i = HOMES; i < UNITS; i++) {
 		plug_in(&unit[i]);

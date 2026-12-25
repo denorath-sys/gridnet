@@ -224,7 +224,18 @@ It runs a little longer below its 3 V. Earlier revisions of this document counte
 After an outage it takes `R11` some eight minutes to fill it again.
 
 Its job is not to keep the adapter running but to let the ESP32-C3 say over Wi-Fi that mains has gone. **`R29`/`R30` tell it, on `IO3`**: high as
-long as the HLK-5M05 works. The firmware does not use that yet, so for now the Terminal notices when the Wi-Fi stops.
+long as the HLK-5M05 works, and low 0.2 to some 1.2 seconds after it has stopped, when they have emptied `C1` and what is inside the module (since
+the board's REV 1.3; before, it would have taken longer than `C7` lasts).
+
+**What the firmware does then** ([`unit.c`](../firmware/src/unit/unit.c)), once the line has been low for 0.1 s:
+
+- It tells every Terminal in its Wi-Fi, up to five times in 1.2 s, and answers with the same whatever still comes. The Terminal turns to the mesh at once.
+- It says goodbye on the mesh, so that neighbours do not send through it any more.
+- It holds the modem in reset and puts its light out: the powerline is dead, and the capacitor lasts longer.
+- If mains is back before the capacitor is empty, it waits for 2 s and takes everything up again.
+
+An Adapter that has had no mains since it started, on the bench supply for instance, works as if it had. How long the capacitor really lasts, and whether the news
+gets out in time, can only be seen on a board ([`bring-up.md`](bring-up.md)).
 
 Consequences for the rest of the project
 -----------------------------------------

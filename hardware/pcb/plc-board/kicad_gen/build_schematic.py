@@ -23,7 +23,7 @@ PROJECT = "plc-board"
 
 def build() -> Schematic:
     lib_text = open("../gridnet_parts.kicad_sym", encoding="utf-8").read()
-    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.2")
+    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.3")
 
     # ------------------------------------------------------------------ #
     # Mains input + protection: docs/electrical-safety.md
@@ -122,9 +122,11 @@ def build() -> Schematic:
     sch.net(or_psu, "2", "PSU_5V")
     sch.net(or_psu, "1", "+5V")
     # Tells the ESP32-C3 whether mains is there: PSU_5V is ahead of D5, so the
-    # bench supply and the supercapacitor do not reach it. 5V -> 2.98V.
-    ac_top = sch.place("Device:R", "R", "68k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R29")
-    ac_bot = sch.place("Device:R", "R", "100k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R30")
+    # bench supply and the supercapacitor do not reach it. 5V -> 2.94V. The two
+    # also empty C1, and nothing else does: with 168k in all, up to REV 1.2, it
+    # would have taken 45 seconds, and C7 is good for 4 or 5.
+    ac_top = sch.place("Device:R", "R", "330R", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R29")
+    ac_bot = sch.place("Device:R", "R", "470R", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R30")
     sch.net(ac_top, "1", "PSU_5V")
     sch.net(ac_top, "2", "MAINS_OK")
     sch.net(ac_bot, "1", "MAINS_OK")

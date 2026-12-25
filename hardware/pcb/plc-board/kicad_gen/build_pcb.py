@@ -283,7 +283,7 @@ BOARD_TEXTS = (
     ("DANGER", 7.0, 65.8, 1.6),
     ("F1 = T1AH 250V", 18.6, 38.4, 1.0, 90),
     ("RV1 = TMOV20RP275E", 21.6, 12.6, 1.0, 90),
-    ("GRIDNET Adapter REV 1.2", 86.0, 71.5, 1.0),
+    ("GRIDNET Adapter REV 1.3", 86.0, 71.5, 1.0),
     ("TX", 75.2, 21.65, 0.8),   # J2, a name beside each pin
     ("RX", 75.2, 24.19, 0.8),
     ("GND", 74.8, 26.73, 0.8),
@@ -1539,8 +1539,8 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "C22": (90.25, 19.5, 90, "100nF"),      # U2 supply
     "C21": (92.25, 19.25, 90, "10uF"),      # U2 supply
     "R28": (86.0, 36.5, 0, "10k"),          # IO8 pull-up, for the download mode
-    "R29": (90.0, 38.3, 0, "68k"),          # mains sense divider
-    "R30": (90.0, 36.5, 0, "100k"),
+    "R29": (90.0, 38.3, 0, "330R"),         # mains sense divider
+    "R30": (90.0, 36.5, 0, "470R"),
 
     # --- Power tree, fed from U1's DC pads -------------------------------- #
     "U3": (57.42, 37.0, 0, "AMS1117-3.3"),   # 3V3, just above the plane split

@@ -52,6 +52,8 @@ struct gn_unit_host {
 	/* Our own network, from now on. */
 	void (*serve)(void *ctx, const char *name, const char *passphrase);
 	void (*light)(void *ctx, bool on);
+	/* Does the mains supply work? If it fails, the capacitor on the board is good for some seconds. */
+	bool (*mains)(void *ctx);
 	/* The powerline modem: see struct gn_plc_host. */
 	void (*modem_reset)(void *ctx, bool on);
 	void (*modem_request)(void *ctx, bool on);
@@ -85,6 +87,11 @@ struct gn_unit {
 			struct gn_stations stations;
 			bool open; /* can be paired with, until gn_adapter says otherwise */
 			bool lit;
+			/* GN_ON_BENCH: it has never had mains, so there is nothing to lose. */
+			enum { GN_ON_BENCH, GN_ON_MAINS, GN_ON_CAPACITOR } supply;
+			int64_t supply_at; /* since when the board says otherwise */
+			int64_t farewell_at;
+			uint8_t farewells;
 			int64_t light_at, silent_at;
 			struct gn_plc plc;
 			struct gn_air waiting; /* for the powerline */
