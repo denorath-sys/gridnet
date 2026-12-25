@@ -68,7 +68,7 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 101.3 KB of flash and 18.0 KB of RAM. That leaves 6.7 KB of flash beside
+**The rest fits the GD32VF103:** 102.7 KB of flash and 18.1 KB of RAM. That leaves 5.3 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -336,7 +336,7 @@ For the Terminal's main processor these are in [`firmware/terminal/src`](../firm
 the UARTs, the flash chip and the SD card, and our own for SPI, the display's pins, the clock chip and the watchdog. For the ESP32-C3 they are in
 [`firmware/radio/main`](../firmware/radio/main/).
 
-## Power Budget (REV 0.6)
+## Power Budget (REV 0.7)
 
 The Channel Layer figures in [`protocol.md`](protocol.md) (~58/260/138mA) describe the
 PLC Adapter's mains-powered channel-switching current, not the
@@ -371,11 +371,11 @@ exists yet to measure:
 | ESP32-C3 WiFi modem/light-sleep (wakes for the access point's beacons) | 8mA |
 | Display: OFF | 0mA |
 | Keyboard backlight: OFF | 0mA |
-| Misc (RTC, idle peripherals) | 3mA |
+| Misc (RTC, idle peripherals, and since REV 1.4 of the Main Board 0.6mA for its regulators) | 3mA |
 | **TOTAL** | **14mA** |
 
 Runtime, at 6600mAh and 3.7V ([`hardware/bom.md`](../hardware/bom.md)) and ~88% typical
-boost-converter efficiency (IP5306-class). The currents above are drawn at 5V, so it is the
+boost-converter efficiency. The currents above are drawn at 5V, so it is the
 energy that counts: 6.6Ah × 3.7V × 0.88 = 21.5Wh. Earlier revisions divided the mAh by the
 current as if both were at the same voltage, and came out a third too long.
 
@@ -387,9 +387,14 @@ current as if both were at the same voltage, and came out a third too long.
   time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
   together would do better, and need a common clock first.
 
-**Charging** takes some 15 hours: `U1` gives 0.5A (`R3` = 2kΩ). With the screen on, the
-Terminal takes about 0.55A from the battery, so on USB it holds out much longer but does not
-get full.
+**Charging** takes some 8 hours, also with the screen on: `U1` gives the battery 1A (`R3` = 1kΩ) and
+feeds the Terminal from the cable at the same time, which is 1.4A in all, or 1.5A at full brightness. A source that
+gives less charges more slowly. From a computer's 0.5A nearly nothing is left for the battery while the screen is on.
+
+**Switching off** is the main processor's job ([`power.c`](../firmware/src/machine/power.c)). The button, held down
+for 1.5 seconds, does it, and so does a battery below 3.3V for ten seconds without a cable. That leaves some 3%, so
+that the pack's own protection, the last stop, is not reached for months. From 10% on, the top line warns.
+The percentage comes from the voltage and is an estimate.
 
 A multi-day runtime figure is physically real for this battery — just only
 in the low-power standby/mesh-listening state, not with the screen on and

@@ -160,8 +160,12 @@ static void draw_bar(struct gn_ui *u)
 	if (unread) {
 		puts_at(u, put_number(u, 52, unread, 1), " NEW");
 	}
-	if (time) {
+	if (u->battery <= GN_LOW_BATTERY && !u->cable) {
+		puts_at(u, put_number(u, puts_at(u, 62, "BATTERY "), u->battery, 1), "%");
+	} else if (time) {
 		put_day(u, 62, gn_text_date(time), true);
+	}
+	if (time) {
 		put_hour(u, 74, gn_text_date(time));
 	}
 	line(u, 0, GN_LOOK_INVERSE);
@@ -499,6 +503,12 @@ static void draw_self(struct gn_ui *u)
 	labelled(u, y++, "On the way");
 	put_number(u, puts_at(u, VALUE, u->light[0] ? "day, brightness " : "night, brightness "), u->light[1 + u->light[0]], 1);
 	labelled(u, y++, "Display");
+	if (u->battery <= 100) {
+		puts_at(u, put_number(u, VALUE, u->battery, 1), u->cable ? "%, the cable is in" : "%");
+	} else {
+		puts_at(u, VALUE, "none");
+	}
+	labelled(u, y++, "Battery");
 	empty(u, y);
 }
 
@@ -1540,6 +1550,13 @@ void gn_ui_trouble(struct gn_ui *u, bool trouble)
 	u->draw |= FOOT;
 }
 
+void gn_ui_power(struct gn_ui *u, uint8_t percent, bool cable)
+{
+	u->battery = percent;
+	u->cable = cable;
+	u->draw |= u->view == SELF ? BAR | BODY : BAR;
+}
+
 static void ask(struct gn_ui *u, int64_t now)
 {
 	const uint16_t what = (uint16_t)(u->want & -u->want);
@@ -1598,6 +1615,7 @@ void gn_ui_init(struct gn_ui *u, const struct gn_ui_host *host, struct gn_archiv
 void gn_ui_redraw(struct gn_ui *u)
 {
 	u->host.light(u->host.ctx, u->light[0], u->light[1 + u->light[0]]);
+	u->battery = UINT8_MAX;
 	u->draw = ALL;
 	memset(u->row, ' ', sizeof(u->row));
 }

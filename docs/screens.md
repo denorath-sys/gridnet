@@ -67,6 +67,10 @@ A new Terminal asks for an address and does nothing else until it has one.
 
 ![The code](screens/7-code.png)
 
+The battery's percentage is an estimate from its voltage. From 10% on, the top line shows it in
+place of the date. **Holding the button at the left for 1.5 seconds switches the Terminal off** when it
+is let go, and it switches itself off when the battery is empty.
+
 Pairing is described in [`pairing.md`](pairing.md). The strongest signal comes first. If
 somebody uses the Adapter already, the Terminal asks whether they may go on.
 

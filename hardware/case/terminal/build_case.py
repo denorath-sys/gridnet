@@ -92,10 +92,10 @@ def board(name):
             return x + px * math.cos(a) + py * math.sin(a), y - px * math.sin(a) + py * math.cos(a)
 
         pts = []
-        for kind, body in re.findall(r"\n\t\t\(fp_(line|rect|arc|circle)(.*?)\n\t\t\)", block, re.S):
+        for kind, body in re.findall(r"\n\t\t\(fp_(line|rect|arc|circle|poly)(.*?)\n\t\t\)", block, re.S):
             if not re.search(r'\(layer "[FB]\.Fab"\)', body):
                 continue
-            p = [tuple(map(float, q)) for q in re.findall(r"\((?:start|mid|end|center) ([-\d.]+) ([-\d.]+)\)", body)]
+            p = [tuple(map(float, q)) for q in re.findall(r"\((?:start|mid|end|center|xy) ([-\d.]+) ([-\d.]+)\)", body)]
             if kind == "circle":
                 r = math.dist(*p)
                 p = [(p[0][0] + r * i, p[0][1] + r * j) for i in (-1, 1) for j in (-1, 1)]

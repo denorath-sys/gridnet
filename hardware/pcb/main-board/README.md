@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 1.3 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.4 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -18,7 +18,11 @@ layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
 
-REV 1.3 turns the USB-C and microSD sockets round and adds four holes for
+REV 1.4 has another power supply: it charges with 1A instead of 0.5A, also
+while the Terminal is in use, and no longer switches itself off in standby.
+See "The charger and the 5V". Routed again.
+
+REV 1.3 turned the USB-C and microSD sockets round and adds four holes for
 screws. Neither could have been used before. See "The sockets faced
 inwards". The circuit is the same; the board was routed again.
 
@@ -180,6 +184,68 @@ the chips, 6mm for `C14`.
 
 Read for this: IP5306 V1.10, PAM8403 DS36439 Rev. 2-3, MCP73831 DS20001984G,
 AMS1117 (Advanced Monolithic Systems).
+
+The two tables are as they were in REV 1.0. `U1` to `U4` and most of what is
+around them have changed since: see the next section.
+
+The charger and the 5V
+----------------------
+
+Until REV 1.3 an MCP73831 charged the cell with 0.5A, and an IP5306, a chip
+for power banks, made 5V from it. Two things were wrong with that.
+
+- **It could not stay on.** The IP5306 switches its output off when less than
+  45mA flow for 32 seconds. With the screen dark the Terminal takes some 14mA,
+  so after half a minute of standby it would have been dead, and no message
+  would have arrived.
+- **It hardly charged while in use.** The Terminal hung on the cell, so its
+  0.55A came out of the 0.5A of the charger. Switched off, a full charge took
+  some 15 hours.
+
+| Part | What it does | Set by |
+|---|---|---|
+| `U1` MCP73871-2CC | Feeds the Terminal from the cable, and gives the cell what is left over, 1A at most. Without a cable the Terminal runs from the cell, without a gap | `R3` 1k: 1000V / 1k = 1A. The pack's maker recommends no more. `R14` 5.1k: the charge ends below 0.2A |
+| `U2` TPS61023 | 5V from the cell, always on. It takes some 0.1mA itself | `R28`, `R29`: 0.595V x 8.5 = 5.06V |
+| `U3`, `U4` LDL1117S33 | 3.3V. The AMS1117 has the same pins, but takes some 5mA for itself, each: more than half as much again as all of the standby | Ceramic capacitors are right for it (`C14`, `C15`) |
+
+**From the cable** `U1` takes 1.8A at most. A weak source or a long thin cable
+lets the voltage sag; below 4.55V (`R26`, `R27`) `U1` takes less for the cell
+instead of pulling the source down. It does not ask the source how much it may
+take: neither the resistors in the USB-C plug nor the computer at the other
+end. So it can take more than the 0.5A a computer's socket promises, which may then
+switch off. A charger for 1.5A or more is the right one.
+
+**The time limit** of `U1` is off (`TE`): the longest there is, 6 or 8 hours, is
+too short for this pack. The pack's own circuit protects it as well. It has no
+thermistor, so `R25` stands in for one: `U1` does not know how warm the cells
+are. **Heat:** `U1` is a linear charger. At 1A and a cell of 3.7V it turns
+1.3W into heat, and at 110°C inside it lowers the current by itself.
+
+**On and off.** `SW1` lifts `U2`'s `EN` through `D3`. Once there are 5V, `R30`
+and `R31` hold it: no processor is needed for that, so neither a crash nor an
+empty chip switches the Terminal off, and nothing has to be written into a new
+board before it stays on. The MCU reads the button at `PA11` (`PWR_KEY`) and
+switches off by pulling `EN` low at `PA12` (`PWR_OFF`), which takes effect when
+the button is let go. When the 5V fall, the MCU lets go of that line at some
+2.2V. `EN` then has 0.6V, and `U2` needs 0.9V or more to start again. A board
+without firmware can only be switched off by taking its supply away.
+
+**What the MCU sees:** half of the cell's voltage at `PA3` (`BATT_SENSE`), and
+half of the cable's at `PB0` (`VBUS_SENSE`). `U1`'s own output for that (`~PG`)
+is not used: its pull-up would feed the cable's line backwards.
+
+**The lights:** `D1` amber, it charges. `D2` green, full. Both: a fault.
+
+**The layout.** `U1` stands where the cable's current from below and the cell's
+from the upper right meet, `U2` with its inductor above it. The tracks
+that carry more than an ampere, and those of the switching loop, are drawn by
+`POWER_TRACKS` in `build_pcb.py`, not by the router: 1.2mm to 1.6mm wide, and
+0.25mm only for the last millimetre to `U1`'s pins, always at two of them side by
+side. Freerouting 2.2.4 hangs when it finds tracks on the board, so it gets
+them as areas to keep out of.
+
+Read for this: MCP73871 DS20002090E, TPS61023 SLVSF14B, LDL1117 DS12022 Rev 7,
+IP5306 V1.10.
 
 The ESP32-C3's reset line
 -------------------------
@@ -396,7 +462,7 @@ drawings ([Molex SD-104031-001](https://www.lcsc.com/product-detail/C585350.html
 Now everything that is reached from outside is at the left edge: `SW1`, which
 became a button pressed from the side (PTS645VL39-2 LFS), `J1`, `J5`, and the
 lights `D1` and `D2`. `J2` moved to the place of the old `SW1`, beside the
-IP5306's battery capacitors, and `J6` to the right. `H1`-`H4` take M3 screws.
+battery's part of the supply, and `J6` to the right. `H1`-`H4` take M3 screws.
 `J9`, `J10` and `J11` get angled pins, soldered so that they point out over
 the board's edge. `J2` has `+` and `-` printed beside it, as battery cables
 are sold both ways round.
@@ -409,6 +475,9 @@ to 114mm.
 
 The IP5306 switching loop
 --------------------------
+
+(REV 0.7. The chip is gone since REV 1.4, see "The charger and the 5V"; what
+follows is why its successor stands where it does.)
 
 Independent of the drift above: even under the *intended* refdes
 mapping, the inductor commit put `L1`, the RC network and the VOUT
@@ -451,17 +520,10 @@ Sizing is IPC-2221's external-layer curve at 1oz copper and a 10°C rise:
 
 | Class | Nets | Width | Why |
 |---|---|---|---|
-| `Power_Batt` | `/VBATT`, `/IP5306_SW` | 0.8mm | The board draws up to 455mA at 5V (docs/firmware-arch.md), ~700mA battery-side, ~0.9A peak with boost ripple, plus the MCP73831's 450mA charge current on the same net. Sized towards the IP5306's own 2.4A rating instead: 0.8mm carries 2.03A at 10°C and the full 2.4A at roughly 15°C |
-| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 455mA system with the display at full brightness, plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 1A design maximum |
+| `Power_Batt` | `/VBATT`, `/VSYS`, `/BOOST_SW` | 0.3mm | Only what branches off to measure or to switch. The current itself flows in `POWER_TRACKS`: up to 1.8A, 1.2mm and more |
+| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 455mA system with the display at full brightness, plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 1A design maximum. From the socket to `U1`, `VBUS` is in `POWER_TRACKS`, too |
 | `Power_3V3` | `/+3V3_MCU`, `/+3V3_RF` | 0.3mm | The widest that still leaves an LQFP-48 pad with 0.2mm clearance |
 | (default) | `GND`, signals | 0.2mm | see below |
-
-**Why the battery class is not 1.0mm** (the exact 2.4A/10°C width): `U2`
-is an SOP-8 type whose pads are only 0.60mm across the trace direction. A
-1.0mm trace would have to neck down at both ends of the shortest and
-most critical segment on the net. At 0.8mm, Freerouting necks to 0.601mm
-for the last 1.4mm into the pad and runs full width everywhere else,
-which is the right answer.
 
 **Why GND has no class, and the 3V3 rails only 0.3mm** (since REV 1.0; none
 before). GND's current
@@ -530,14 +592,15 @@ Real, verified KiCad library parts — pin data came directly from KiCad's
 own bundled symbol libraries, copied programmatically (not retyped), so
 these carry the same confidence as any normal KiCad design:
 
-- `Regulator_Linear:AMS1117-3.3` (both LDO rails)
+- `Regulator_Linear:AMS1117-3.3`, relabeled `LDL1117S33` (both 3.3V rails): the
+  same pins, by ST's data sheet
 - `Memory_Flash:W25Q32JVSS`, relabeled `W25Q64JVSSIQ` — the whole W25Qxx
   family shares one SOIC-8 pinout across densities (Winbond datasheet
   convention), so the pin assignment is correct even though the symbol's
   base name doesn't match the BOM part number
 - `Timer_RTC:DS3231M`, substituted for the BOM's `DS3231SN` — see
   "Design assumptions" below
-- `Battery_Management:MCP73831-2-OT`
+- `Battery_Management:MCP73871`
 - `Amplifier_Audio:PAM8403D`
 - `Transistor_FET:BSS138`. It was a 2N7002 at first, which may need 2.5V at
   the gate only to begin to conduct, and `PB5` gives 3.3V. The BSS138 begins
@@ -557,7 +620,8 @@ three had wrong pin numbers and have been corrected in
 | `23LC1024` | Verified | Checked against Microchip's real 23A1024/23LC1024 datasheet (DS20005142C) — all 8 pins were already correct, no changes needed |
 | `GD32VF103CBT6` | Verified, was wrong | Checked against GigaDevice's real GD32VF103 datasheet (Rev1.6), Figure 2-4 "GD32VF103Cx LQFP48 pinouts" — **35 of 48 pins (14-48) were numbered wrong** and have been corrected; see below |
 | `ESP32-C3-MINI-1U` | Verified, was wrong | Checked against Espressif's real datasheet (v2.2) Table 3-1 — **nearly all pin numbers were wrong** (the symbol had numbered its 19 signal pins 1-19 sequentially; the real module is 53 pins with GND/NC scattered through that range) and have been corrected; the placeholder WROOM-02U footprint has also since been replaced with the real MINI-1U footprint, see "Real ESP32-C3-MINI-1U footprint" below |
-| `IP5306` | Verified, was wrong | Checked against Injoinic's real IP5306 datasheet (V1.3) — **all 8 pins were numbered wrong**, `LED3` and `SW` were missing from the symbol entirely, and two `GND` pins were invented that don't exist (the real part's only ground is the exposed PowerPAD); corrected, see below |
+| `TPS61023` | Verified | All 6 pins by Texas Instruments' data sheet. Its footprint is KiCad's SOT-563 with pads 0.3mm wide, as the maker draws them, instead of 0.35mm, which would leave less than our 0.2mm between them |
+| `IP5306` (until REV 1.3) | Verified, was wrong | Checked against Injoinic's real IP5306 datasheet (V1.3) — **all 8 pins were numbered wrong**, `LED3` and `SW` were missing from the symbol entirely, and two `GND` pins were invented that don't exist (the real part's only ground is the exposed PowerPAD); corrected, see below |
 
 Datasheet verification results
 -------------------------------
@@ -697,19 +761,11 @@ spell out)
   DS3231SN, the footprint/ordering part number differs but the schematic
   pinout is unaffected (compatible pin function set).
 - **USB D+/D- routed to the ESP32-C3's native USB (IO18/IO19), not the
-  MCU.** The GD32VF103 has a USB port of its own (`PA11`/`PA12`), left
-  unused here, so DFU-over-USB (per
+  MCU.** The GD32VF103 has a USB port of its own (`PA11`/`PA12`), whose
+  pins serve the power button here, so DFU-over-USB (per
   docs/firmware-arch.md) has to come through the ESP32-C3 module instead.
   This is a design assumption, not a documented requirement — confirm it
   matches the intended firmware update path before relying on it.
-- **IP5306 VIN left unconnected; MCP73831 handles charging instead.**
-  IP5306 is a combined boost + charge-management IC, but this design uses
-  it only for its 5V boost path (BAT -> VOUT) and handles Li-ion charging
-  separately with a dedicated MCP73831. IP5306's own charge-input pin
-  (VIN) is marked `no_connect` rather than wired to VBUS, to avoid two
-  charge controllers fighting over the same battery. The boost path
-  itself runs through `L1`, a 1uH inductor on `SW` shared with the
-  charger — see "IP5306 boost inductor" above.
 - **Mono audio.** PAM8403D is a stereo amplifier, but hardware/bom.md
   specs one 1W/8Ω speaker. INL gets the
   filtered PWM node, and only the left channel output (LOUT+/LOUT-) is
@@ -723,8 +779,8 @@ spell out)
 Net plan (high level)
 ----------------------
 
-- **Power:** VBUS (from USB-C) -> MCP73831 -> VBATT (battery) -> IP5306
-  boost -> +5V -> two AMS1117-3.3 rails: +3V3_MCU (MCU + all digital
+- **Power:** VBUS (from USB-C) and VBATT (battery) -> MCP73871 -> VSYS ->
+  TPS61023 boost -> +5V -> two LDL1117S33 rails: +3V3_MCU (MCU + all digital
   logic) and +3V3_RF (ESP32-C3 module, kept separate for RF supply
   cleanliness).
 - **MCU (GD32VF103CBT6):** 8MHz crystal on OSC_IN/OSC_OUT, NRST with pull-up
@@ -770,13 +826,13 @@ IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
 connectors, and adding the reset line): **499 violations, 0 errors.**
 REV 1.0 adds 29 parts and their share of the first two kinds: 678. REV 1.1
-adds 9 more: 738. REV 1.2, with two more 5V symbols: now **741**.
+adds 9 more: 738. REV 1.2, with two more 5V symbols: 741. REV 1.4: now **873**.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
-- `endpoint_off_grid` (531) — cosmetic, wire/pin endpoints not snapped to
+- `endpoint_off_grid` (623) — cosmetic, wire/pin endpoints not snapped to
   KiCad's visual grid
-- `lib_symbol_issues` (206) — artifact of validating without this
+- `lib_symbol_issues` (245) — artifact of validating without this
   environment's full symbol-library table registered
 - `pin_to_pin` (4) — intentional: each SPI flash/SRAM's `~WP`/`~HOLD` pins
   are tied directly to its own VCC pin (both real, both correct — not a
@@ -993,10 +1049,9 @@ PCB placement notes
 What's not done yet
 --------------------
 
-- **The IP5306 switches itself off** when its output gives less than 45mA for
-  32 seconds. The Terminal draws more while it is awake (355mA in
-  `docs/firmware-arch.md`), but a sleep mode would go below that and lose
-  power. It has to be settled before there is one.
+- **The power supply of REV 1.4 has only been calculated.** What to measure on
+  the first board is in [`docs/bring-up.md`](../../../docs/bring-up.md): the charging current, how warm
+  `U1` gets in the closed case, and that it switches off and stays off.
 - **The PAM8403 is "not recommended for new design"**; its maker names the
   PAM8406. Still easy to buy, but worth a look before a production run.
 

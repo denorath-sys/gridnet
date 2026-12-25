@@ -19,8 +19,8 @@ def build() -> Schematic:
     sch = Schematic("GRIDNET Main Board", lib_text, project_name=PROJECT)
 
     # ------------------------------------------------------------------ #
-    # Power tree: USB-C -> MCP73831 charger -> battery -> IP5306 boost
-    # -> two AMS1117-3.3 rails (MCU/logic, RF)
+    # Power tree: USB-C and battery -> MCP73871 charger and power path -> TPS61023 boost
+    # -> two 3.3V rails (MCU/logic, RF)
     # ------------------------------------------------------------------ #
 
     usb = sch.place(
@@ -58,86 +58,92 @@ def build() -> Schematic:
     sch.net(cc2, "1", "CC2")
     sch.power_pin(cc2, "2", "GND")
 
-    charger = sch.place("gridnet_parts:MCP73831-2-OT", "U", "MCP73831-2-OT", 70, 45, ref="U1")
-    sch.power_pin(charger, "4", "VBUS")
-    sch.power_pin(charger, "2", "GND")
-    sch.net(charger, "3", "VBATT")
-    # 2k sets ~450mA charge current -- confirm against target cell C-rate (see README.md)
-    prog_r = sch.place("Device:R", "R", "2k", 70, 65, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R3")
-    sch.net(charger, "5", "CHG_PROG")
-    sch.net(prog_r, "1", "CHG_PROG")
+    # The charger also decides what the Terminal runs on: with a cable in, OUT comes from
+    # the cable and the cell gets what is left over; without one, OUT comes from the cell.
+    # The older arrangement hung the Terminal on the cell itself, so that its current was
+    # taken out of the charging current.
+    charger = sch.place("gridnet_parts:MCP73871", "U", "MCP73871-2CC", 70, 45, ref="U1")
+    for pin in ("18", "19"):  # IN
+        sch.power_pin(charger, pin, "VBUS")
+    for pin in ("10", "11", "21"):
+        sch.power_pin(charger, pin, "GND")
+    for pin in ("1", "20"):
+        sch.net(charger, pin, "VSYS")
+    for pin in ("14", "15", "16"):  # 16 only measures
+        sch.net(charger, pin, "VBATT")
+    # SEL high: up to 1.65A from the cable. PROG2 counts only with SEL low (it is then the
+    # 500mA limit). CE high: charge. TE high: no time limit, because the longest one there
+    # is, 6 or 8 hours, is shorter than one charge of this cell; the end is at R14's current.
+    for pin in ("3", "4", "9", "17"):
+        sch.power_pin(charger, pin, "VBUS")
+    sch.net(charger, "2", "CHG_VPCC")
+    sch.net(charger, "5", "CHG_THERM")
+    sch.net(charger, "12", "CHG_PROG3")
+    sch.net(charger, "13", "CHG_PROG1")
+    prog_r = sch.place("Device:R", "R", "1k", 100, 35, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R3")
+    sch.net(prog_r, "1", "CHG_PROG1")  # 1000V / 1k = 1A, what the cell's maker recommends
     sch.power_pin(prog_r, "2", "GND")
     chg_led = sch.place("Device:LED", "D", "LED (amber)", 90, 45, footprint_override="LED_SMD:LED_0603_1608Metric", ref="D1")
     chg_led_r = sch.place("Device:R", "R", "1k", 90, 55, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R4")
-    # STAT pulls low while charging, so the LED's cathode goes there.
-    sch.net(charger, "1", "CHG_STAT")
+    # The chip pulls STAT1 low while it charges and STAT2 low when the cell is full, so
+    # the lights' cathodes go there. Both alight: a fault.
+    sch.net(charger, "8", "CHG_STAT")
     sch.net(chg_led, "1", "CHG_STAT")
     sch.net(chg_led, "2", "CHG_LED_R")
     sch.net(chg_led_r, "2", "CHG_LED_R")
     sch.power_pin(chg_led_r, "1", "VBUS")
+    full_led = sch.place("Device:LED", "D", "LED (green)", 110, 105, footprint_override="LED_SMD:LED_0603_1608Metric", ref="D2")
+    full_led_r = sch.place("Device:R", "R", "1k", 110, 115, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R5")
+    sch.net(charger, "7", "CHG_FULL")
+    sch.net(full_led, "1", "CHG_FULL")
+    sch.net(full_led, "2", "FULL_LED_R")
+    sch.net(full_led_r, "2", "FULL_LED_R")
+    sch.power_pin(full_led_r, "1", "VBUS")
 
     battery = sch.place(
         "Connector_Generic:Conn_01x02", "J", "BATTERY_1S", 30, 90,
         footprint_override="Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical",
         ref="J2",
     )
-    sch.net(battery, "1", "VBATT")  # driven by U1 (MCP73831) pin 3, VBAT (power_out) -- no flag needed
+    sch.net(battery, "1", "VBATT")  # driven by U1, VBAT (power_out) -- no flag needed
     sch.power_pin(battery, "2", "GND")
 
-    boost = sch.place("gridnet_parts:IP5306", "U", "IP5306", 70, 90, ref="U2")
-    sch.net(boost, "6", "VBATT")  # BAT pin -- pin 1 (VIN) unused, see README.md
-    sch.power_pin(boost, "9", "GND")  # exposed PowerPAD -- the part's only ground, see README.md
-    sch.power_pin(boost, "8", "+5V")
-    # Boost/charge inductor -- per the IP5306 datasheet's own "Typical
-    # Application Schematic" (Figure 7): a single 1uH inductor bridges SW
-    # (pin 7) to BAT (pin 6), shared between the buck charger and the boost
-    # discharger. Without it the boost path (BAT -> VOUT) cannot function --
-    # see README.md.
+    # The boost to 5V. It never switches itself off, unlike the power-bank chip that was
+    # here (see README.md): with the screen dark the Terminal takes too little for such a
+    # chip to believe that it is still there.
+    boost = sch.place("gridnet_parts:TPS61023", "U", "TPS61023", 70, 90, ref="U2")
     boost_l = sch.place("Device:L", "L", "1uH", 55, 100, footprint_override="Inductor_SMD:L_6.3x6.3_H3", ref="L1")
-    sch.net(boost, "7", "IP5306_SW")
-    sch.net(boost_l, "1", "IP5306_SW")
-    sch.net(boost_l, "2", "VBATT")
-    # R4 and C7 of the datasheet's Figure 7: they damp the battery side of the
-    # inductor. They belong on BAT. On SW, where they were until REV 1.0, the
-    # resistor would take the whole switching voltage and burn up.
-    snub_r = sch.place("Device:R", "R", "2R", 45, 95, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R14")
-    snub_c = sch.place("Device:C", "C", "10uF", 45, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C4")
-    sch.net(snub_r, "1", "VBATT")
-    sch.net(snub_r, "2", "SNUBBER_MID")
-    sch.net(snub_c, "1", "SNUBBER_MID")
-    sch.power_pin(snub_c, "2", "GND")
-    # Figure 7's three 22uF on VOUT are C5, C7 and C8; see the capacitor table
-    # at the end for the other two.
+    sch.net(boost, "3", "VSYS")
+    sch.net(boost, "5", "BOOST_SW")
+    sch.net(boost_l, "1", "BOOST_SW")
+    sch.net(boost_l, "2", "VSYS")
+    sch.power_pin(boost, "4", "GND")
+    sch.power_pin(boost, "6", "+5V")
+    sch.net(boost, "1", "BOOST_FB")  # 0.595V x (1 + R28 / R29) = 5.06V
+    sch.net(boost, "2", "BOOST_EN")
     vout_c = sch.place("Device:C", "C", "22uF", 80, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C5")
     sch.power_pin(vout_c, "1", "+5V")
     sch.power_pin(vout_c, "2", "GND")
+    ff_c = sch.place("Device:C", "C", "220pF", 45, 105, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C4")
+    sch.power_pin(ff_c, "1", "+5V")
+    sch.net(ff_c, "2", "BOOST_FB")
+    # On: SW1 lifts BOOST_EN through D3, and once there are 5V, R30 and R31 hold it by
+    # themselves. No processor is needed for that, so a crash, a reset or an empty chip
+    # does not switch the Terminal off. Off: the MCU sees the key (PWR_KEY) held down and
+    # pulls BOOST_EN low (PWR_OFF) through R34.
     key_sw = sch.place("Switch:SW_Push", "SW", "PWR_KEY", 90, 90, footprint_override="Button_Switch_THT:SW_Tactile_SPST_Angled_PTS645Vx39-2LFS", ref="SW1")
-    sch.net(boost, "5", "PWR_KEY")
-    # Figure 7's R1. KEY also drives a torch LED, so it is not to be shorted
-    # straight to ground.
-    key_r = sch.place("Device:R", "R", "10k", 90, 75, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R17")
-    sch.net(key_r, "1", "PWR_KEY")
-    sch.net(key_r, "2", "PWR_KEY_SW")
     sch.net(key_sw, "1", "PWR_KEY_SW")
-    sch.power_pin(key_sw, "2", "GND")
-    # The datasheet's one-LED arrangement: LED1 drives the LED towards ground,
-    # and LED2 and LED3 on BAT tell the chip that there is only one.
-    sch.net(boost, "3", "VBATT")
-    sch.net(boost, "4", "VBATT")
-    batt_led1 = sch.place("Device:LED", "D", "LED (amber)", 95, 100, footprint_override="LED_SMD:LED_0603_1608Metric", ref="D2")
-    sch.net(boost, "2", "BATT_LED1")
-    sch.net(batt_led1, "2", "BATT_LED1")
-    batt_led1_r = sch.place("Device:R", "R", "1k", 95, 110, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R5")
-    sch.net(batt_led1, "1", "BATT_LED1_R")
-    sch.net(batt_led1_r, "2", "BATT_LED1_R")
-    sch.power_pin(batt_led1_r, "1", "GND")
+    sch.net(key_sw, "2", "PWR_KEY_ON")
+    key_d = sch.place("Device:D", "D", "1N4148W", 90, 75, footprint_override="Diode_SMD:D_SOD-123", ref="D3")
+    sch.net(key_d, "2", "PWR_KEY_ON")
+    sch.net(key_d, "1", "BOOST_EN")
 
-    ldo_mcu = sch.place("gridnet_parts:AMS1117-3.3", "U", "AMS1117-3.3", 120, 55, ref="U3")
+    ldo_mcu = sch.place("gridnet_parts:LDL1117S33", "U", "LDL1117S33", 120, 55, ref="U3")
     sch.power_pin(ldo_mcu, "3", "+5V")
     sch.power_pin(ldo_mcu, "1", "GND")
     sch.net(ldo_mcu, "2", "+3V3_MCU")
 
-    ldo_rf = sch.place("gridnet_parts:AMS1117-3.3", "U", "AMS1117-3.3", 120, 90, ref="U4")
+    ldo_rf = sch.place("gridnet_parts:LDL1117S33", "U", "LDL1117S33", 120, 90, ref="U4")
     sch.power_pin(ldo_rf, "3", "+5V")
     sch.power_pin(ldo_rf, "1", "GND")
     sch.net(ldo_rf, "2", "+3V3_RF")
@@ -443,25 +449,22 @@ def build() -> Schematic:
     # ------------------------------------------------------------------ #
     # Supply capacitors. Each one belongs beside the pin named here; the
     # places are in build_pcb.py. Values are from the parts' datasheets where
-    # those give one (IP5306, MCP73831, AMS1117, PAM8403), else the usual
+    # those give one (TPS61023, MCP73871, LDL1117, PAM8403), else the usual
     # 100nF per supply pin and 10uF per rail.
     # ------------------------------------------------------------------ #
 
     C0603 = "Capacitor_SMD:C_0603_1608Metric"
     C0805 = "Capacitor_SMD:C_0805_2012Metric"
-    TANT_B = "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B"
     supply_caps = [
         ("C7", "22uF", "+5V", C0805),       # U2 VOUT
         ("C8", "22uF", "+5V", C0805),       # U2 VOUT
-        ("C9", "22uF", "VBATT", C0805),     # U2 BAT
-        ("C10", "4.7uF", "VBUS", C0603),    # U1 VDD
+        ("C9", "22uF", "VSYS", C0805),      # U2 VIN
+        ("C10", "4.7uF", "VBUS", C0603),    # U1 IN
         ("C11", "4.7uF", "VBATT", C0603),   # U1 VBAT
         ("C12", "10uF", "+5V", C0805),      # U3 input
         ("C13", "10uF", "+5V", C0805),      # U4 input
-        # The AMS1117 needs its output capacitor to be stable, and asks for a
-        # tantalum one: a ceramic has too little series resistance.
-        ("C14", "22uF 10V tantalum", "+3V3_MCU", TANT_B),  # U3 output
-        ("C15", "22uF 10V tantalum", "+3V3_RF", TANT_B),   # U4 output
+        ("C14", "22uF", "+3V3_MCU", C0805),   # U3 output
+        ("C15", "22uF", "+3V3_RF", C0805),    # U4 output
         ("C16", "100nF", "+3V3_MCU", C0603),  # U5 pins 48 and 1
         ("C17", "100nF", "+3V3_MCU", C0603),  # U5 pin 9, VDDA
         ("C18", "100nF", "+3V3_MCU", C0603),  # U5 pin 24
@@ -480,10 +483,12 @@ def build() -> Schematic:
         ("C32", "22uF", "+5V", C0805),        # U10
         ("C33", "10uF", "+5V", C0805),        # J9, the display
         ("C34", "100nF", "NRST", C0603),      # U5 reset pin, against glitches
+        ("C35", "100nF", "BOOST_EN", C0603),  # U2, against glitches
+        ("C36", "100nF", "BATT_SENSE", C0603),  # U5 pin 13
+        ("C37", "4.7uF", "VSYS", C0603),      # U1 OUT
     ]
     for i, (ref, value, net, footprint) in enumerate(supply_caps):
-        symbol = "Device:C_Polarized" if footprint == TANT_B else "Device:C"
-        cap = sch.place(symbol, "C", value, 60 + 20 * (i % 14), 260 + 40 * (i // 14), footprint_override=footprint, ref=ref)
+        cap = sch.place("Device:C", "C", value, 60 + 20 * (i % 14), 260 + 40 * (i // 14), footprint_override=footprint, ref=ref)
         if net in ("+5V", "VBUS"):
             sch.power_pin(cap, "1", net)
         else:
@@ -530,14 +535,52 @@ def build() -> Schematic:
     sch.power_pin(esd, "5", "VBUS")
 
     # ------------------------------------------------------------------ #
+    # Resistors of the charger, the boost and the power key
+    # ------------------------------------------------------------------ #
+
+    power_rs = [
+        ("R14", "5.1k", "CHG_PROG3", "GND"),   # the charge ends at 1000V / 5.1k = 196mA
+        ("R17", "1k", "VSYS", "PWR_KEY_SW"),   # spares SW1 the rush into C35
+        ("R25", "10k", "CHG_THERM", "GND"),    # in place of a thermistor: the pack has none
+        # A cable or a charger that gives too little lets VBUS sag. Below 1.23V x 3.7 =
+        # 4.55V the chip takes less for the cell instead of pulling the source down.
+        ("R26", "270k", "VBUS", "CHG_VPCC"),
+        ("R27", "100k", "CHG_VPCC", "GND"),
+        ("R28", "750k", "+5V", "BOOST_FB"),
+        ("R29", "100k", "BOOST_FB", "GND"),
+        # 0.27 of the 5V: 1.37V, above the 1.2V U2 asks for. While the 5V fall, the MCU lets
+        # go of PWR_OFF at some 2.2V; 0.6V no longer switch U2 on again (0.9V would).
+        ("R30", "270k", "+5V", "BOOST_EN"),
+        ("R31", "100k", "BOOST_EN", "GND"),
+        ("R32", "10k", "PWR_KEY_ON", "GND"),
+        ("R33", "10k", "PWR_KEY_ON", "PWR_KEY"),  # limits what flows into an MCU without supply
+        ("R34", "10k", "BOOST_EN", "PWR_OFF"),    # the same
+        ("R35", "200k", "VBATT", "BATT_SENSE"),
+        ("R36", "200k", "BATT_SENSE", "GND"),
+        ("R37", "200k", "VBUS", "VBUS_SENSE"),
+        ("R38", "200k", "VBUS_SENSE", "GND"),
+    ]
+    for i, (ref, value, one, two) in enumerate(power_rs):
+        part = sch.place("Device:R", "R", value, 260 + 20 * (i % 8), 350 + 25 * (i // 8), footprint_override=R0603, ref=ref)
+        for pin, net in (("1", one), ("2", two)):
+            if net in ("GND", "+5V", "VBUS"):
+                sch.power_pin(part, pin, net)
+            else:
+                sch.net(part, pin, net)
+    sch.net(mcu, "13", "BATT_SENSE")  # PA3, ADC channel 3
+    sch.net(mcu, "18", "VBUS_SENSE")  # PB0
+    sch.net(mcu, "32", "PWR_KEY")     # PA11
+    sch.net(mcu, "33", "PWR_OFF")     # PA12
+
+    # ------------------------------------------------------------------ #
     # Explicitly-unused pins -- extra MCU GPIOs and peripheral features this
     # design doesn't wire up (yet). Marked no_connect rather than left
     # dangling, so ERC's pin_not_connected check reflects "intentionally
     # unused" instead of "might be a wiring bug".
     # ------------------------------------------------------------------ #
 
-    for p in ("3", "4", "13", "18", "32", "33", "40"):
-        sch.no_connect(mcu, p)  # PC14/PC15/PA3/PB0/PA11/PA12/PB4
+    for p in ("3", "4", "40"):
+        sch.no_connect(mcu, p)  # PC14/PC15/PB4
     for p in ("1", "8", "9", "10"):
         sch.no_connect(sdcard, p)  # DAT2, DAT1 -- not used in SPI mode; card-detect switch
     for p in ("1", "3", "4"):
@@ -546,7 +589,7 @@ def build() -> Schematic:
         sch.no_connect(esp, p)  # IO0, IO1, IO3 to IO7, IO10 -- spare GPIOs
     for p in ("10", "14", "16"):
         sch.no_connect(amp, p)  # INR/ROUT-/ROUT+ -- mono design, right channel unused
-    sch.no_connect(boost, "1")  # IP5306 VIN -- unused, charging handled separately by U1 (MCP73831)
+    sch.no_connect(charger, "6")  # ~PG: its pull-up would feed VBUS; VBUS_SENSE tells the MCU
 
     return sch
 

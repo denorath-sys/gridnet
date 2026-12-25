@@ -43,34 +43,22 @@ BOARD_H = 80.0
 # ---------------------------------------------------------------------- #
 # Trace widths.
 #
-# Everything on this board used to route at the 0.2mm default, including the
-# IP5306's boost path -- flagged for a design-review pass when the inductor
-# was added, and fixed here.
-#
 # Sizing is IPC-2221's external-layer curve at 1oz (35um) copper and a 10 deg C
 # rise, which for these widths gives roughly:
 #     0.2mm -> 0.74A     0.4mm -> 1.23A
-#     0.5mm -> 1.45A     0.8mm -> 2.03A
+#     0.8mm -> 2.03A     1.2mm -> 2.7A
 #
-# Design currents come from docs/firmware-arch.md's REV 0.6 power budget
-# (355mA at +5V in active use, 14mA standby) and the parts' own datasheets:
+# - Battery, VSYS and the boost converter's switching node. The board draws up
+#   to 455mA at 5V (docs/firmware-arch.md), some 0.8A from the battery when it
+#   is low, and up to 1.8A come from the cable. All that flows in POWER_TRACKS
+#   below, 1.2mm wide and more, which the router does not touch. The class
+#   Power_Batt is only for what branches off to a resistor or a capacitor.
+# - +5V rail and VBUS. The 455mA of the system plus the PAM8403's ~500mA peak
+#   into 1W/8ohm, so ~1A design maximum; 0.4mm carries 1.23A. VBUS from the
+#   socket to the charger is in POWER_TRACKS, too.
 #
-# - Battery/boost path (/VBATT, /IP5306_SW). The board's own draw is 355mA at
-#   5V, i.e. ~545mA on the battery side at 3.7V/88%, ~0.7A peak once boost
-#   ripple is counted, plus the MCP73831's ~450mA charge current on the same
-#   net. The IP5306 itself is rated to 2.4A, so the trace is sized towards the
-#   IC's capability rather than today's load: 0.8mm carries 2.03A at a 10 deg C
-#   rise and the full 2.4A at roughly 15 deg C, which is the honest way to state
-#   it. It is not 1.0mm (the exact 2.4A/10 deg C width) because U2 is an SOP-8
-#   whose pads are only 0.6mm across the trace direction -- a 1.0mm trace would
-#   have to neck down at both ends of the shortest, most critical segment.
-# - +5V rail and VBUS. The 355mA system budget plus the PAM8403's ~500mA peak
-#   into 1W/8ohm, so ~1A design maximum; 0.4mm carries 1.23A. VBUS sees only
-#   the MCP73831's 450mA charge current and is in the same class for
-#   simplicity.
-#
-# GND and the two 3V3 rails deliberately have NO class of their own and stay
-# at the 0.2mm default:
+# GND deliberately has NO class of its own, and the two 3V3 rails get no more
+# than 0.3mm:
 #
 # - GND's current is carried by the copper pours (see pour_ground), not by the
 #   traces; widening the traces would buy nothing the plane does not already
@@ -87,7 +75,7 @@ BOARD_H = 80.0
 # it has to fit the escape geometry at both ends.
 # ---------------------------------------------------------------------- #
 NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
-    "Power_Batt": (0.8, ["/VBATT", "/IP5306_SW"]),
+    "Power_Batt": (0.3, ["/VBATT", "/VSYS", "/BOOST_SW"]),
     "Power_5V": (0.4, ["+5V", "VBUS"]),
     "Power_3V3": (0.3, ["/+3V3_MCU", "/+3V3_RF"]),
 }
@@ -96,10 +84,8 @@ NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
 # it by default. Only for the few that land on a neighbour's silkscreen or on
 # exposed copper in this layout -- both are DRC warnings, and both mean the
 # designator is unreadable on the finished board, which is the whole point of
-# printing it. The power-tree column is tight enough that D1's and U1's
-# default text positions overlap J1's and J2's outlines.
+# printing it.
 REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
-        "U1": (-5.5, 0.6),   # out to the left, clear of J2's outline
     "C6": (0.0, -2.86),  # above the part: it is turned round, and R15 is below
 }
 
@@ -228,7 +214,7 @@ def add_gnd_zones(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") -> None
         board.Add(zone)
 
 
-def make_via(board: "pcbnew.BOARD", net: "pcbnew.NETINFO_ITEM", x_nm: int, y_nm: int) -> None:
+def make_via(board: "pcbnew.BOARD", net: "pcbnew.NETINFO_ITEM", x_nm: int, y_nm: int) -> "pcbnew.PCB_VIA":
     via = pcbnew.PCB_VIA(board)
     via.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
     # SetFrontWidth, not the layer-less SetWidth: KiCad 9's padstack model wants
@@ -238,10 +224,11 @@ def make_via(board: "pcbnew.BOARD", net: "pcbnew.NETINFO_ITEM", x_nm: int, y_nm:
     via.SetNet(net)
     via.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
     board.Add(via)
+    return via
 
 
 def add_thermal_vias(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") -> int:
-    """Drop vias through the thermal pads of U9 and U2.
+    """Drop vias through the thermal pads of U9 and U1.
 
     Espressif's hardware design guidelines want the ESP32-C3-MINI-1U's thermal
     pad tied down into the ground plane; pin 49 is the 3x3 array of pads that
@@ -263,14 +250,14 @@ def add_thermal_vias(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") -> i
     if count == 0:
         raise SystemExit("U9 has no pad 49 -- thermal-pad array missing from the footprint")
 
-    # The IP5306's pad 9 is its only ground and its only way to lose heat.
-    boost = board.FindFootprintByReference("U2")
-    pads = [pad for pad in boost.Pads() if pad.GetNumber() == "9"]
+    # U1 charges linearly: up to some 1.5W come out through the pad under it.
+    charger = board.FindFootprintByReference("U1")
+    pads = [pad for pad in charger.Pads() if pad.GetNumber() == "21"]
     if not pads:
-        raise SystemExit("U2 has no pad 9 -- the IP5306 would have no ground")
-    pos = pads[0].GetPosition()
-    for dx in (-0.75, 0.0, 0.75):
-        for dy in (-0.75, 0.0, 0.75):
+        raise SystemExit("U1 has no pad 21 -- the MCP73871 would have no way to lose heat")
+    pos = max(pads, key=lambda pad: pad.GetBoundingBox().GetArea()).GetPosition()
+    for dx in (-0.8, 0.0, 0.8):
+        for dy in (-0.8, 0.0, 0.8):
             make_via(board, gnd_net, pos.x + mm(dx), pos.y + mm(dy))
             count += 1
     return count
@@ -390,10 +377,18 @@ def pour_ground(board_path: str) -> None:
         raise SystemExit("board already has zones -- regenerate it with build_pcb.py first")
 
     add_gnd_zones(board, gnd)
+    routed = {v.m_Uuid.AsString() for v in board.GetTracks()}
     stitches = add_stitching_vias(board, gnd)
+    stitched = {v.m_Uuid.AsString() for v in board.GetTracks()} - routed
     board.BuildConnectivity()
     if not pcbnew.ZONE_FILLER(board).Fill(board.Zones()):
         raise SystemExit("zone fill failed")
+    # A stitching via in a pocket that the pour does not fill holds nothing together.
+    filled = [z for z in board.Zones() if not z.GetIsRuleArea()]
+    for via in [v for v in board.GetTracks() if v.m_Uuid.AsString() in stitched]:
+        if not any(z.HitTestFilledArea(z.GetLayer(), via.GetPosition()) for z in filled):
+            board.Remove(via)
+            stitches -= 1
     board.Save(board_path)
     areas = ", ".join(
         f"{board.GetLayerName(z.GetLayer())} {z.GetFilledArea() / 1e12:.0f}mm2" for z in board.Zones() if not z.GetIsRuleArea()
@@ -603,18 +598,37 @@ MOUNTING_HOLES = (("H1", 3.6, 3.6), ("H2", 96.4, 3.6), ("H3", 3.6, 76.4), ("H4",
 
 PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # --- Power tree (left column, x=2-32) ---
-    # The IP5306's switching loop comes first: U2's BAT/SW/VOUT pins (6/7/8)
-    # are all on its right-hand side, so L1 sits immediately to its right, with
-    # the VOUT capacitors above and the BAT ones beyond L1. An earlier revision had
-    # these four parts 63-72mm away in the open band under the MCU, which
-    # would have spread a 1uH boost converter's switch-node loop across the
-    # whole board -- see README.md, "The IP5306 switching loop".
-    "U2": (11.47, 6.9, 0, "IP5306"),      # IP5306 boost
-    "L1": (20.0, 6.7, 0, "1uH"),           # boost inductor, SW(7) -> BAT(6)
-    "D2": (1.6, 9.5, 90, "LED (amber)"),     # BATT_LED1, at the edge: seen through the case
-    "R5": (22.78, 16.6, 0, "1k"),            # BATT_LED1 resistor
-    "U1": (14.75, 22.5, 0, "MCP73831-2-OT"),  # MCP73831 charger
-    "R3": (19.82, 22.5, 0, "2k"),            # CHG_PROG resistor
+    # The cable's current comes from below (J1), the cell's from the upper right (J2). U1
+    # stands between them, U2 and its inductor above it. The tracks that carry more than
+    # an ampere here are drawn by POWER_TRACKS, not by the router.
+    "U1": (16.5, 21.5, 0, "MCP73871-2CC"),   # charger and power path
+    "C10": (16.75, 16.6, 90, "4.7uF"),       # U1 IN
+    "C37": (12.3, 19.2, 180, "4.7uF"),       # U1 OUT
+    "C11": (21.4, 20.6, 0, "4.7uF"),         # U1 VBAT
+    "R3": (21.4, 22.2, 0, "1k"),             # U1 PROG1, the charging current
+    "R14": (21.4, 23.8, 0, "5.1k"),          # U1 PROG3, the end of the charge
+    "R26": (11.4, 21.0, 0, "270k"),        # U1 VPCC, from VBUS
+    "R27": (11.4, 22.6, 180, "100k"),        # U1 VPCC
+    "R25": (12.4, 25.0, 180, "10k"),         # U1 THERM
+    "R5": (15.6, 27.2, 0, "1k"),             # D2 resistor
+    "D2": (1.6, 9.5, 90, "LED (green)"),     # full, at the edge: seen through the case
+    "U2": (17.0, 7.0, 0, "TPS61023"),        # 5V boost
+    "L1": (22.3, 9.2, 270, "1uH"),           # its inductor
+    "C9": (15.0, 9.2, 180, "22uF"),         # U2 VIN
+    "C5": (19.6, 4.4, 0, "22uF"),            # U2 VOUT
+    "C7": (15.9, 2.2, 180, "22uF"),            # U2 VOUT
+    "C8": (19.6, 2.2, 0, "22uF"),            # U2 VOUT
+    "C4": (14.2, 4.05, 0, "220pF"),         # U2 FB, from VOUT
+    "R28": (14.2, 5.65, 0, "750k"),         # U2 FB, from VOUT
+    "R29": (13.6, 7.2, 180, "100k"),         # U2 FB
+    "C35": (10.2, 11.5, 180, "100nF"),        # U2 EN
+    "R31": (10.2, 8.7, 180, "100k"),         # U2 EN
+    "R30": (10.2, 5.9, 180, "270k"),         # U2 EN, from 5V
+    "R34": (10.2, 3.1, 180, "10k"),         # U2 EN, to the MCU
+    "D3": (10.4, 14.2, 0, "1N4148W"),        # power key to EN
+    "R17": (10.4, 17.0, 180, "1k"),          # power key, from VSYS
+    "R32": (24.6, 20.9, 0, "10k"),           # power key pull-down
+    "R33": (24.6, 18.4, 0, "10k"),           # power key to the MCU
     # 270, and right at the edge. Through REV 1.0 of this board it was turned by 90
     # and stood 9mm inside, so its mouth looked at U11 and no plug could reach it.
     "J1": (4.7, 30.6, 270, "USB-C"),        # USB-C, left edge
@@ -628,8 +642,8 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R1": (20.5, 34.0, 0, "5.1k"),           # CC1 (J1 pad A5, y=31.85)
     "D1": (1.6, 22.35, 90, "LED (amber)"),    # CHG_STAT LED, at the edge: seen through the case
     "R4": (19.25, 37.4, 0, "1k"),            # CHG_STAT LED resistor
-    "U3": (11.82, 43.27, 0, "AMS1117-3.3"),  # AMS1117 MCU rail
-    "U4": (22.18, 43.27, 0, "AMS1117-3.3"),  # AMS1117 RF rail
+    "U3": (11.82, 43.27, 0, "LDL1117S33"),  # LDL1117 MCU rail
+    "U4": (22.18, 43.27, 0, "LDL1117S33"),  # LDL1117 RF rail
     # The card goes in from the side where the pads 1-8 are, so that side is at the
     # edge. It used to be on the right, with that side towards the middle: U8 and four
     # small parts stood where the card has to pass.
@@ -675,17 +689,8 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # --- Supply capacitors, and the few parts that came with them ---
     # Each at the free spot nearest to the pin named, found by script from the
     # parts' real courtyards. 0.7mm stays free around U5 for its fan-out.
-    "C4": (28.25, 3.75, 90, "10uF"),          # with R14
-    "C5": (13.25, 3, 180, "22uF"),            # U2 VOUT
-    "C7": (17, 2, 0, "22uF"),                 # U2 VOUT
-    "C8": (9.5, 3, 180, "22uF"),              # U2 VOUT
-    "C9": (25.75, 6.75, 0, "22uF"),           # U2 BAT
-    "C10": (18.5, 24.25, 0, "4.7uF"),         # U1 VDD
-    "C11": (11, 23.5, 180, "4.7uF"),          # U1 VBAT
     "C12": (5.5, 45.5, 180, "10uF"),          # U3 input
     "C13": (20, 48.25, 0, "10uF"),            # U4 input
-    "C14": (10.5, 37.75, 180, "22uF 10V tantalum"),# U3 output
-    "C15": (29.25, 43.25, 0, "22uF 10V tantalum"),# U4 output
     "C16": (40.5, 39.75, 180, "100nF"),       # U5 pins 48 and 1
     "C17": (40.5, 45, 180, "100nF"),          # U5 pin 9, VDDA
     "C18": (50.75, 51.25, 270, "100nF"),      # U5 pin 24
@@ -704,9 +709,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "C31": (66.75, 11.75, 180, "100nF"),      # audio into R16
     "C32": (80.75, 10, 270, "22uF"),          # U10
     "C33": (17.25, 76.5, 180, "10uF"),        # J9
-    "R14": (25.5, 4.75, 0, "2R"),             # U2 BAT damping, with C4
     "R16": (70, 11.75, 180, "100k"),          # U10 INL, sets the gain
-    "R17": (13.25, 10.75, 180, "10k"),        # KEY button series resistor
 
     # --- Levels at start-up, reset filter, USB protection ---
     "C34": (40.5, 43.25, 180, "100nF"),       # U5 reset pin
@@ -714,6 +717,13 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R19": (72.25, 31, 270, "10k"),           # U9 IO8 pull-up
     "R20": (72, 37.75, 90, "10k"),            # U6 chip select pull-up
     "R21": (83, 38, 90, "10k"),               # U7 chip select pull-up
+    "C14": (10.5, 37.75, 180, "22uF"),        # U3 output
+    "C15": (28.5, 43.25, 0, "22uF"),          # U4 output
+    "C36": (40.5, 47.0, 180, "100nF"),        # U5 pin 13, the cell's voltage
+    "R35": (30.0, 10.4, 0, "200k"),           # cell's voltage to the MCU
+    "R36": (30.0, 12.0, 0, "200k"),
+    "R37": (24.0, 25.6, 0, "200k"),           # cable's voltage to the MCU
+    "R38": (27.4, 25.6, 0, "200k"),
     "R22": (16.0, 62.5, 0, "10k"),           # J5 chip select pull-up
     "R23": (67.5, 3.75, 90, "100k"),          # Q1 gate pull-down
     "R24": (80.5, 3, 90, "100k"),             # U10 shutdown pull-down
@@ -724,6 +734,117 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "J10": (50, 76.5, 90, "KEYBOARD"),    # keyboard-controller header
     "J11": (77, 76.5, 90, "KEYBOARD_BACKLIGHT_LEDS"),  # keyboard-backlight header
 }
+
+
+# Copper that carries more than an ampere, or that a switching converter needs short. Drawn
+# here and locked: the router does the rest, and its tracks join these. Widths by the table
+# at the top. (net, layer, width, points)
+F, B = pcbnew.F_Cu, pcbnew.B_Cu
+POWER_TRACKS = [
+    # from the USB socket under the board to U1, up to 1.8A
+    ("VBUS", F, 0.6, [(8.19, 28.15), (11.4, 28.15)]),
+    ("VBUS", F, 0.6, [(11.4, 28.15), (11.4, 27.2)]),
+    ("VBUS", B, 1.6, [(11.2, 27.7), (11.2, 19.3), (13.1, 17.4), (18.8, 17.4)]),
+    ("VBUS", F, 0.9, [(16.75, 17.4), (19.0, 17.4)]),
+    ("VBUS", F, 0.3, [(16.0, 19.56), (16.0, 18.7), (16.5, 18.2), (16.5, 17.4)]),
+    ("VBUS", F, 0.3, [(16.5, 19.56), (16.5, 17.4)]),
+    ("VBUS", F, 0.3, [(17.0, 19.56), (17.0, 17.4)]),
+    # U1's straps
+    ("VBUS", F, 0.25, [(14.56, 21.5), (14.56, 22.0), (13.4, 22.0)]),
+    ("VBUS", B, 0.4, [(13.4, 22.0), (11.2, 22.0)]),
+    ("VBUS", F, 0.25, [(17.0, 23.44), (17.0, 25.0)]),
+    ("VBUS", B, 0.4, [(17.0, 25.0), (11.2, 25.0)]),
+    # U1 to the boost
+    ("/VSYS", F, 0.25, [(14.56, 20.5), (13.9, 20.5), (13.2, 19.8), (13.2, 19.2)]),
+    ("/VSYS", F, 0.25, [(15.5, 19.56), (15.5, 18.7)]),
+    ("/VSYS", F, 0.3, [(15.5, 18.7), (14.5, 17.9)]),
+    ("/VSYS", F, 1.2, [(13.4, 19.0), (14.2, 18.2), (14.2, 12.0), (22.3, 12.0)]),
+    ("/VSYS", F, 1.2, [(15.95, 12.0), (15.95, 9.2)]),
+    ("/VSYS", F, 0.3, [(16.29, 7.5), (16.29, 8.6)]),
+    ("/BOOST_SW", F, 0.3, [(17.71, 7.0), (19.2, 7.0)]),
+    ("/BOOST_SW", F, 1.2, [(19.2, 6.9), (21.8, 6.6)]),
+    ("+5V", F, 0.3, [(17.71, 6.5), (17.71, 5.0), (18.3, 4.4)]),
+    ("+5V", F, 1.2, [(18.65, 4.4), (18.65, 2.2), (16.85, 2.2)]),
+    ("GND", F, 0.3, [(17.7, 7.5), (17.7, 8.7)]),
+    ("GND", F, 0.6, [(17.7, 8.7), (18.7, 8.7)]),
+    ("GND", F, 0.6, [(14.05, 9.2), (14.05, 10.5)]),
+    ("GND", F, 0.6, [(20.55, 2.2), (20.55, 4.4)]),
+    ("GND", F, 0.6, [(20.55, 3.3), (21.7, 3.3)]),
+    # the cell, through its socket and past the inductor
+    ("/VBATT", F, 0.25, [(18.44, 20.5), (20.0, 20.5)]),
+    ("/VBATT", F, 0.25, [(18.44, 21.0), (19.4, 21.0), (19.8, 20.6)]),
+    ("/VBATT", F, 0.25, [(17.5, 19.56), (17.5, 18.95), (18.7, 18.95), (20.0, 20.25)]),
+    ("/VBATT", F, 1.4, [(20.75, 20.5), (20.75, 17.0), (23.3, 14.4), (27.3, 14.4), (27.3, 8.6), (30.45, 5.45), (32.5, 5.45)]),
+]
+POWER_VIAS = [
+    ("VBUS", 10.6, 28.15), ("VBUS", 11.6, 28.15), ("VBUS", 11.4, 27.2),
+    ("VBUS", 18.0, 17.0), ("VBUS", 18.0, 17.9), ("VBUS", 18.95, 17.0), ("VBUS", 18.95, 17.9),
+    ("VBUS", 13.4, 22.0), ("VBUS", 17.0, 25.0),
+    ("GND", 17.7, 8.7), ("GND", 18.7, 8.7), ("GND", 14.05, 10.5), ("GND", 21.7, 3.3),
+]
+
+
+def add_power_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"]) -> None:
+    for net, layer, width, points in POWER_TRACKS:
+        for start, end in zip(points, points[1:]):
+            track = pcbnew.PCB_TRACK(board)
+            track.SetStart(pcbnew.VECTOR2I_MM(*start))
+            track.SetEnd(pcbnew.VECTOR2I_MM(*end))
+            track.SetWidth(mm(width))
+            track.SetLayer(layer)
+            track.SetNet(nets[net])
+            track.SetLocked(True)
+            board.Add(track)
+    for net, x, y in POWER_VIAS:
+        make_via(board, nets[net], mm(x), mm(y)).SetLocked(True)
+
+
+# Where the router may join the nets that POWER_TRACKS has already connected.
+POWER_PORTS = {"VBUS": ("J1", "A4"), "/VSYS": ("C37", "1"), "/VBATT": ("J2", "1"), "+5V": ("C7", "1")}
+
+
+def export_for_router(board_path: str, dsn_path: str) -> None:
+    """Write the DSN with POWER_TRACKS as forbidden areas.
+
+    Freerouting 2.2.4 does not get along with tracks that are there already: with these it
+    hung before its first pass. So it sees only areas to keep out of. The pads they connect
+    lose their nets for it, but for one per net, from which it goes on.
+    """
+    board = pcbnew.LoadBoard(board_path)
+    done = [item for item in board.GetTracks() if item.IsLocked()]
+
+    def joined(pad) -> bool:
+        return any(item.GetNetCode() == pad.GetNetCode() and item.HitTest(pad.GetBoundingBox(), False)
+                   and (item.Type() == pcbnew.PCB_VIA_T or pad.IsOnLayer(item.GetLayer())) for item in done)
+
+    for fp in board.GetFootprints():
+        for pad in fp.Pads():
+            port = POWER_PORTS.get(pad.GetNetname())
+            if pad.GetNetname() != "GND" or fp.GetReference() == "U2":
+                if joined(pad) and port != (fp.GetReference(), pad.GetNumber()):
+                    pad.SetNetCode(0)
+    for item in done:
+        area = pcbnew.ZONE(board)
+        area.SetIsRuleArea(True)
+        via = item.Type() == pcbnew.PCB_VIA_T
+        layers = pcbnew.LSET.AllCuMask()
+        if not via:
+            layers = pcbnew.LSET()
+            layers.AddLayer(item.GetLayer())
+        area.SetLayerSet(layers)
+        area.SetDoNotAllowTracks(True)
+        area.SetDoNotAllowVias(True)
+        area.SetDoNotAllowPads(False)
+        area.SetDoNotAllowFootprints(False)
+        area.SetDoNotAllowCopperPour(False)
+        shape = pcbnew.SHAPE_POLY_SET()
+        item.TransformShapeToPolygon(shape, pcbnew.F_Cu if via else item.GetLayer(), 0, mm(0.05), pcbnew.ERROR_OUTSIDE)
+        area.SetOutline(shape)
+        area.thisown = False
+        shape.thisown = False
+        board.Add(area)
+        board.Remove(item)
+    pcbnew.ExportSpecctraDSN(board, dsn_path)
 
 
 def main() -> None:
@@ -840,24 +961,27 @@ def main() -> None:
         board.Add(hole)
 
     # Freerouting does not know the distance copper keeps from the board's edge, and
-    # J5's pads are close to it: without this it runs tracks round their outer ends.
-    strip = pcbnew.ZONE(board)
-    strip.SetIsRuleArea(True)
-    strip.SetLayerSet(pcbnew.LSET.AllCuMask())
-    strip.SetDoNotAllowTracks(True)
-    strip.SetDoNotAllowVias(True)
-    strip.SetDoNotAllowPads(False)
-    strip.SetDoNotAllowFootprints(False)
-    strip.SetDoNotAllowCopperPour(False)
-    outline = strip.Outline()
-    outline.NewOutline()
-    for x, y in ((0, 50), (ZONE_INSET, 50), (ZONE_INSET, 72), (0, 72)):
-        outline.Append(mm(x), mm(y))
-    board.Add(strip)
+    # some pads are close to it: without this it runs tracks round their outer ends.
+    for left, top, right, bottom in ((0, 0, ZONE_INSET, BOARD_H), (BOARD_W - ZONE_INSET, 0, BOARD_W, BOARD_H),
+                                     (0, 0, BOARD_W, ZONE_INSET), (0, BOARD_H - ZONE_INSET, BOARD_W, BOARD_H)):
+        strip = pcbnew.ZONE(board)
+        strip.SetIsRuleArea(True)
+        strip.SetLayerSet(pcbnew.LSET.AllCuMask())
+        strip.SetDoNotAllowTracks(True)
+        strip.SetDoNotAllowVias(True)
+        strip.SetDoNotAllowPads(False)
+        strip.SetDoNotAllowFootprints(False)
+        strip.SetDoNotAllowCopperPour(False)
+        outline = strip.Outline()
+        outline.NewOutline()
+        for x, y in ((left, top), (right, top), (right, bottom), (left, bottom)):
+            outline.Append(mm(x), mm(y))
+        board.Add(strip)
 
     check_courtyard_overlaps(board)
     check_openings(board)
     thermal = add_thermal_vias(board, net_objs["GND"])
+    add_power_tracks(board, net_objs)
     stuck = place_reference_texts(board)
     if stuck:
         print(f"No free place for the designators of {stuck}")
@@ -876,7 +1000,9 @@ if __name__ == "__main__":
     # the ground plane on top of the finished copper. See pour_ground() for
     # why the pour cannot come first, and README.md for the full command
     # sequence.
-    if "--pour" in sys.argv:
+    if "--export" in sys.argv:
+        export_for_router("../main-board.kicad_pcb", sys.argv[-1])
+    elif "--pour" in sys.argv:
         pour_ground("../main-board.kicad_pcb")
     else:
         main()

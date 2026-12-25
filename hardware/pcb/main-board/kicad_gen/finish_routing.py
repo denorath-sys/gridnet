@@ -29,13 +29,14 @@ Run after importing the Freerouting session and before pouring ground:
 
 from __future__ import annotations
 
+import collections
 import heapq
 import math
 import json
 import subprocess
 import sys
 import tempfile
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pcbnew
@@ -54,7 +55,11 @@ EPSILON = 1e-6
 TRACK_WIDTH = 0.2
 VIA_DIAMETER = 0.6
 VIA_DRILL = 0.3
+HOLE_CLEARANCE = 0.25  # mm between copper and the hole of an unplated pad
 BOARD_MARGIN = 0.5  # mm kept clear of the board outline
+MAX_ROUNDS = 60
+MAX_ORDERS = 6      # of the nets that have been ripped up together
+MAX_PADS = 6        # of a net that is ripped up to make way for another
 VIA_COST = 12       # in cells, to keep the router from stitching gratuitously
 
 
@@ -175,6 +180,9 @@ class Grid:
                 on_front = pad.IsOnLayer(pcbnew.F_Cu)
                 on_back = pad.IsOnLayer(pcbnew.B_Cu)
                 layers = [0] if on_front and not on_back else ([1] if on_back and not on_front else [0, 1])
+                if pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
+                    hole = HOLE_CLEARANCE - CLEARANCE
+                    rect = (rect[0] - hole, rect[1] - hole, rect[2] + hole, rect[3] + hole)
                 for idx in layers:
                     self._stamp_box(blocked[idx], rect, track_radius)
                     self._stamp_box(via_blocked[idx], rect, via_radius)
@@ -355,52 +363,58 @@ def route_pad_chain(board: "pcbnew.BOARD", grid: "Grid", net: "pcbnew.NETINFO_IT
 
 
 def rip_up_and_reroute(
-    board: "pcbnew.BOARD",
-    grid: "Grid",
-    net: "pcbnew.NETINFO_ITEM",
-    near: Optional[Tuple[float, float]] = None,
-    radius: float = 3.0,
+    board: "pcbnew.BOARD", grid: "Grid", victims: Sequence[int], connect: Optional[Callable[[], bool]]
 ) -> bool:
-    """Delete a net's copper and route it again; restore everything if that fails.
+    """Delete the copper of some nets, make the missing connection, and route them again.
 
-    Widens to neighbouring nets when `near` is given. J1's D+ and D- pads
-    interleave -- each pair has the other signal's pad sitting between them on
-    a 0.5mm pitch -- so whichever pair Freerouting routes first takes the only
-    corridor and strands the other. Ripping up just the stranded net does not
-    help, because what is in its way belongs to its neighbour. Everything with
-    copper near the stranded pad comes up together, the stranded net is routed
-    first, and the rest are put back afterwards.
+    J1's D+ and D- pads interleave -- each pair has the other signal's pad
+    sitting between them on a 0.5mm pitch -- so whichever pair Freerouting
+    routes first takes the only corridor and strands the other. What is in the
+    way belongs to a neighbour. If one of the nets finds no way back, it goes to
+    the front and all start again; if that does not help either, everything
+    is as it was. Locked tracks, the wide ones of build_pcb.py's POWER_TRACKS,
+    stay where they are.
     """
-    victims = [net.GetNetCode()]
-    if near is not None:
-        for item in board.GetTracks():
-            code = item.GetNetCode()
-            if code in victims or code == 0:
-                continue
-            for end in (item.GetStart(), item.GetEnd()):
-                if math.hypot(end.x / 1e6 - near[0], end.y / 1e6 - near[1]) <= radius:
-                    victims.append(code)
-                    break
-
-    doomed = [t for t in board.GetTracks() if t.GetNetCode() in victims]
+    doomed = [t for t in board.GetTracks() if t.GetNetCode() in victims and not t.IsLocked()]
+    if not doomed:
+        return False
+    gone = {t.m_Uuid.AsString() for t in doomed}
+    kept = {t.m_Uuid.AsString() for t in board.GetTracks()} - gone
     for track in doomed:
         board.Remove(track)
 
-    routed = []
-    for code in victims:
-        victim_net = board.FindNet(code)
-        if route_pad_chain(board, grid, victim_net):
-            routed.append(code)
-            continue
-        # Undo everything: the partial results are worse than what was there.
+    jobs: List[Optional[int]] = ([None] if connect else []) + list(victims)
+    for _ in range(MAX_ORDERS):
+        failed = next((i for i, code in enumerate(jobs)
+                       if not (connect() if code is None else route_pad_chain(board, grid, board.FindNet(code)))), None)
+        if failed is None:
+            return True
         for track in list(board.GetTracks()):
-            if track.GetNetCode() in routed or track.GetNetCode() == code:
-                if track not in doomed:
-                    board.Remove(track)
-        for track in doomed:
-            board.Add(track)
-        return False
-    return True
+            if track.m_Uuid.AsString() not in kept:
+                board.Remove(track)
+        if failed == 0:
+            break
+        jobs.insert(0, jobs.pop(failed))
+    for track in doomed:
+        board.Add(track)
+    return False
+
+
+def neighbours(board: "pcbnew.BOARD", net_code: int, near: Tuple[float, float], radius: float) -> List[int]:
+    """Nets with copper around a point, the nearest first. Not those with many pads: they take
+    long and seldom find back, and not those that build_pcb.py has drawn."""
+    pads = collections.Counter(p.GetNetCode() for f in board.GetFootprints() for p in f.Pads())
+    locked = {t.GetNetCode() for t in board.GetTracks() if t.IsLocked()}
+    where = pcbnew.VECTOR2I_MM(*near)
+    found: Dict[int, float] = {}
+    for item in board.GetTracks():
+        code = item.GetNetCode()
+        if code in (0, net_code) or code in locked or pads[code] > MAX_PADS:
+            continue
+        distance = pcbnew.SEG(item.GetStart(), item.GetEnd()).Distance(where) / 1e6
+        if distance <= radius:
+            found[code] = min(distance, found.get(code, radius))
+    return sorted(found, key=lambda code: found[code])
 
 
 def repair_one(board: "pcbnew.BOARD", pair: Tuple[float, float, float, float]) -> Optional[str]:
@@ -440,23 +454,34 @@ def repair_one(board: "pcbnew.BOARD", pair: Tuple[float, float, float, float]) -
     _target_net, target_layers = target
     net = board.FindNet(net_code)
 
-    path = grid.route((x1, y1), start_layers, (x2, y2), target_layers, net_code)
-    if path is not None:
+    def connect() -> bool:
+        path = grid.route((x1, y1), start_layers, (x2, y2), target_layers, net_code)
+        if path is None:
+            return False
         added = path_to_tracks(board, path, net)
-        print(
-            f"finished {net.GetNetname()} ({x1:.2f},{y1:.2f}) -> ({x2:.2f},{y2:.2f}): "
-            f"{added} segments/vias"
-        )
+        print(f"finished {net.GetNetname()} ({x1:.2f},{y1:.2f}) -> ({x2:.2f},{y2:.2f}): {added} segments/vias",
+              flush=True)
+        return True
+
+    if connect():
         return None
 
     # Nothing reaches the stranded pad. Usually that is because copper laid by
     # the autorouter is sitting in the one corridor the pad could have used --
     # it routes J1's first D+ pad straight through the gap the second D+ pad
-    # needed. That copper is not an obstacle to *this* search (same net), but
-    # the commitment is already made. So throw it away and start over: this
-    # net alone first, then this net together with its neighbours.
-    if rip_up_and_reroute(board, grid, net) or rip_up_and_reroute(board, grid, net, near=(x2, y2)):
-        return None
+    # needed. So throw that away: one of its neighbours at a time first, then this
+    # net itself, then several neighbours together.
+    ends = ((x1, y1), (x2, y2))
+    for end in ends:
+        for code in neighbours(board, net_code, end, 3.0):
+            if rip_up_and_reroute(board, grid, [code], connect):
+                return None
+    if net_code in neighbours(board, 0, ends[0], 0.1) + neighbours(board, 0, ends[1], 0.1):
+        if rip_up_and_reroute(board, grid, [net_code], None):
+            return None
+    for end in ends:
+        if rip_up_and_reroute(board, grid, neighbours(board, net_code, end, 1.0), connect):
+            return None
     return (
         f"{net.GetNetname()}: no route from ({x1:.2f},{y1:.2f}) to ({x2:.2f},{y2:.2f}), "
         "and re-routing its neighbourhood did not help either"
@@ -468,24 +493,29 @@ def main() -> None:
     # the board -- a rip-up can complete several connections at once, or move
     # where the remaining gap is -- so a list of pairs collected up front goes
     # stale after the first fix and produces phantom failures.
-    attempted: set = set()
-    while True:
+    # What cannot be done waits until the others are: they may have moved.
+    # Ground may stay open here. The pour joins most of it, and route.sh checks
+    # once more after that.
+    failed: Dict[Tuple[float, float, float, float], str] = {}
+    for _ in range(MAX_ROUNDS):
         pairs = drc_unconnected(BOARD_PATH)
         if not pairs:
             print("routing complete -- DRC reports no unconnected items")
             return
-        pair = next((p for p in pairs if p not in attempted), None)
+        pair = next((p for p in pairs if p not in failed), None)
         if pair is None:
-            print("could not finish:", *sorted(f"{p}" for p in pairs), sep="\n  ")
-            sys.exit(1)
-        attempted.add(pair)
-
+            break
         board = pcbnew.LoadBoard(BOARD_PATH)
         error = repair_one(board, pair)
         if error:
-            print("could not finish:\n  " + error)
-            sys.exit(1)
+            failed[pair] = error
+            continue
         board.Save(BOARD_PATH)
+        failed = {p: e for p, e in failed.items() if e.startswith("GND")}
+    left = [failed.get(p, "no round left") for p in pairs]
+    print("left over:", *left, sep="\n  ")
+    if any(not e.startswith("GND") for e in left):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

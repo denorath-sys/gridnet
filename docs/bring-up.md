@@ -100,13 +100,16 @@ bench supply is at `J2`:* the charger would push current into it.
 | Step | Do | Expect |
 |---|---|---|
 | 1 | 3.8 V at `J2`, limit 100 mA. Plus at pin 1, marked `+`. **Check twice**: battery cables are sold both ways round | Next to nothing |
-| 2 | Press `SW1`, limit 500 mA | 5 V (4.9 to 5.2) at `J9` pin 1. 3.3 V (3.2 to 3.4) at `J4` pin 1 and `C15` |
+| 2 | Press `SW1` for a moment, limit 500 mA. **It stays on by itself**, also without firmware; to switch such a board off, switch the supply off | 5 V (4.9 to 5.2) at `J9` pin 1. 3.3 V (3.2 to 3.4) at `J4` pin 1 and `C15` |
 | 3 | JTAG at `J4` (3V3, TMS, TCK, TDI, TDO, NRST, GND). Read the chip's number, then write [`terminal.bin`](../firmware/terminal/) to 0x08000000 | |
 | 4 | Supply off, USB-C into `J1`: write `terminal.bin` of the [ESP32-C3](../firmware/radio/) to address 0 with esptool | It finds an ESP32-C3 |
 | 5 | Supply off. The display at `J9` with **`J8` on the module open** (5 V), then keyboard at `J10` and `J11` | The first screen |
-| 6 | Supply gone for good. The battery pack: **measure its plug first**, plus to the pin marked `+`. Then USB | It charges, with at most 0.5 A |
+| 6 | Supply gone for good. The battery pack: **measure its plug first**, plus to the pin marked `+`. Then USB | The amber light, and some 1 A into the pack. The green one when it is full |
+| 7 | Hold `SW1` down for two seconds, let go. Once on the battery, once with USB | Dark, and it stays so: `BOOST_EN` (at `R31`) does not come back above 0.6 V while the 5 V fall |
+| 8 | With USB, screen on, hood closed, for half an hour: the current into the pack, and how warm `U1` is | Close to 1 A with a charger of 1.5 A or more. `U1` may get hot; above 110 °C inside it charges more slowly by itself |
+| 9 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
 
-The boost converter **switches itself off after half a minute below 45 mA**. Without the display that is normal; press `SW1` again.
+On a source that cannot give 1.5 A, a computer's socket for example, the voltage at `J1` should stay near 4.55 V while it charges, and the source should not switch off.
 
 ## 5. Adapter on 5 V
 

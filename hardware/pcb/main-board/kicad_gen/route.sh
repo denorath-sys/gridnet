@@ -18,7 +18,7 @@ cd "$(dirname "$0")"
 
 JAVA="${JAVA:-java}"
 FREEROUTING_JAR="${FREEROUTING_JAR:?set FREEROUTING_JAR to the freerouting jar}"
-PASSES="${PASSES:-20}"
+PASSES="${PASSES:-12}"
 ATTEMPTS="${ATTEMPTS:-3}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -38,11 +38,7 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
     python3 build_pcb.py
 
     echo "== attempt $attempt/$ATTEMPTS: autorouting =="
-    python3 -c "
-import pcbnew
-board = pcbnew.LoadBoard('$BOARD')
-pcbnew.ExportSpecctraDSN(board, '$WORK/board.dsn')
-"
+    python3 build_pcb.py --export "$WORK/board.dsn"
     "$JAVA" -jar "$FREEROUTING_JAR" -de "$WORK/board.dsn" -do "$WORK/board.ses" \
         --gui.enabled=false -mp "$PASSES" 2>&1 | grep -E "session completed" || true
 

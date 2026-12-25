@@ -108,7 +108,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Sound** | 28 mm speaker, PAM8403 |
 | **Storage** | 8 MB of flash, microSD |
 | **Battery** | A pack of 6600 mAh with its own protection. Estimated: 12 hours with the screen on, 12 days on standby, two days when it also has to keep the mesh alive |
-| **Charging** | USB-C, some 15 hours and switched off: the charger gives 0.5 A, less than the Terminal takes with the screen on |
+| **Charging** | USB-C, some 8 hours, also while it is in use, with a charger that gives 1.5 A or more |
 | **Antenna** | External, up to 2.33 dBi |
 | **Size** | 300 × 178 × 86 mm with the display fixed at 45°, some 1.1 kg by estimate ([the case](hardware/case/terminal/)) |
 
@@ -121,7 +121,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $231** at single-unit prices, $167.31 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $234** at single-unit prices, $169.57 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 

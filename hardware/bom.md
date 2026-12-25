@@ -1,13 +1,17 @@
 # GRIDNET — Bill of Materials (BOM)
 
-**REV 0.13 — Prototype (Single Unit, Retail Pricing)**
-*(revision thirteen, following 0.12)*
+**REV 0.14 — Prototype (Single Unit, Retail Pricing)**
+*(revision fourteen, following 0.13)*
 
 > **For ordering, use the `parts.csv` in each board's directory and not this file**
 > ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
 > [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
 > `production.py` checks them against the board. The prices here are for an idea of the cost.
 > What is hard to get is in [`docs/bring-up.md`](../docs/bring-up.md).
+>
+> **REV 0.14 note:** another charger, another 5V converter and other regulators on the Main Board. It
+> charges twice as fast and no longer switches itself off in standby
+> ([why](pcb/main-board/README.md#the-charger-and-the-5v)).
 >
 > **REV 0.13 note:** a battery pack with its own protection replaces two loose cells, a holder and a
 > protection circuit, none of which had a part number. The speaker has one now.
@@ -139,9 +143,9 @@ checked against the schematic directly.
 | 4 | Flash | W25Q64JVSSIQ | 8MB SPI NOR Flash | 1 | $0.60 | $0.60 |
 | 5 | RTC | DS3231SN | I2C RTC, ±2ppm accuracy | 1 | $1.80 | $1.80 |
 | 6 | RTC Battery | CR2032 | 3V coin cell | 1 | $0.30 | $0.30 |
-| 7 | LiPo charger | MCP73831 | Single-cell LiPo charge controller | 1 | $0.50 | $0.50 |
-| 8 | Boost converter | IP5306 | 5V boost + battery management | 1 | $0.60 | $0.60 |
-| 9 | LDO | AMS1117-3.3 | 3.3V LDO regulator | 2 | $0.15 | $0.30 |
+| 7 | Charger | MCP73871-2CCI/ML | Charges the cell with 1A and feeds the Terminal from the cable meanwhile | 1 | $2.16 | $2.16 |
+| 8 | Boost converter | TPS61023DRLR | 5V from the cell, always on | 1 | $0.30 | $0.30 |
+| 9 | LDO | LDL1117S33R | 3.3V, takes 0.25mA for itself | 2 | $0.60 | $1.20 |
 | 10 | Amplifier | PAM8403 | 3W class-D audio amplifier | 1 | $0.40 | $0.40 |
 | 11 | microSD socket | — | SPI, push-push type | 1 | $0.50 | $0.50 |
 | 12 | USB-C connector | — | Power input, DFU firmware update | 1 | $0.40 | $0.40 |
@@ -149,9 +153,9 @@ checked against the schematic directly.
 | 14 | Antenna pigtail | MHF III (W.FL / AMC) plug to SMA | ~100mm, from item 2's on-module jack to item 13. Not U.FL: datasheet section 10.2 specifies the third-generation connector (2.05×1.7×1.40mm, compatible with Hirose W.FL, I-PEX MHF III, Amphenol AMC), and a U.FL/MHF I plug does not mate with it | 1 | $0.60 | $0.60 |
 | 15 | 2.4GHz antenna | — | SMA male, ≤2.33 dBi, 50Ω. The gain ceiling is not a preference: 2.33 dBi is the antenna Espressif certified the module with, and exceeding it puts the product outside the module's existing test reports (datasheet section 10.2). Missing from REV 0.5 entirely — the BOM had the connector and the cable but no antenna | 1 | $1.20 | $1.20 |
 | 16 | Crystal | 8MHz HC49/SMD, load capacitance 20pF, + 2×30pF | GD32VF103 HSE clock reference | 1 | $0.15 | $0.15 |
-| 17 | Passive components | — | Resistors, capacitors, inductors. 34 capacitors (`C1`–`C34`), 24 resistors (`R1`–`R24`), 1 inductor. `C14` and `C15` must be **tantalum**, 22uF 10V case B (3528): the AMS1117 needs their series resistance to be stable. The table of the supply capacitors is in [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
+| 17 | Passive components | — | Resistors, capacitors, inductors. 37 capacitors (`C1`–`C37`), 38 resistors (`R1`–`R38`), 1 inductor, 1 diode, 2 lights. The table of the supply capacitors is in [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
 | 18 | USB protection | USBLC6-2SC6 | `U11` — static discharge on the USB data lines, SOT-23-6 | 1 | $0.15 | $0.15 |
-| | | | | | **Board 2 Total** | **~$18.70** |
+| | | | | | **Board 2 Total** | **~$20.96** |
 
 ## Display & Input
 
@@ -271,19 +275,19 @@ Grouped by the two products this project actually builds.
 | Module | Cost (USD) |
 |---|---|
 | **Terminal** | |
-| Board 2 — Main Board | ~$18.70 |
+| Board 2 — Main Board | ~$20.96 |
 | Display & Input | ~$67.66 |
 | Power System | ~$26.45 |
 | Enclosure | ~$16.50 |
 | Board 2 fabrication | ~$8.00 |
 | Keyboard board fabrication | ~$30.00 |
-| *Terminal subtotal* | *~$167.31* |
+| *Terminal subtotal* | *~$169.57* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$31.77 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$64.07* |
-| **TOTAL (single prototype, one of each)** | **~$231.38** |
+| **TOTAL (single prototype, one of each)** | **~$233.64** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -293,7 +297,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it was ~$212.21, and with a real battery pack and speaker it is **~$231.38**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it was ~$212.21, and with a real battery pack and speaker it was ~$231.38, and with a charger that keeps up it is **~$233.64**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

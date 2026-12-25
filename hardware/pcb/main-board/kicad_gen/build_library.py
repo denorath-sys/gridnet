@@ -85,7 +85,9 @@ def main() -> None:
 
     # AMS1117-3.3 extends AP1117-15 in KiCad's library -- flattened to a
     # single self-contained symbol, see extract_flatten_extends().
-    parts.append(extract_flatten_extends("Regulator_Linear", "AMS1117-3.3"))
+    ldo = extract_flatten_extends("Regulator_Linear", "AMS1117-3.3")
+    # The LDL1117 has the AMS1117's pins (ST DS12022, table 1) and is not in the library.
+    parts.append(ldo.replace("AMS1117-3.3", "LDL1117S33").replace("http://www.advanced-monolithic.com/pdf/ds1117.pdf", "https://www.st.com/resource/en/datasheet/ldl1117.pdf"))
 
     # W25Q series shares one SOIC-8 pinout across densities (Winbond
     # datasheet family) -- reuse W25Q32JVSS's real, verified pin layout,
@@ -97,7 +99,7 @@ def main() -> None:
     # package, real KiCad library part with a verified pinout.
     parts.append(extract_real("Timer_RTC", "DS3231M"))
 
-    parts.append(extract_real("Battery_Management", "MCP73831-2-OT"))
+    parts.append(extract_real("Battery_Management", "MCP73871"))
     parts.append(extract_real("Amplifier_Audio", "PAM8403D"))
 
     # --- Custom generic-rectangle symbols (NEEDS DATASHEET VERIFICATION) #
@@ -125,22 +127,19 @@ def main() -> None:
 
     parts.append(
         build_symbol(
-            name="IP5306",
+            name="TPS61023",
             reference="U",
-            footprint="Package_SO:HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.3x2.3mm",
-            description="Boost converter + Li-ion charge/battery management IC (common power-bank IC) -- pinout verified against the real Injoinic IP5306 datasheet (V1.3): VIN/LED1/LED2/LED3/KEY/BAT/SW/VOUT + PowerPAD-as-GND, eSOP8",
-            datasheet="https://datasheet.lcsc.com/lcsc/2304140030_INJOINIC-IP5306_C181692.pdf",
+            footprint="gridnet_footprints:SOT-563_0.3mm_pads",
+            description="Boost converter, 0.5 to 5.5V in, 3.7A switch -- pinout from the Texas Instruments datasheet (SLVSF14)",
+            datasheet="https://www.ti.com/lit/ds/symlink/tps61023.pdf",
             verified=True,
             pins=[
-                Pin("1", "VIN", "pwr", "left"),  # 5V charge input
-                Pin("2", "LED1", "out", "left"),
-                Pin("3", "LED2", "pas", "left"),  # an LED driver, and a strap to BAT when unused
-                Pin("4", "LED3", "pas", "left"),
-                Pin("5", "KEY", "in", "right"),  # push-button control
-                Pin("6", "BAT", "pwr", "right"),
-                Pin("7", "SW", "pas", "right"),  # DCDC switch node -- external inductor to VOUT
-                Pin("8", "VOUT", "pwr_out", "right"),  # 5V boost output
-                Pin("9", "GND", "pwr", "left"),  # exposed PowerPAD, not a numbered lead -- see README.md
+                Pin("3", "VIN", "pwr", "left"),
+                Pin("2", "EN", "in", "left"),
+                Pin("4", "GND", "pwr", "left"),
+                Pin("5", "SW", "pas", "right"),
+                Pin("6", "VOUT", "pwr_out", "right"),
+                Pin("1", "FB", "in", "right"),
             ],
         )
     )
