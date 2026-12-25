@@ -148,14 +148,15 @@ low-voltage circuit:
   adapter's logic ground and is galvanically separate from L and N.
 - The **USB-C cable to the Terminal** sits on that isolated secondary.
   This is new in REV 0.6 and it matters: the user physically handles this
-  cable while the adapter is plugged into a wall socket. The isolation
-  barrier inside the HLK-5M05 is what stands between them and the mains.
+  cable while the adapter is plugged into a wall socket. Two barriers
+  stand between them and the mains: the one inside the HLK-5M05 and the
+  one inside the coupling transformer `T1`.
 
 Consequences:
 
-- The user cannot receive a mains shock through the Terminal or its cable.
-- A fault in the digital circuits cannot energise the mains line.
-- The design follows the basic insulation requirements of IEC 60950/62368.
+- As long as both barriers hold, the user cannot receive a mains shock through the Terminal or its cable.
+- **If one of them fails, they can.** `T1` is sold with "functional insulation", which is not meant to protect people.
+- Earlier revisions said here that the design follows IEC 60950/62368. Nobody has checked that against the text of the standards, so the claim is withdrawn.
 
 Anyone reviewing this project for safety should start here: the isolation
 barrier is the single load-bearing safety property, and the adapter-to-
@@ -177,6 +178,23 @@ In the order in which the mains meets it (`hardware/pcb/plc-board`):
 
 This is what the data sheet of the HLK-5M05 and ST's application note AN4068 ask for. There is no thermal fuse at the varistor;
 a product would want one.
+
+### When a part fails
+
+One fault at a time, by thought and calculation only; nothing has been tested, and no qualified person has checked it.
+
+| Fault | What happens | State |
+|---|---|---|
+| **`T1` breaks down between its windings** | Its pin 7 is tied straight to `AC_N`. With the plug turned round, that is the live wire. It then reaches `ST_VSSA`, GND and the shell of the USB-C connector. Nothing limits the current, and the fuse protects nobody from a shock | **Open, dangerous.** Remove the USB-C connector and close the case, or take a transformer with reinforced insulation |
+| **`RV1` wears out, or the neutral of the house breaks** | It conducts some tenths of an ampere for a long time. At 0.5 A and 275 V that is 137 W, and a 1 A fuse carries it for ever. It can burn | **Open, dangerous.** Needs a thermal fuse touching it, or a varistor with one inside |
+| The HLK-5M05 breaks down between its sides | As with `T1` | Open. Rests on the maker's word |
+| `C17` becomes a short circuit | `D1` conducts the mains, the fuse goes | `D1` has to fail as a short. To be confirmed |
+| `D1` becomes a short circuit | `C17` limits the current to 11 mA. No signal | Harmless |
+| `R22` breaks | The pins of the plug may stay charged after it is pulled | Open. Two resistors, or a measurement with the supply connected |
+| `R12` breaks, or `R13` becomes a short circuit | The 12.6 V supply rises until a part gives way: `U4`, `C10` | Open. Up to 5 W of heat in the case |
+| The HLK-5M05 gives more than 5 V | The supercapacitor `C7` (5.4 V) is overcharged and can vent | Open |
+
+**The board must not be connected to the mains before the two dangerous ones are solved and a qualified person has looked at it.**
 
 **Not a layer of safety for people.** All this protects the parts and prevents fire. What protects people is the barrier described above.
 
