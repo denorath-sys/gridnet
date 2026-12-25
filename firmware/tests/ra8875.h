@@ -20,6 +20,8 @@ enum panel_fault {
 static struct {
 	uint8_t reg[256], selected, dot[480][800];
 	bool held;             /* in reset */
+	bool asleep;
+	unsigned since_power;  /* ms, since its register 1 was written */
 	unsigned since_reset;  /* ms */
 	unsigned since_pll;    /* ms */
 	unsigned busy;         /* questions until it is not */
@@ -57,7 +59,7 @@ static void panel_restart(void)
 		panel.dot[i / 800][i % 800] = (uint8_t)panel_random(256);
 	}
 	memset(panel.said, 0, sizeof(panel.said));
-	panel.expanding = false;
+	panel.expanding = panel.asleep = false;
 	panel.busy = 0;
 }
 
@@ -65,7 +67,10 @@ static void panel_reset(void *ctx, bool active)
 {
 	(void)ctx;
 	if (active) {
+		const bool asleep = panel.asleep;
+
 		panel_restart();
+		panel.asleep = asleep; /* its data sheet does not say that this wakes it up */
 		if (panel.fault == PANEL_RESTARTED) {
 			panel.fault = PANEL_WELL;
 		}
@@ -81,6 +86,7 @@ static void panel_wait(void *ctx, unsigned ms)
 	(void)ctx;
 	panel.since_reset += ms;
 	panel.since_pll += ms;
+	panel.since_power += ms;
 }
 
 static void panel_bte(void)
@@ -179,6 +185,18 @@ static void panel_write(void *ctx, bool fast, const uint8_t *data, size_t len)
 		return;
 	}
 	assert(len == 2 && !panel.expanding);
+	assert(!panel.asleep || (panel.selected == 0x01 && data[1] == 0));
+	assert(panel.selected == 0x01 || panel.reg[0x01] || panel.since_power >= 10);
+	if (panel.selected == 0x01) {
+		/* Section 6-1-2-3: the backlight, the clock, the picture, 100 ms, asleep. */
+		assert(data[1] == 0x80 || data[1] == 0 || data[1] == 0x02);
+		if (data[1] == 0x02) {
+			assert(!fast && panel.reg[0x88] == 7 && panel.reg[0x89] == 3 && panel.reg[0x8A] == 0);
+			assert(panel.reg[0x01] == 0 && panel.since_power >= 100);
+		}
+		panel.asleep = data[1] == 0x02;
+		panel.since_power = 0;
+	}
 	panel.reg[panel.selected] = data[1];
 	switch (panel.selected) {
 	case 0x88:
@@ -204,6 +222,9 @@ static uint8_t panel_read(void *ctx, uint8_t first)
 {
 	(void)ctx;
 	panel.reads++;
+	if (panel.asleep) {
+		return 0; /* what it answers then is not in the sheet; hardly what somebody hopes for */
+	}
 	if (panel.fault == PANEL_GONE || panel.fault == PANEL_DEAD) {
 		return panel.fault == PANEL_GONE ? 0xFF : 0;
 	}

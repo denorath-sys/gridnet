@@ -1,6 +1,6 @@
 # Does it fit the GD32VF103CBT6?
 
-**Yes. The finished firmware takes 102.7 KB of flash and 18.1 KB of RAM, and leaves 5.3 KB of flash
+**Yes. The finished firmware takes 103.6 KB of flash and 18.1 KB of RAM, and leaves 4.4 KB of flash
 beside the [bootloader](../bootloader/): [`../terminal`](../terminal/).** What follows was measured before it existed, and
 still tells how much each part takes. It is larger because it reckons with Zephyr's own SPI driver and with four
 tasks instead of one.

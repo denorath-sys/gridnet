@@ -6,7 +6,7 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 
 | | |
 |---|---|
-| Flash | 102.7 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 5.3 KB are left |
+| Flash | 103.6 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 4.4 KB are left |
 | RAM | 18.1 KB of 32, with all stacks |
 
 | File | |
@@ -44,7 +44,7 @@ This builds the firmware, the bootloader and an emulator, and takes about a minu
 processor with its interrupts, timer, watchdog, pins, SPI, UARTs and its own flash. [`emulator/parts.h`](emulator/parts.h) is the flash
 chip and the RAM chip. The SD card, the display, the clock, the ESP32-C3 and the keyboard are the stand-ins of [`../tests`](../tests/).
 
-- **`use`** pairs, writes, copies an application from the card and runs it, takes the power from the display, empties the battery, switches off with the button, loses contact to the flash chip, and lets the program hang.
+- **`use`** pairs, writes, copies an application from the card and runs it, takes the power from the display, lets it go dark and wakes it, empties the battery, switches off with the button, loses contact to the flash chip, and lets the program hang.
 - **`full`** gets letters from 80 people, as many as there are boxes for, and starts again with them.
 - **`update`** gives the bootloader newer, older, damaged and strange firmware, cuts the power 12 times while it installs, pulls out the card, and starts with an empty chip.
 - **`cuts`** cuts the power 20 times at any moment, also while flash is being written. Every message must be there afterwards, and only once. Four of these run.
@@ -57,10 +57,11 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 | A start with little stored | 0.6 s, of which the bootloader takes 0.1 |
 | A start with letters from 80 people | 2.9 s. It hardly depends on how many there are from each |
 | Installing newer firmware from the card | 8 s |
-| A message, from the radio to the display | 0.8 to 1.0 s |
+| A message, from the radio to the display | 0.7 to 1.4 s |
 | Opening a conversation | 80 ms |
 | The display is back after its power was lost | 0.24 s |
-| Nothing to do | asleep 99.9 % of the time |
+| A key, until the dark display is back | 0.2 s |
+| Nothing to do, display on or dark | asleep 99.8 % of the time |
 | The longest turn of the loop | 1.1 s |
 | The most stack in use | 1.9 of 5 KB |
 | Bytes lost from the two UARTs | none |
@@ -70,6 +71,7 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 
 - **One task does everything.** It handles what the two UARTs have collected, does what is due, and sleeps until the next thing is or a byte arrives.
 - **The battery, the cable and the button** are in [`../src/machine/power.c`](../src/machine/power.h). The hardware switches on and holds itself on; the program only switches off, by pulling PA12 low. Before that it writes on the display why, and touches no file any more.
+- **The display goes dark** when nobody is there, and a key, the button or a message brings it back ([`docs/screens.md`](../../docs/screens.md#going-dark)).
 - **The watchdog** bites after 6 to 13 s without a turn of the loop or an access to a file.
 - **The ESP32-C3** is asked for its state every 30 s when there is nothing else to ask, or nobody would notice that it hangs. If it is silent it is restarted, then again after 10 s, 20 s, 40 s, up to 11 minutes.
 - **If the flash chip cannot be read** the display says so. Enter tries again; typing `erase` deletes everything on it. A chip is formatted without asking only if it is empty.
@@ -79,5 +81,6 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 
 - **The first start on real hardware**, above all the display, the SD card and the timing of the ESP32-C3's restart.
 - **If power fails during the very first formatting**, the chip is neither empty nor readable. Then the user has to type `erase`, which loses nothing.
-- **The display stays on.** Nothing puts it to sleep in standby yet, and there is no sound.
+- **Standby takes too much.** The display and the keys go dark, but the processor waits at full clock, and the ESP32-C3 does not let its radio sleep.
+- **There is no sound.**
 - **`PB9`**, which would let the ESP32-C3 start its loader, is not used yet.

@@ -107,7 +107,8 @@ bench supply is at `J2`:* the charger would push current into it.
 | 6 | Supply gone for good. The battery pack: **measure its plug first**, plus to the pin marked `+`. Then USB | The amber light, and some 1 A into the pack. The green one when it is full |
 | 7 | Hold `SW1` down for two seconds, let go. Once on the battery, once with USB | Dark, and it stays so: `BOOST_EN` (at `R31`) does not come back above 0.6 V while the 5 V fall |
 | 8 | With USB, screen on, hood closed, for half an hour: the current into the pack, and how warm `U1` is | Close to 1 A with a charger of 1.5 A or more. `U1` may get hot; above 110 °C inside it charges more slowly by itself |
-| 9 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
+| 9 | On the battery, touch nothing for two minutes, then press a key. Measure the current at `J2` lit and dark | Dim after 110 s, dark after 120, back at once. Dark it takes less than half |
+| 10 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
 
 On a source that cannot give 1.5 A, a computer's socket for example, the voltage at `J1` should stay near 4.55 V while it charges, and the source should not switch off.
 

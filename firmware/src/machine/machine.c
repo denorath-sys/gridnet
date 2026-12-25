@@ -12,6 +12,13 @@
 /* It may take long to start, so each time it gets twice as long: 10 s to 11 minutes. */
 #define PULL_AGAIN 10000
 #define PULL_LONGEST 6
+/* How long the display stays on without a key: on battery, with the cable, for a letter.
+ * For the last ten seconds it is dim. */
+#define STAY 120000
+#define STAY_WITH_CABLE 600000
+#define STAY_FOR_LETTER 30000
+#define DIM 10000
+#define CALL_AGAIN 600000 /* for a conversation that has been waiting already */
 
 /* ---------------------------------- time ---------------------------------- */
 
@@ -68,6 +75,9 @@ static void on_light(void *ctx, bool day, unsigned level)
 {
 	struct gn_machine *m = ctx;
 
+	m->day = day;
+	m->level = (uint8_t)level;
+	m->dim = false;
 	gn_display_light(&m->display, day, level);
 }
 
@@ -80,24 +90,95 @@ static void draw_trouble(struct gn_machine *m)
 		"erase  type this word to delete all messages, people and applications",
 	};
 
-	gn_display_light(&m->display, false, 3);
+	on_light(m, false, 3);
 	for (unsigned i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
 		gn_display_draw(&m->display, 1, 2 + 2 * i, GN_LOOK_NORMAL, (const uint8_t *)lines[i], strlen(lines[i]));
 	}
 }
 
+static void draw_all(struct gn_machine *m)
+{
+	if (m->works) {
+		gn_ui_redraw(&m->ui);
+	} else {
+		draw_trouble(m);
+	}
+}
+
+static void go_dark(struct gn_machine *m)
+{
+	m->dark = true;
+	m->touched_at = m->now - STAY_WITH_CABLE; /* if it was the button: nobody is there from now on */
+	m->host->key_light(m->host->ctx, false);
+	gn_display_sleep(&m->display);
+	if (m->works) {
+		gn_ui_away(&m->ui);
+	}
+}
+
+static void make_light(struct gn_machine *m)
+{
+	if (m->dark) {
+		m->dark = false;
+		m->host->key_light(m->host->ctx, m->key_light);
+		m->display_at = m->now + LOOK_AT_DISPLAY; /* if it does not wake up */
+		if (gn_display_init(&m->display, &m->host->display)) {
+			draw_all(m);
+		}
+	} else if (m->dim) {
+		on_light(m, m->day, m->level);
+	}
+}
+
+/* Somebody is there. */
+static void touched(struct gn_machine *m)
+{
+	m->touched_at = m->now;
+	make_light(m);
+	if (m->works) {
+		gn_ui_back(&m->ui);
+	}
+}
+
+static void look_for_somebody(struct gn_machine *m)
+{
+	const int64_t end = m->touched_at + (m->power.cable ? STAY_WITH_CABLE : STAY);
+	const int64_t left = (end > m->until ? end : m->until) - m->now;
+
+	if (m->dark) {
+		return;
+	}
+	if (left <= 0) {
+		go_dark(m);
+	} else if (left <= DIM && !m->dim) {
+		gn_display_light(&m->display, m->day, 1);
+		m->dim = true;
+	}
+}
+
+/* From somebody the user knows; otherwise anybody could empty the battery. */
+static void look_at_letter(struct gn_machine *m, uint8_t box)
+{
+	const struct gn_box *b = &m->archive.box[box];
+	const bool is_new = b->unread && b->last == m->archive.number && b->last != m->letters;
+
+	m->letters = m->archive.number;
+	if (is_new && !b->stranger && (box == GN_BOX_CALLS || box >= GN_BOX_PEOPLE) &&
+	    (b->unread == 1 || m->now >= m->call_at)) {
+		m->until = m->now + STAY_FOR_LETTER;
+		m->call_at = m->now + CALL_AGAIN;
+		make_light(m);
+	}
+}
+
 static void look_at_display(struct gn_machine *m)
 {
-	if (m->now < m->display_at) {
+	if (m->dark || m->now < m->display_at) {
 		return;
 	}
 	m->display_at = m->now + LOOK_AT_DISPLAY;
 	if (!gn_display_ok(&m->display) && gn_display_init(&m->display, &m->host->display)) {
-		if (m->works) {
-			gn_ui_redraw(&m->ui);
-		} else {
-			draw_trouble(m);
-		}
+		draw_all(m);
 	}
 }
 
@@ -190,8 +271,10 @@ static void on_changed(void *ctx, uint8_t box)
 {
 	struct gn_machine *m = ctx;
 
-	(void)box;
 	gn_ui_changed(&m->ui);
+	if (box != GN_NO_BOX) {
+		look_at_letter(m, box);
+	}
 }
 
 static void on_trouble(void *ctx, bool trouble)
@@ -211,7 +294,7 @@ static void begin(struct gn_machine *m, bool erase)
 	static const char wait[] = "GRIDNET is starting            ";
 
 	m->typed = 0;
-	gn_display_light(&m->display, false, 3);
+	on_light(m, false, 3);
 	gn_display_draw(&m->display, 1, 2, GN_LOOK_NORMAL, (const uint8_t *)wait, sizeof(wait) - 1);
 	m->works = m->host->mount(m->host->ctx, erase) && gn_archive_load(&m->archive, m->host->files) &&
 		   gn_contacts_load(&m->contacts, m->host->files);
@@ -219,6 +302,7 @@ static void begin(struct gn_machine *m, bool erase)
 		draw_trouble(m);
 		return;
 	}
+	m->letters = m->archive.number;
 	gn_screen_init(&m->screen, &screen, m->now);
 	gn_post_init(&m->post, &m->archive, &m->screen, &post);
 	gn_apps_init(&m->apps, &m->host->apps, &m->archive, &m->post);
@@ -236,6 +320,7 @@ static void leave(struct gn_machine *m, enum gn_power_end why)
 	};
 	uint8_t row[GN_UI_WIDTH];
 
+	make_light(m);
 	memset(row, ' ', sizeof(row));
 	gn_display_cursor(&m->display, GN_UI_WIDTH, 0);
 	for (unsigned y = 0; y < GN_UI_HEIGHT; y++) {
@@ -255,9 +340,14 @@ static bool look_at_power(struct gn_machine *m)
 
 	if (!m->leaving) {
 		end = gn_power_run(&m->power, host, m->now, &changed);
-		if (end != GN_POWER_ON) {
+		if (end > GN_POWER_TOUCHED) {
 			leave(m, end);
-		} else if (changed && m->works) {
+		} else if (end == GN_POWER_TOUCHED && m->dark) {
+			touched(m);
+		} else if (end == GN_POWER_TOUCHED) {
+			go_dark(m);
+		}
+		if (end <= GN_POWER_TOUCHED && changed && m->works) {
 			gn_ui_power(&m->ui, m->power.percent, m->power.cable);
 		}
 	}
@@ -273,6 +363,15 @@ static void on_key(struct gn_machine *m, uint32_t key)
 {
 	static const char word[] = "erase";
 
+	if (key) {
+		const bool was_dark = m->dark;
+
+		touched(m);
+		m->ignore = was_dark;
+		if (was_dark) {
+			return; /* whoever pressed it could not see what it does */
+		}
+	}
 	if (key == GN_KEY_KEYBOARD) {
 		m->key_light = !m->key_light;
 		m->host->key_light(m->host->ctx, m->key_light);
@@ -295,6 +394,8 @@ void gn_machine_init(struct gn_machine *m, const struct gn_machine_host *host, i
 	m->now = now;
 	m->clock_at = now;
 	m->display_at = now + LOOK_AT_DISPLAY;
+	m->touched_at = now;
+	m->call_at = now;
 	m->key_light = true;
 	host->key_light(host->ctx, true);
 	host->reset_radio(host->ctx, false);
@@ -329,12 +430,17 @@ static int64_t earlier(int64_t a, int64_t b)
 int64_t gn_machine_run(struct gn_machine *m, int64_t now)
 {
 	int64_t next = now + COME_BACK;
+	uint32_t key;
 
 	m->now = now;
 	if (look_at_power(m)) {
 		return next;
 	}
-	on_key(m, gn_keyboard_run(&m->keyboard, now));
+	key = gn_keyboard_run(&m->keyboard, now);
+	if (!m->ignore) {
+		on_key(m, key);
+	}
+	look_for_somebody(m);
 	ask_clock(m);
 	look_at_display(m);
 	if (!m->works) {

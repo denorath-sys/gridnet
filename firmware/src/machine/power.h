@@ -25,6 +25,7 @@ struct gn_power_host {
 
 enum gn_power_end {
 	GN_POWER_ON,
+	GN_POWER_TOUCHED, /* it still is, but the button was pressed for a moment */
 	GN_POWER_BUTTON, /* it was held down for long enough */
 	GN_POWER_EMPTY,	 /* the cell is */
 };
@@ -34,6 +35,7 @@ struct gn_power {
 	uint8_t percent; /* to be read; in steps of 5 */
 	bool cable;	 /* to be read */
 	bool armed;	 /* the button has been up since the start */
+	bool down;	 /* the button was, last time */
 	int64_t down_at, look_at, empty_at;
 	uint32_t level; /* 8 times the millivolts, smoothed */
 };

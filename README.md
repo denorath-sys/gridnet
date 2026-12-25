@@ -107,7 +107,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Keyboard** | 64 mechanical keys (Kailh low profile), amber light, read by a CH32V203K8T6 |
 | **Sound** | 28 mm speaker, PAM8403 |
 | **Storage** | 8 MB of flash, microSD |
-| **Battery** | A pack of 6600 mAh with its own protection. Estimated: 12 hours with the screen on, 12 days on standby, two days when it also has to keep the mesh alive |
+| **Battery** | A pack of 6600 mAh with its own protection. Estimated: 12 hours with the screen on, some 30 with it dark. 12 days on standby once the firmware also puts processor and Wi-Fi to sleep, two days when it has to keep the mesh alive |
 | **Charging** | USB-C, some 8 hours, also while it is in use, with a charger that gives 1.5 A or more |
 | **Antenna** | External, up to 2.33 dBi |
 | **Size** | 300 × 178 × 86 mm with the display fixed at 45°, some 1.1 kg by estimate ([the case](hardware/case/terminal/)) |

@@ -68,7 +68,7 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 102.7 KB of flash and 18.1 KB of RAM. That leaves 5.3 KB of flash beside
+**The rest fits the GD32VF103:** 103.6 KB of flash and 18.1 KB of RAM. That leaves 4.4 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -381,7 +381,10 @@ current as if both were at the same voltage, and came out a third too long.
 
 - Active use: ~12 hours.
 - Active use at full brightness, by day: ~9 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
-- Standby (screen off): ~307 hours (~12.8 days).
+- Screen and keys dark, with the firmware as it is now: ~30 hours, from the 145mA that are left of the
+  355. The Terminal goes dark by itself ([`screens.md`](screens.md#going-dark)), but the processor still sleeps
+  at full clock, and the ESP32-C3's radio still listens all the time.
+- Standby (screen off), once those two save as well: ~307 hours (~12.8 days).
 - **Standby in an outage: ~48 hours (2 days).** Without an access point nobody
   holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the
   time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
@@ -400,9 +403,8 @@ A multi-day runtime figure is physically real for this battery — just only
 in the low-power standby/mesh-listening state, not with the screen on and
 in active use. The two states differ by roughly 25×, which is the number
 worth remembering here; the absolute mA figures are estimates that will
-shift once real firmware power management (backlight PWM level, WiFi sleep
-duty-cycling, MCU sleep aggressiveness) exists to measure against — none of
-that has been written yet.
+shift once there is hardware to measure. Of the firmware's part, the display and the keys go dark;
+WiFi sleep and a slower clock for the processor have not been written yet.
 
 ## Development Status
 
