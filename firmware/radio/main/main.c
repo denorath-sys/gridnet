@@ -7,7 +7,9 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_partition.h"
+#include "esp_pm.h"
 #include "esp_random.h"
+#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
@@ -68,6 +70,79 @@ bool post(uint8_t what, const uint8_t *mac, int8_t strength, const void *data, s
 	return xQueueSend(events, &e, wait ? portMAX_DELAY : 0) == pdTRUE;
 }
 
+/* ---------------------------------- sleep --------------------------------- */
+
+/* A UART cannot hear while the chip sleeps, nor finish what it was saying. So after every byte the
+ * Terminal's stays awake for as long as the main processor counts on (AWAKE in
+ * firmware/terminal/src/main.c), and more. It sends some zeros first if it has been longer. */
+#ifdef CONFIG_PM_ENABLE
+#define STAY_AWAKE 200000 /* us */
+
+static esp_pm_lock_handle_t awake;
+static esp_timer_handle_t awake_timer;
+static portMUX_TYPE awake_mux = portMUX_INITIALIZER_UNLOCKED;
+static int64_t awake_until;
+static bool is_awake;
+
+/* Called by two tasks. */
+static void stay_awake(void)
+{
+	if (!awake_timer) {
+		return; /* it does not sleep yet */
+	}
+	esp_timer_stop(awake_timer);
+	portENTER_CRITICAL(&awake_mux);
+	awake_until = esp_timer_get_time() + STAY_AWAKE;
+	if (!is_awake) {
+		is_awake = true;
+		esp_pm_lock_acquire(awake);
+	}
+	portEXIT_CRITICAL(&awake_mux);
+	esp_timer_start_once(awake_timer, STAY_AWAKE); /* or the other one has just done it */
+}
+
+static void may_sleep(void *arg)
+{
+	int64_t left;
+
+	portENTER_CRITICAL(&awake_mux);
+	left = awake_until - esp_timer_get_time();
+	if (left <= 0 && is_awake) {
+		is_awake = false;
+		esp_pm_lock_release(awake);
+	}
+	portEXIT_CRITICAL(&awake_mux);
+	if (left > 0) {
+		esp_timer_start_once(awake_timer, (uint64_t)left);
+	}
+}
+
+static void begin_sleep(void)
+{
+	const esp_timer_create_args_t timer = {.callback = may_sleep, .name = "awake"};
+	const esp_pm_config_t cfg = {.max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, .min_freq_mhz = 40, .light_sleep_enable = true};
+
+	ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "uart", &awake));
+	ESP_ERROR_CHECK(esp_timer_create(&timer, &awake_timer));
+	stay_awake();
+	/* Three rising edges on the line wake it up: three zeros. */
+	ESP_ERROR_CHECK(uart_set_wakeup_threshold(CONSOLE, 3));
+	ESP_ERROR_CHECK(esp_sleep_enable_uart_wakeup(CONSOLE));
+	/* Otherwise pins float while it sleeps, and the main processor would hear noise. */
+	ESP_ERROR_CHECK(gpio_sleep_sel_dis(GPIO_NUM_20));
+	ESP_ERROR_CHECK(gpio_sleep_sel_dis(GPIO_NUM_21));
+	ESP_ERROR_CHECK(esp_pm_configure(&cfg));
+}
+#else
+static void stay_awake(void)
+{
+}
+
+static void begin_sleep(void)
+{
+}
+#endif
+
 /* ---------------------------------- flash --------------------------------- */
 
 static bool on_read(void *ctx, uint32_t addr, void *data, size_t len)
@@ -94,6 +169,7 @@ static void on_random(void *ctx, uint8_t *out, size_t len)
 
 static void on_write(void *ctx, const uint8_t *data, size_t len)
 {
+	stay_awake();
 	uart_write_bytes(CONSOLE, data, len);
 }
 
@@ -113,6 +189,9 @@ static void listen_to_uart(void *arg)
 	for (;;) {
 		if (xQueueReceive(uart_events, &e, portMAX_DELAY) != pdTRUE) {
 			continue;
+		}
+		if (port == CONSOLE) {
+			stay_awake(); /* also after UART_WAKEUP, which comes without a byte */
 		}
 		if (e.type == UART_FIFO_OVF || e.type == UART_BUFFER_FULL) {
 			uart_flush_input(port);
@@ -294,6 +373,7 @@ void app_main(void)
 	air_begin(ROLE == GN_ADAPTER);
 	if (ROLE == GN_TERMINAL) {
 		begin_uart(CONSOLE, 115200, GPIO_NUM_21, GPIO_NUM_20);
+		begin_sleep(); /* the driver would forget what is set before */
 	} else {
 		begin_modem();
 	}

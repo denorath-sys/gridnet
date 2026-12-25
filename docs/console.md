@@ -155,6 +155,18 @@ cryptography, more if it has to erase flash.
 - **The ESP32-C3's receive interrupt has to run from RAM.** Its 128-byte FIFO is full after 11 ms, and erasing a sector takes longer.
 - **ESP-IDF must not log to this UART.**
 
+## Waking the ESP32-C3
+
+Linked to an Adapter, the ESP32-C3 sleeps when there is nothing to do, and then its UART hears nothing. Three rising edges on the line wake
+the chip up, and what they were part of is lost. So:
+
+- **The ESP32-C3 stays awake for 200 ms** after each byte it gets or sends.
+- **If nothing was said for 100 ms, the GD32VF103 first sends eight zeros** and waits 10 ms. Each zero has one rising edge, and between frames zeros mean nothing.
+- **If that goes wrong**, a question gets no answer and is repeated after 500 ms, like any other.
+
+The GD32VF103 needs nothing like it: it slows down to 8 MHz in standby but goes on receiving. It changes its clock only after 2 ms without a
+byte, as a byte that arrives meanwhile would be damaged.
+
 ## When the ESP32-C3 hangs
 
 Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain, low for at least 10 ms ([`hardware/pcb/main-board/README.md`](../hardware/pcb/main-board/README.md)). Since REV 1.1 it can also hold `IO9` low with `PB9`, open drain, during that restart; the ESP32-C3 then starts its own loader instead of the firmware. A restart loses nothing that was confirmed, because the storage survives a power cut at any moment, and the screen side starts again with the next `HELLO`.
@@ -162,7 +174,7 @@ Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain,
 [`firmware/src/machine`](../firmware/src/machine/machine.h) does it:
 
 - It asks for the state every 30 s if there is nothing else to ask. Otherwise a hang would only be noticed when the user writes.
-- It pulls the line for 20 ms when the screen side reports silence (`silent()` in `screen.h`).
+- It pulls the line for 20 ms, and never less than 12, when the screen side reports silence (`silent()` in `screen.h`).
 - If the silence goes on, it waits longer before each further pull: 10 s, 20 s, 40 s, up to 11 minutes. A module that never gets to finish starting is worse than a silent one.
 - Not while new firmware is being written to the ESP32-C3. It is silent then too.
 

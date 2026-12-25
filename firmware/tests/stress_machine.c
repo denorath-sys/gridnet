@@ -822,7 +822,7 @@ static void monkey(unsigned rounds)
 			}
 		}
 	}
-	panel.fault = PANEL_WELL;
+	panel.fault = panel.fault == PANEL_RESTARTED ? panel.fault : PANEL_WELL; /* that one ends with the next start */
 	ds3231.gone = esp.deaf = false;
 	run(150000);
 	assert(m.works && !esp.mails && !m.archive.unsent && !m.ui.silent && !pulled);

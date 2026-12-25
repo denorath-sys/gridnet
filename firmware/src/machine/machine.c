@@ -4,6 +4,7 @@
 #include <string.h>
 
 #define COME_BACK 20 /* ms: a held key repeats every 50 */
+#define COME_BACK_DARK 40 /* for the button */
 #define LOOK_AT_DISPLAY 1000
 #define ASK_CLOCK 60000
 #define LOOK_AT_RADIO 30000
@@ -429,7 +430,7 @@ static int64_t earlier(int64_t a, int64_t b)
 
 int64_t gn_machine_run(struct gn_machine *m, int64_t now)
 {
-	int64_t next = now + COME_BACK;
+	int64_t next = now + (m->dark ? COME_BACK_DARK : COME_BACK);
 	uint32_t key;
 
 	m->now = now;
