@@ -1,5 +1,5 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 1.0 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 1.1 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
 The schematic in pictures
@@ -17,6 +17,25 @@ The copper: [top](pictures/copper-1-top.png), [inner 1, ground](pictures/copper-
 
 `kicad_gen/build_schematic.py` says what is connected to what, and `kicad_gen/layout.py` how it is drawn.
 The drawing is refused if the two disagree. The small diamonds are KiCad's `PWR_FLAG`: "this net has a supply".
+
+What changed in REV 1.1
+------------------------
+
+**Nothing that conducts leaves the case any more, except the pins of the plug**, and the varistor cuts itself off when it overheats. Both
+close faults that were found after REV 1.0 had been published for review; none was made.
+The reasons are in [`docs/electrical-safety.md`](../../../docs/electrical-safety.md).
+
+| | REV 1.0 | REV 1.1 |
+|---|---|---|
+| `J4` | USB-C, power from the Terminal in a power cut. Its shell would have carried 230 V to a hand if `T1` had failed | Two-pin header `BENCH_5V`, inside the case, for tests without mains |
+| `RV1` | S20K275. At its end, or with a broken neutral, it could burn while the fuse holds | TMOV20RP275E, with a thermal cutoff inside. Its own footprint: 7.5 mm between the leads, which also stand 3.25 mm apart |
+| `R9`, `R10` | For the USB-C connector | Gone |
+| Screws | Metal ones allowed in `H3`, `H4` | All four of plastic |
+
+- **What is lost:** in a power cut the Adapter is off, and the Terminals have the radio only.
+- **`check_netlist.py` refuses** a varistor other than a TMOV, and any connector besides `J1`, `J2` and `J4`.
+- **`RV1` = the part number is printed on the board**, so that nobody puts a plain varistor there. When soldering it, hold its leads in pliers: they lead heat to the cutoff.
+- **Routed again from the start.** KiCad finds no violation, nothing unconnected and no difference to the drawing. The barrier is 7.96 mm on all four layers as before. 96 parts, 72 nets.
 
 What changed in REV 1.0
 ------------------------
@@ -60,7 +79,7 @@ check of rules, unconnected items and agreement with the drawing finds nothing, 
 all four layers. The mains tracks are laid by hand in `build_pcb.py` and 1 mm wide. `/ST_PA_OUT` stayed at 0.2 mm over
 37 mm: 0.09 Ω, next to a line of some ohms.
 
-**What is described below about REV 0.9 and earlier is history** where it disagrees with this.
+**What is described below about REV 0.9 and earlier is history** where it disagrees with this. That goes for every USB-C cable below.
 
 What changed in REV 0.9
 ------------------------
@@ -362,8 +381,8 @@ The thing that shapes this layout and did not exist on the Main Board is that
   |<----- mains side ------>|<-- 7.96mm -->|<--- isolated side --->|
   | J1 mains in, TVS, MOV,  |   no copper  | ST7580 + coupling     |
   | X1 cap, series inductor |  either side | filter, ESP32, power  |
-  |                         |              | tree, USB-C to the    |
-  |         U1 (HLK-5M05) --+--------------+-- Terminal, LEDs      |
+  |                         |              | tree, bench header    |
+  |         U1 (HLK-5M05) --+--------------+-- LEDs                |
   |         T1 (coupling) --+--------------+                       |
 ```
 
@@ -397,9 +416,9 @@ What the standards ask, and what is still open: reinforced insulation from
 230V mains to a user-accessible SELV circuit is usually quoted around 5mm
 creepage and 3–4mm clearance (IEC 60950-1 / 62368-1, pollution degree 2,
 material group IIIa), with 8mm a common industry rule of thumb that includes
-margin. 7.96mm sits in that band. The insulation here has to be *reinforced*
-rather than basic, because the user physically handles the USB-C cable on the
-isolated side while the adapter is in a wall socket. Confirming the exact
+margin. 7.96mm sits in that band. The insulation was meant to be *reinforced*
+rather than basic, because up to REV 1.0 the user handled a USB-C cable on the
+isolated side. Since REV 1.1 the case protects people, and the distance stays. Confirming the exact
 figure against the standard itself is listed under "What's not done yet" — it
 is the one number in this layout taken from convention rather than from a
 document this project has read.
@@ -542,12 +561,12 @@ that aren't.
 
 ### The power architecture (REV 0.2)
 
-Three sources feed one 5V rail, ORed with Schottky diodes:
+The mains supply and the capacitor feed one 5V rail through Schottky diodes. `J4` does so on the bench:
 
 ```
   mains ──► HLK-5M05 ──┐
                        ├──►┤◄── +5V ──┬──► AMS1117-3.3 ──► +3V3
-  Terminal ─► USB-C ───┘              │
+  bench 5 V ─► J4 ─────┘              │
                                       └──► MT3608 boost ──► +12V ──► ST7580 VCC
                                  100Ω ─┴─ 1.5F supercap
 ```
@@ -556,11 +575,8 @@ Three sources feed one 5V rail, ORed with Schottky diodes:
   controller, consistent with this BOM's price point. ~0.3V drop leaves
   ~4.7V, above the boost's input minimum and still enough headroom for
   the AMS1117 at the ~100mA it supplies.
-- **`J4`, the Terminal inlet**, is a USB-C receptacle strapped as a sink
-  (5.1k CC pull-downs), power-only — no USB data on this board. It sits
-  on the HLK-5M05's *isolated secondary*. The user handles this cable, so
-  the isolation barrier docs/electrical-safety.md calls non-negotiable is
-  what stands between them and the mains side.
+- **`J4`** is a two-pin header for the bench, inside the case. Never use it
+  together with the mains.
 - **`C7`, the 1.5F supercapacitor**, charges through `R11` (100Ω) and
   discharges through `D7`. It keeps the ESP32-C3 alive for some 4 to 5
   seconds, long enough to tell the Terminal that mains has gone. The

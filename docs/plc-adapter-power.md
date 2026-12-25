@@ -1,5 +1,8 @@
 GRIDNET — PLC Adapter Power Architecture
-REV 0.1
+REV 0.2
+
+**REV 0.2 withdraws the cable from the Terminal.** The Adapter has no connector any more and is off while the mains is. See
+"The cable is withdrawn" below; what stands before it is how the decision came about.
 
 Why this document exists
 ------------------------
@@ -39,7 +42,7 @@ was describing hardware the BOM never contained.
 
 **Decision: the adapter is powered from the Terminal's battery** over a
 detachable USB-C cable, with a supercapacitor in the adapter covering the gap
-between the grid failing and the user connecting that cable.
+between the grid failing and the user connecting that cable. *(Withdrawn, see the next section.)*
 
 Why from the Terminal rather than giving the adapter its own cell:
 
@@ -61,6 +64,22 @@ What it costs, stated plainly:
   takes as long as the user takes.
 - If the Terminal is switched off, discharged, or not at home, its adapter is
   dead for the duration. An adapter with its own cell would not have been.
+
+The cable is withdrawn (December 2026)
+--------------------------------------
+
+The cable's shell was joined to the Adapter's ground, and between that ground and the mains stand two parts. One
+of them, the coupling transformer `T1`, is sold with "functional insulation", which is not meant to protect people.
+Had it failed, the cable would have carried 230 V to a hand. Reviewers of the published schematic said the same:
+keep the mains side to itself and talk by radio.
+
+**Decision: nothing that conducts leaves the Adapter's case, except the pins of its plug.** The Terminal reaches it by
+Wi-Fi, as before.
+
+- **Lost:** the power line in a power cut. The Terminals mesh by radio without the Adapters, so only places out of reach of any radio are cut off, until the mains is back.
+- **Gained:** the closed case protects people, whatever fails inside. The Terminal does not have to become a power source, which it was never able to be.
+- **`J4` is now a two-pin header** on the board, for tests on 5 V with the case open and no mains.
+- **Considered instead:** a transformer with reinforced insulation, tuned anew. That would leave the user's safety to one part and one board layout.
 
 Finding 2 — the 24V injection is outside EN 50065-1
 ----------------------------------------------------
@@ -109,12 +128,12 @@ already handles simultaneous *transmission*. See "Consequences" below.
 Power architecture
 ------------------
 
-Three sources feed one 5V rail, ORed with Schottky diodes:
+The mains supply and the capacitor feed one 5V rail through Schottky diodes. `J4` does so on the bench:
 
 ```
   mains ──► HLK-5M05 ──┐
                        ├──►┤◄── 5V rail ──┬──► AMS1117-3.3 ──► +3V3 (ESP32-C3, ST7580 VDDIO)
-  Terminal ─► USB-C ───┘                  │
+  bench 5 V ─► J4 ─────┘                  │
                                           └──► boost ──► +12V ──► ST7580 VCC
                                      100Ω ─┴─ supercap (hold-up)
 ```
@@ -126,8 +145,7 @@ Three sources feed one 5V rail, ORed with Schottky diodes:
 - **The supercapacitor charges through a series resistor** (100Ω, so at
   most 50mA; 10Ω would have had to take 2W in a part for a quarter) and discharges into the rail through its own Schottky, so
   the resistor does not sit in the discharge path.
-- **The USB-C inlet is a sink**: 5.1k CC pull-downs, same strapping as the
-  Terminal's own input. No USB-PD negotiation.
+- **`J4` is for the bench only.** `D6` keeps the board alive if plus and minus are swapped there.
 
 ### ST7580 VCC rail
 
@@ -166,8 +184,7 @@ giving 2.35 × 80 / 1.41 = 133 Ω, which is exactly the value tabulated. PSK's
 
 This design targets **500 mA RMS** as the hardware ceiling — 705 mA peak in
 FSK, so `RCL` ≈ 267 Ω (use 270 Ω, E24). The limit is a backstop, not the
-operating point: firmware sets `TX_GAIN` lower still when running from the
-Terminal's battery.
+operating point: the firmware sends far below it, with a fixed `TX_GAIN` ([`electrical-safety.md`](electrical-safety.md)).
 
 `CL_SEL` exists to switch `RCL` between the two modulations, whose crest
 factors differ. This design does not use it — one fixed resistor means the
@@ -182,23 +199,13 @@ AN4068 rather than infer it here; the datasheet does not give the circuit.
 |---|---|---|---|
 | Receive / idle | 0.35 mA @ 12V ≈ 4 mW | ESP32-C3 AP ~120 mA @ 3.3V ≈ 400 mW | ~0.5 W |
 | Transmit, mains, `RCL` ceiling | ~250 mA @ 12V ≈ 3.0 W | ~400 mW | ~4.0 W |
-| Transmit, battery, reduced `TX_GAIN` | ~150 mA @ 12V ≈ 1.8 W | ~400 mW | ~2.7 W |
 
 Mains mode peaks at ~4.0W against the HLK-5M05's 5W rating. That fits, but
 without much margin, so the 12V rail carries bulk capacitance to ride
 transmit bursts rather than sizing the supply for peak.
 
-The adapter does not have to run in an outage: without it the Terminal joins the
-mesh itself ([`channels.md`](channels.md) C5) and lasts far longer, about 16 hours
-of use or under three days of listening. Outage runtime with the cable, Terminal at
-24.8Wh powering both itself and one adapter:
-
-- Terminal active (1.78W) + adapter transmitting occasionally (~2.7W peak,
-  less on average): **roughly 5–6 hours**
-- Terminal screen off (0.07W) + adapter: **roughly 9 hours**
-
-Only the node whose user is actually transmitting pays the transmit cost;
-adapters that are only listening sit at ~0.5W.
+In an outage the adapter does not run. The Terminal joins the mesh itself ([`channels.md`](channels.md) C5) and
+lasts about 16 hours of use or under three days of listening.
 
 ### Supercapacitor sizing
 
@@ -241,9 +248,9 @@ no longer true:
 - `hardware/bom.md` — IRF540N ×2, HK19F relay, PC817 come out; USB-C inlet,
   supercapacitor, boost converter and the ORing diodes go in.
 
-What GRIDNET still is after this change: a powerline mesh that keeps working
-through a grid outage on battery power, at a signal level that is actually
-legal. What it no longer claims: energising the wire itself.
+What GRIDNET still is: a mesh over the power line and by radio, whose radio half
+keeps working through a grid outage on battery power, at a signal level that is
+meant to be legal. What it no longer claims: energising the wire itself.
 
 Open questions
 --------------
@@ -265,11 +272,8 @@ Open questions
   is tuned for that band (`docs/plc-coupling.md`), so the choice is committed
   in hardware rather than only on paper. What is still open is the
   conducted-emission sweep that any EN 50065-1 claim depends on.
-- **The Terminal must become a power source.** Its USB-C port is strapped as
-  a sink (5.1k CC pull-downs). Sourcing to the adapter needs either a second
-  dedicated connector or dual-role support, and Main Board REV 0.7's +5V
-  netclass (0.4mm, ~0.9A design maximum) was not sized with the adapter's
-  draw included.
+- ~~**The Terminal must become a power source.**~~ Closed: it does not feed the
+  adapter any more.
 
-Last updated: 2026 — REV 0.1
+Last updated: 2026 — REV 0.2
 See also: hardware/pcb/plc-board/README.md, docs/electrical-safety.md

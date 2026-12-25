@@ -30,17 +30,17 @@ Murata BLM21PG300SN1D,FB1,L_0805_2012Metric,C16903,1,LCSC,
 Murata BLM21PG331SN1D,FB2,L_0805_2012Metric,C74764,1,LCSC,
 Wuerth 691311400102,J1,TerminalBlock_Wuerth_691311400102_P7.62mm,,1,Mouser,And its plug: Wuerth 691351400002
 pin header 1x6 2.54mm,J2,PinHeader_1x06_P2.54mm_Vertical,,1,anywhere,
-Korean Hroparts TYPE-C-31-M-12,J4,USB_C_Receptacle_HRO_TYPE-C-31-M-12,C165948,1,LCSC,
+pin header 1x2 2.54mm,J4,PinHeader_1x02_P2.54mm_Vertical,,1,anywhere,Inside the case. For tests on 5 V only
 Cenker CKCS6028-22uH/M (1.8A),L1,L_6.3x6.3_H3,C354622,1,LCSC,
 TDK NLCV32T-151K-EFD (6.1 ohm),L2,L_1210_3225Metric,C295220,1,LCSC,Not NLV32T: that one has 15 ohm
 Wuerth 7447779112 (2.4A 58 mohm),L3,L_7.3x7.3_H4.5,,1,Mouser,
 any 0.25W axial resistor,"R1,R2,R3",R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,3,anywhere,
 Uni-Royal 0603WAF1002T5E (1%),"R4,R5,R6,R7,R8,R19,R21,R25,R26,R27,R28,R32,R33,R34,R35,R36",R_0603_1608Metric,C25804,16,LCSC,
-Uni-Royal 0603WAF5101T5E (1%),"R9,R10,R16",R_0603_1608Metric,C23186,3,LCSC,
 Uni-Royal 1206W4F1000T5E,R11,R_1206_3216Metric,C17901,1,LCSC,
 Uni-Royal 0603WAF2002T5E (1%),R12,R_0603_1608Metric,C4184,1,LCSC,
 Uni-Royal 0603WAF1001T5E (1%),"R13,R15",R_0603_1608Metric,C21190,2,LCSC,
 Uni-Royal 0603WAF2700T5E (1%),R14,R_0603_1608Metric,C22966,1,LCSC,
+Uni-Royal 0603WAF5101T5E (1%),R16,R_0603_1608Metric,C23186,1,LCSC,
 Uni-Royal 0603WAF2202T5E (1%),R17,R_0603_1608Metric,C31850,1,LCSC,
 Uni-Royal 0603WAF3302T5E (1%),R18,R_0603_1608Metric,C4216,1,LCSC,
 Uni-Royal 0603WAF1500T5E (1%),R20,R_0603_1608Metric,C22808,1,LCSC,
@@ -48,7 +48,7 @@ Vishay VR25000001004JR500 (1600V),R22,R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Hor
 Uni-Royal 0603WAF4702T5E (1%),"R23,R24",R_0603_1608Metric,C25819,2,LCSC,
 Uni-Royal 0603WAF6802T5E (1%),R29,R_0603_1608Metric,C23231,1,LCSC,
 Uni-Royal 0603WAF1003T5E (1%),R30,R_0603_1608Metric,C25803,1,LCSC,
-TDK B72220S0271K101,RV1,RV_Disc_D21.5mm_W7.5mm_P10mm,C125564,1,LCSC,
+Littelfuse TMOV20RP275E,RV1,RV_Littelfuse_TMOV20RP275E,C187710,1,LCSC,Has a thermal cutoff inside. No plain varistor in its place. Solder by hand: quickly and with the leads held in pliers
 Wuerth 750510231,T1,Transformer_Wuerth_750510231,,1,Mouser,Barrier to the mains: no substitute. Ask Wuerth for its impulse voltage
 Hi-Link HLK-5M05,U1,Converter_ACDC_Hi-Link_HLK-5Mxx,C209907,1,LCSC,Barrier to the mains: buy from LCSC or Hi-Link and not from a marketplace
 Espressif ESP32-C3-MINI-1-H4X,U2,ESP32-C3-MINI-1,C41349510,1,LCSC,The N4 of earlier lists is no longer recommended by Espressif and out of stock

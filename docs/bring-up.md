@@ -16,9 +16,10 @@ measurement disagrees, stop and find out why.
 
 | Board | Look at |
 |---|---|
-| Adapter | Fuse, varistor, bleeder and their tracks. The distance between the mains side and the rest: 7.96 mm on all four layers, slots or none. Whether 2.5 mm between line and neutral is enough. All of it against IEC 62368-1, which we have not read |
+| Adapter | Fuse, varistor, bleeder and their tracks. The [distances](electrical-safety.md#distances-on-the-board). All of it against the standards, which we have not read |
 | Adapter | The tracks around `U4`: they were laid by a program. `/ST_PA_OUT` is 0.2 mm wide and 37 mm long |
-| Adapter | The transformer `T1`. Würth gives 2000 V AC for one second and "functional insulation"; ST asks for 4 kV of impulse. **Ask Würth whether it may be the barrier between the mains and something people touch.** If not, the board needs another transformer |
+| Adapter | The case, which protects people and is not drawn yet: closed, insulating, flame retardant ([what it has to be](electrical-safety.md#what-protects-people)) |
+| Adapter | The transformer `T1`. Würth gives 2000 V AC for one second and "functional insulation"; ST asks for 4 kV of impulse. People do not depend on it any more, but the electronics do |
 | Main Board | The supplies around `U1` and `U2`, and the battery's connector |
 | Keyboard | One real switch on the paper print of the board at 1:1 |
 
@@ -90,9 +91,9 @@ The boost converter **switches itself off after half a minute below 45 mA**. Wit
 
 ## 5. Adapter on 5 V
 
-**No mains, no plug, nothing at `J1`.** The left third of the board stays dead. Power comes through USB-C at `J4`, as in a power cut.
+**No mains, no plug, nothing at `J1`.** The left third of the board stays dead. Power comes from the bench supply to the two pins of `J4`; `+5V` and `GND` are printed beside them.
 
-1. **Resistance**, without power: `J1` pin 1 to pin 2 must be about 1 MΩ (`R22`), or less for a moment. From either of them to the ground of the USB-C shell there must be **no reading at all**, on the highest range.
+1. **Resistance**, without power: `J1` pin 1 to pin 2 must be about 1 MΩ (`R22`), or less for a moment. From either of them to `GND` of `J4` there must be **no reading at all**, on the highest range.
 2. **5 V at `J4`**, limit 300 mA. The green light. Then:
 
 | Measure | Against | Expect |
@@ -143,7 +144,7 @@ not go on.** Something is not what we calculated, and `GN_PLC_GAIN` in [`plc.h`]
 
 ### Two Adapters on a wire
 
-Connect the `J1` of two boards with two wires, both on USB. Type `s` on one: the other must count `good`, and its blue light flickers. Now
+Connect the `J1` of two boards with two wires, both on 5 V at `J4`. Type `s` on one: the other must count `good`, and its blue light flickers. Now
 put resistors in the way, until it begins to count `broken`. That gives the first real figure for the reach.
 
 This is also the time to write [`adapter.bin`](../firmware/radio/) and to [pair](pairing.md) them with Terminals. **All of GRIDNET can be tried like
@@ -151,21 +152,22 @@ this, without mains.** Stay here until it works.
 
 ## 6. Before the mains
 
-**Stop: two known faults are still open**, the transformer's insulation and the varistor without a thermal fuse
-([`electrical-safety.md`](electrical-safety.md), "When a part fails"). REV 1.0 of the Adapter does not go further than step 5.
+**Stop: there is no case yet**, and it is what protects people ([`electrical-safety.md`](electrical-safety.md)). Until it exists and a qualified
+person has looked at it and at the board, the Adapter does not go further than step 5. A board of REV 1.0, with the USB-C connector, never does.
 
 For a person with experience of mains voltage. The board is unplugged, and the case is ready, because the board must never lie open on a table
 with 230 V on it.
 
-1. **Look**: no solder, flux or wire in the gap between the mains side and the rest. Clean it with alcohol. **`H1` and `H2` take plastic screws only**: there are live tracks around them.
+1. **Look**: no solder, flux or wire in the gap between the mains side and the rest. Clean it with alcohol. **All four screws are of plastic**: there are live tracks around `H1` and `H2`, and no metal may lead out of the case.
+   `RV1` is the `TMOV20RP275E`, not a plain varistor. Nothing is connected to `J2` and `J4`.
 2. **The fuse** is `T1AH 250V`, ceramic, with the cover on its holder.
-3. **Insulation**: line and neutral joined, USB shell and GND joined. 500 V DC between the two groups for a minute: **more than 100 MΩ**. The 500 V must not get between line and neutral.
+3. **Insulation**: line and neutral joined at one end, `GND` of `J4` at the other. 500 V DC between the two groups for a minute: **more than 100 MΩ**. The 500 V must not get between line and neutral.
 4. A test with 3 kV as for a product belongs in a laboratory. Without one, the prototype stays behind the isolating transformer in step 7.
-5. **The case** is closed, of an insulating material, holds the cable against pulling, and lets nobody touch `J1`. Only the USB-C opening and the three lights are open.
+5. **The case** is closed, of an insulating material, flame retardant, and **has no openings**. **Test it like the board:** metal foil tight around the closed case, 500 V DC for a minute between the foil and the two pins of the plug joined together: more than 100 MΩ. If there is a mains cable, the case holds it against pulling. The lights shine through the wall.
 
 ## 7. The first mains
 
-Order of the chain: wall socket → residual-current device → isolating transformer → lamp in series → Adapter. Case closed. **Nothing at the USB-C connector,
+Order of the chain: wall socket → residual-current device → isolating transformer → lamp in series → Adapter. Case closed. **Nothing at `J4`,
 no converter at `J2`**: the Adapter runs the bench program by itself.
 
 | Step | Do | Expect |
@@ -174,10 +176,9 @@ no converter at `J2`**: the Adapter runs the bench program by itself.
 | 2 | After ten minutes, off, unplugged. After a further minute feel for heat | Only `U1` warm |
 | 3 | Pull the plug and measure between its pins at once | Below 60 V within a second |
 | 4 | Without the lamp | The same. The bench program would say `mains yes` now, but nobody may be connected to `J2` to read it |
-| 5 | From the USB-C shell to protective earth, with the meter on AC and 1 kΩ across its leads | Below 0.5 V, so below 0.5 mA |
-| 6 | Only now the USB cable of a **battery-powered** Terminal or laptop | |
-| 7 | `s`, and the level between line and neutral **with the differential probe**. An ordinary probe there puts mains on the oscilloscope's case | The same table as above, or less: the mains load it |
-| 8 | Two Adapters on the same transformer | `good` counts |
+| 5 | Now with `adapter.bin` and a paired Terminal. An hour of sending, then unplugged: how warm is the case, and `RV1` inside | `RV1` well below 85 °C |
+| 6 | The level between line and neutral at the socket **with the differential probe**, while the Adapter sends. An ordinary probe there puts mains on the oscilloscope's case | The same table as above, or less: the mains load it |
+| 7 | Two Adapters on the same transformer, each paired with a Terminal | Messages arrive |
 
 An isolating transformer hides nothing that matters here, but the noise and the load of a real network come only at the wall socket. That is for later,
 after the review has said yes to the barrier, in one's own flat, and never unattended.

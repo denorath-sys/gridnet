@@ -9,8 +9,8 @@ Everything here follows from that.
   |<----- mains side ------>|<-- 7.96mm -->|<--- isolated side --->|
   | J1 mains in, TVS, MOV,  |   no copper  | ST7580 + coupling     |
   | X1 cap, series inductor |  either side | filter, ESP32, power  |
-  |                         |              | tree, USB-C to the    |
-  |         U1 (HLK-5M05) --+--------------+-- Terminal, LEDs      |
+  |                         |              | tree, bench header    |
+  |         U1 (HLK-5M05) --+--------------+-- LEDs                |
   |         T1 (coupling) --+--------------+                       |
 
 Only two parts cross that band, and each one crosses it *inside its own
@@ -85,9 +85,9 @@ BOARD_H = 92.0
 # IIIa), with 8mm a widely used industry rule of thumb that includes margin.
 # 7.96mm sits in that band. The exact requirement depends on pollution degree,
 # material group and whether the insulation is basic or reinforced -- and this
-# barrier is reinforced, because the user physically handles the USB-C cable
-# on the isolated side while the adapter is in a wall socket. Confirming the
-# number against the standard itself is listed in README.md as open.
+# board keeps the distance for reinforced insulation. It does not make the low
+# voltage side safe to touch: T1's own insulation is only functional, so since
+# REV 1.1 the closed case protects people, and nothing leads out of it.
 #
 # If a higher class is ever needed, the escalation is a routed slot down the
 # middle of the band, which lengthens creepage without needing more board.
@@ -169,9 +169,9 @@ BARRIER_CROSSING = ("U1", "T1")
 NETCLASSES: Dict[str, Tuple[float, float, List[str]]] = {
     "Mains": (1.0, 2.5, list(MAINS_NETS)),
     "Power_12V": (0.4, 0.2, ["/+12V", "/BOOST_SW"]),
-    "Power_5V": (0.4, 0.2, ["+5V", "/PSU_5V", "/USB_5V"]),
-    # Also some 50mA of the ST7580's VDDIO since REV 1.0, and the USB inlet
-    # leaves the AMS1117 little to spare, so the drop counts.
+    "Power_5V": (0.4, 0.2, ["+5V", "/PSU_5V", "/BENCH_5V"]),
+    # Also some 50mA of the ST7580's VDDIO since REV 1.0, and the diodes
+    # leave the AMS1117 little to spare, so the drop counts.
     "Power_3V3": (0.3, 0.2, ["/+3V3"]),
     # The amplifier's current on its way back (0.7A at the peak, where R14 ends
     # it), and what the supercapacitor gives when the mains fails. /ST_PA_OUT
@@ -273,7 +273,8 @@ def write_escape_rules() -> None:
 
 # M3 clearance holes in the corners, not in the schematic: (ref, x, y). H1 and H2
 # are among the mains tracks: a metal screw there would be 1 mm from live
-# copper, so both take plastic posts or nylon screws only.
+# copper. H3 and H4 are in the ground plane, which T1 alone keeps apart from the
+# mains. All four take plastic posts or nylon screws only.
 MOUNTING_HOLES = (("H1", 3.6, 3.6), ("H2", 3.6, 88.4), ("H3", 96.4, 3.6), ("H4", 96.4, 88.4))
 
 # Printed on the board besides the designators: (text, x, y, size in mm).
@@ -281,14 +282,18 @@ BOARD_TEXTS = (
     ("230V~", 7.0, 70.0, 1.6),
     ("DANGER", 7.0, 65.8, 1.6),
     ("F1 = T1AH 250V", 18.6, 38.4, 1.0, 90),
-    ("GRIDNET Adapter REV 1.0", 86.0, 71.5, 1.0),
+    ("RV1 = TMOV20RP275E", 21.6, 12.6, 1.0, 90),
+    ("GRIDNET Adapter REV 1.1", 86.0, 71.5, 1.0),
     ("TX", 75.2, 21.65, 0.8),   # J2, a name beside each pin
     ("RX", 75.2, 24.19, 0.8),
     ("GND", 74.8, 26.73, 0.8),
     ("3V3", 74.8, 29.27, 0.8),
     ("IO9", 74.8, 31.81, 0.8),
     ("EN", 75.2, 34.35, 0.8),
-    ("5V in", 87.5, 78.6, 0.8),
+    ("BENCH ONLY", 87.5, 75.4, 1.0),
+    ("NEVER WITH 230V", 87.5, 77.6, 1.0),
+    ("+5V", 82.6, 82.0, 0.8),
+    ("GND", 92.4, 82.0, 0.8),
 )
 
 # Ground pour / stitching geometry
@@ -1071,7 +1076,7 @@ def pour_ground(board_path: str) -> None:
 # at 2.5mm clearance the autorouter never found the way out of there, so these
 # are laid by hand: (net, layer, points in mm).
 MAINS_TRACKS = (
-    ("/AC_N", pcbnew.F_Cu, ((30.92, 8.19), (16.76, 8.19), (15.95, 9.0))),
+    ("/AC_N", pcbnew.F_Cu, ((30.92, 8.19), (17.785, 8.19), (16.725, 9.25))),
     ("/PLC_LINE", pcbnew.F_Cu, ((30.92, 15.81), (30.0, 15.81), (15.81, 30.0), (10.2, 30.0))),
 )
 
@@ -1446,7 +1451,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "J1": (12.0, 56.6, 0, "MAINS_L_N"),      # mains entry, left edge. Not further left:
                                              # the Wuerth block's silkscreen runs wider
                                              # than its courtyard.
-    "RV1": (14.0, 14.0, 90, "S20K275"),      # MOV across L/N, behind the fuse
+    "RV1": (15.1, 13.0, 90, "TMOV20RP275E"),      # MOV across L/N, behind the fuse
     "F1": (26.0, 38.4, 90, "T1AH 250V"),     # 5x20 holder with cover
 
     # --- The barrier itself ---------------------------------------------- #
@@ -1529,8 +1534,6 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R28": (86.0, 36.5, 0, "10k"),          # IO8 pull-up, for the download mode
     "R29": (90.0, 38.3, 0, "68k"),          # mains sense divider
     "R30": (90.0, 36.5, 0, "100k"),
-    "R9": (86.0, 76.78, 0, "5.1k"),         # USB-C CC1 pull-down
-    "R10": (90.5, 76.78, 0, "5.1k"),        # USB-C CC2 pull-down
 
     # --- Power tree, fed from U1's DC pads -------------------------------- #
     "U3": (57.42, 37.0, 0, "AMS1117-3.3"),   # 3V3, just above the plane split
@@ -1538,7 +1541,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "C20": (64.0, 37.0, 270, "10uF"),        # U3 input
     "C10": (69.7, 24.6, 0, "100uF"),         # +12V bulk (the boost output, not +5V)
     "D5": (58.52, 45.3, 0, "SS34"),         # ORing, mains supply
-    "D6": (58.52, 58.8, 0, "SS34"),         # ORing, Terminal supply
+    "D6": (58.52, 58.8, 0, "SS34"),         # ORing, bench supply
     "D7": (50.02, 45.3, 0, "SS34"),         # supercapacitor discharge
     "D8": (79.02, 54.8, 0, "SS34"),         # boost rectifier
     "C1": (68.78, 62.8, 0, "220uF"),         # HLK output bulk
@@ -1551,8 +1554,9 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R12": (79.0, 63.77, 0, "20k"),       # boost feedback, top
     "R13": (80.0, 66.77, 0, "1k"),          # boost feedback, bottom
 
-    # --- User-facing, at the board edges ---------------------------------- #
-    "J4": (87.5, 84.0, 0, "TERMINAL_5V_IN"),   # USB-C from the Terminal
+    "J4": (87.5, 82.0, 90, "BENCH_5V"),        # for tests, inside the case
+
+    # --- Seen through the closed case -------------------------------------- #
     "D2": (60.0, 88.0, 0, "LED (green)"),      # power
     "D3": (70.0, 88.0, 0, "LED (amber)"),      # PLC activity
     "D4": (78.0, 88.0, 0, "LED (blue)"),       # Wi-Fi
@@ -1651,7 +1655,7 @@ def main() -> None:
         hole = pcbnew.FootprintLoad(f"{FOOTPRINT_DIR}/MountingHole.pretty", "MountingHole_3.2mm_M3")
         hole.SetFPID(pcbnew.LIB_ID("MountingHole", "MountingHole_3.2mm_M3"))
         hole.SetReference(ref)
-        hole.SetValue("M3 plastic" if x < BARRIER_X else "M3")
+        hole.SetValue("M3 plastic")
         hole.SetAttributes(pcbnew.FP_BOARD_ONLY | pcbnew.FP_EXCLUDE_FROM_POS_FILES | pcbnew.FP_EXCLUDE_FROM_BOM)
         hole.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
         board.Add(hole)

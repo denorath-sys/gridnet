@@ -32,7 +32,7 @@ trust anchor is physical ([`threat-model.md`](threat-model.md)).
 | Whoever comes first owns it | After a power cut every Adapter in the street is up for grabs by radio |
 | A code printed on the case | Needs a different one in each unit at manufacture, and people who build their own have no label. Anybody who has seen it once knows it for good |
 | A button | Another part, another hole in a mains enclosure, and it says only that *somebody* pressed it, not that *this* Terminal is meant |
-| Over the USB-C cable | Its data lines are not connected in the Adapter |
+| Over a cable | The Adapter has no connector, so that nothing leaves its case |
 
 **The code is never sent.** 1,296 codes are tried in no time by anybody who has
 recorded something to try them on. [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/)

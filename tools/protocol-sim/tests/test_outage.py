@@ -165,7 +165,9 @@ class TestOutage(unittest.TestCase):
         self.assertEqual(b.got(b"move"), 1)
 
     def test_two_cables_join_what_radio_cannot(self):
-        """Two houses in the dark, too far apart for radio, on one wire."""
+        """Two houses in the dark, too far apart for radio, on one wire that comes back.
+
+        Adapter REV 1.1 cannot be fed by cable any more; what is tested is that routing uses a wire as soon as there is one."""
         b = Building(4, 1)
         b.deaf(1, 2)
         b.run(SETTLED)

@@ -219,17 +219,15 @@ each ([`routing.md`](routing.md)), and chooses per destination by metric. A
 PLC path that stops working simply stops being advertised, and the mesh path
 wins on its own.
 
-During a grid outage the Terminals make up the mesh themselves, and an adapter that is given power by cable keeps using both. On battery the mesh is between two and three orders of magnitude cheaper per bit than PLC, because its radio is already powered for the Terminal link.
+During a grid outage the Terminals make up the mesh themselves, and the adapters are silent.
 
 ## Operation During a Grid Outage
 
-The wire remains a conductor whether or not the grid energises it, so PLC signalling continues to work. What stops is the adapter's own power supply, which runs from mains.
+The adapter's power supply runs from mains, so PLC stops with it.
 
 **The Terminal carries on alone.** It holds the address, the key and all messages, and when it no longer hears its adapter it joins the mesh itself ([`channels.md`](channels.md) C5). Nobody has to do anything.
 
-**A cable brings the powerline back.** A USB-C cable from the Terminal powers the adapter from the Terminal's battery. That is worth it for reaching places that radio does not, and one in each house is enough.
-
-Nothing is injected onto the wire and no arbitration between adapters is needed — every node transmits under CSMA/CA exactly as it does when the grid is up.
+**The powerline comes back with the mains, not before.** Earlier revisions let a USB-C cable from the Terminal power the adapter. That connector is gone: it was a conductor from inside a mains device to somebody's hand ([`electrical-safety.md`](electrical-safety.md) REV 1.0). Places that radio does not reach are cut off for that time.
 
 Earlier revisions specified a 24V "inverter mode" and an inverter master election protocol here. Both were removed: the adapter had no power source during an outage and so could never have run an inverter, and a 24V injection sits 5-24x outside EN 50065-1's signal limits. See [`plc-adapter-power.md`](plc-adapter-power.md) for the analysis and [`electrical-safety.md`](electrical-safety.md) REV 0.6 for the compliance correction.
 
@@ -239,7 +237,7 @@ Earlier revisions specified a 24V "inverter mode" and an inverter master electio
 - **Nothing is injected onto the wire** — GRIDNET signals, it does not energise.
 - **Frequency:** consumer electronics naturally filter the CENELEC band.
 - **Band allocation:** A-band (9–95 kHz) is for electricity suppliers; general equipment belongs in 95–148.5 kHz. GRIDNET uses B (95–125 kHz) only: C (125–140 kHz) wants an access protocol that the ST7580 cannot do, and D (140–148.5 kHz) is reserved for alarm and security systems. What remains open is the measurement — harmonic suppression is inherently tighter in B than in the A band, and no EN 50065-1 conformance claim is justified before a conducted-emission sweep on a prototype.
-- **Galvanic isolation:** the ST7580 reaches the line only through the coupling transformer, and the Terminal's USB-C cable sits on the isolated secondary.
+- **Galvanic isolation:** the ST7580 reaches the line only through the coupling transformer. People are protected by the adapter's closed case, which has no connector.
 
 ## Forth Application Protocol
 
@@ -295,4 +293,4 @@ in the simulator only:
 
 ---
 
-Last updated: 2026 — REV 0.14
+Last updated: 2026 — REV 0.15

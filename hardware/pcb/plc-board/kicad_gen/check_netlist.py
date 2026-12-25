@@ -25,7 +25,7 @@ TWO_PIN = {
     "D3": ("/PLC_LED_R", "/PLC_LED"),
     "D4": ("/WIFI_LED_CTRL", "+5V"),
     "D5": ("+5V", "/PSU_5V"),
-    "D6": ("+5V", "/USB_5V"),
+    "D6": ("+5V", "/BENCH_5V"),
     "D7": ("+5V", "/SUPERCAP"),
     "D8": ("/+12V", "/BOOST_SW"),
     "D9": ("/+12V", "/ST_PA_OUT"),
@@ -48,10 +48,13 @@ PULLED_UP = ("/ST_TXD", "/ST_TCK", "/ST_T_REQ", "/ST_RESETN", "/ST_RSV31", "/ST_
              "/ST_RSV43", "/ST_RSV44", "/ST_RSV48", "/ESP_IO9", "/ESP_IO2", "/ESP_EN", "/WIFI_LED_GPIO")
 # Everything that may touch the unfused conductor.
 UNFUSED = {"J1", "F1"}
+# The plug's wires, and two headers inside the case. T1 is no protection for
+# people, so nothing else may lead out of it.
+CONNECTORS = {"J1", "J2", "J4"}
 
 
 def problems(path: str) -> list[str]:
-    _comps, nets = parse_netlist(path)
+    comps, nets = parse_netlist(path)
     pin = {(ref, number): net for net, nodes in nets.items() for ref, number in nodes}
     found = []
     for ref, want in TWO_PIN.items():
@@ -69,6 +72,10 @@ def problems(path: str) -> list[str]:
     for ref in {ref for net in MAINS for ref, _n in nets.get(net, []) if ref.startswith("D")}:
         if {pin.get((ref, "1")), pin.get((ref, "2"))} <= MAINS:
             found.append(f"{ref} is directly across the mains")
+    if {ref for ref in comps if ref.startswith("J")} != CONNECTORS:
+        found.append(f"the connectors are not {sorted(CONNECTORS)}")
+    if not comps["RV1"].value.startswith("TMOV"):
+        found.append("RV1 has no thermal cutoff")
     return found
 
 

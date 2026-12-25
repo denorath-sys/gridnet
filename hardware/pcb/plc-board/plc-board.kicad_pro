@@ -406,7 +406,7 @@
       },
       {
         "netclass": "Power_5V",
-        "pattern": "/USB_5V"
+        "pattern": "/BENCH_5V"
       },
       {
         "netclass": "Power_3V3",
