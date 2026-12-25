@@ -54,7 +54,7 @@ static struct device {
 	struct gn_unit unit;
 	uint8_t chip[SECTORS][GN_SECTOR_SIZE];
 	unsigned me, home;
-	bool powered, must_restart;
+	bool powered, must_restart, mains;
 	uint32_t life;
 	/* Wi-Fi: whose network it is in, and its own */
 	int joined;
@@ -280,6 +280,8 @@ static void on_light(void *ctx, bool on)
 	d->light_changes++;
 }
 
+static bool on_mains(void *ctx) { return ((struct device *)ctx)->mains; }
+
 /* -------------------------------- powerline ------------------------------- */
 
 static uint32_t modem_rnd(void *ctx, uint32_t below) { return (void)ctx, rnd(below); }
@@ -490,7 +492,7 @@ static void boot(struct device *d, bool powered)
 	const struct gn_unit_host host = {
 		.ctx = d, .flash = {d, SECTORS, on_read, on_erase, on_program}, .random = on_random,
 		.mesh_send = on_mesh_send, .link_send = on_link_send, .write = on_write, .scan = on_scan, .join = on_join,
-		.leave = on_leave, .listen = on_listen, .restart = on_restart, .serve = on_serve, .light = on_light,
+		.leave = on_leave, .listen = on_listen, .restart = on_restart, .serve = on_serve, .light = on_light, .mains = on_mains,
 		.modem_reset = on_modem_reset, .modem_request = on_modem_request, .modem_write = on_modem_write};
 
 	d->life++;
@@ -879,7 +881,7 @@ static int64_t until_links(bool up, unsigned homes)
 
 static void ordinary_life(void)
 {
-	int64_t with, without, lost, back;
+	int64_t with, without, lost, told, back;
 
 	run(now + 400000); /* until they know of each other */
 	everybody_writes();
@@ -892,6 +894,58 @@ static void ordinary_life(void)
 		off(&device[i]);
 	}
 	lost = until_links(false, HOMES);
+	assert(lost > 8000);
+	run(now + 5000);
+	/* It comes back for a moment, and this time the Adapters notice. */
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		device[i].mains = true;
+		boot(&device[i], true);
+	}
+	until_links(true, HOMES);
+	run(now + 60000);
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		assert(device[i].unit.is.adapter.supply == GN_ON_MAINS && device[i].light);
+		device[i].mains = false;
+	}
+	run(now + 60);
+	for (unsigned i = HOMES; i < UNITS; i++) { /* a gap so short does nothing */
+		device[i].mains = true;
+	}
+	run(now + 1000);
+	for (unsigned i = 0; i < HOMES; i++) {
+		assert(linked(i) && device[HOMES + i].light);
+	}
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		device[i].mains = false;
+	}
+	told = now;
+	for (unsigned i = 0; i < HOMES; i++) {
+		while (!device[i].always) {
+			run(now + 10);
+		}
+	}
+	told = now - told;
+	assert(told < 500);
+	everybody_writes(); /* at once */
+	all_arrive(200000);
+	run(now + 1000);
+	for (unsigned i = HOMES; i < UNITS; i++) {
+		const struct device *a = &device[i];
+
+		assert(!a->light && a->modem.held && a->unit.node.up == 0);
+		for (unsigned k = 0; k < UNITS; k++) { /* nobody believes that it is still there */
+			struct gn_path path;
+
+			assert(k == i || k >= HOMES ||
+			       !gn_router_path(&device[k].unit.node.router, a->unit.auth.address, now, &path));
+		}
+	}
+	for (unsigned i = HOMES; i < UNITS; i += 2) { /* two capacitors last until it is back */
+		off(&device[i]);
+	}
+	for (unsigned i = 0; i < HOMES; i++) {
+		assert(!linked(i) && device[i].joined < 0);
+	}
 	run(now + 5000);
 	everybody_writes();
 	without = all_arrive(200000);
@@ -900,11 +954,17 @@ static void ordinary_life(void)
 		assert(device[i].always);
 	}
 	for (unsigned i = HOMES; i < UNITS; i++) {
-		boot(&device[i], true);
+		device[i].mains = true;
+		if (!device[i].powered) {
+			boot(&device[i], true);
+		}
 	}
 	run(now + 2000);
 	everybody_writes(); /* so the Adapters hear the Terminals on the mesh, */
 	back = 2000 + until_links(true, HOMES);
+	for (unsigned i = HOMES; i < UNITS; i++) { /* no matter whether it had to start again */
+		assert(device[i].unit.node.up == (1u << GN_LINK | 1u << GN_PLC | 1u << GN_MESH));
+	}
 	run(now + 60000);
 	for (unsigned i = HOMES; i < UNITS; i++) { /* and that they have left it */
 		for (unsigned k = 0; k < HOMES; k++) {
@@ -923,8 +983,8 @@ static void ordinary_life(void)
 	everybody_writes();
 	with = all_arrive(400000);
 	printf("unit: 12 messages through the Adapters in %.1f s, without them in %.1f s; %.1f s until the link is given up, "
-	       "%.1f s until it is back\n",
-	       (double)with / 1000, (double)without / 1000, (double)lost / 1000, (double)back / 1000);
+	       "%.2f s if the Adapter says so, %.1f s until it is back\n",
+	       (double)with / 1000, (double)without / 1000, (double)lost / 1000, (double)told / 1000, (double)back / 1000);
 }
 
 static void others(void)
@@ -1080,6 +1140,11 @@ static void chaos(unsigned rounds)
 	for (unsigned i = 0; i < rounds; i++) {
 		struct device *d = &device[rnd(UNITS)];
 
+		if (d->me >= HOMES && rnd(2)) { /* a short gap, or the beginning of a long one */
+			d->mains = !d->mains;
+			run(now + rnd(rnd(2) ? 300 : 6000));
+			d->mains = d->mains || rnd(2);
+		}
 		switch (rnd(12)) {
 		case 0:
 		case 1:
@@ -1157,6 +1222,7 @@ static void chaos(unsigned rounds)
 	}
 	for (unsigned i = 0; i < UNITS; i++) {
 		device[i].home = i % HOMES;
+		device[i].mains = true;
 		if (device[i].joined >= 0 && !in_reach(&device[i], &device[device[i].joined])) {
 			device[i].joined = -1;
 			add(LOST, i, 3000);

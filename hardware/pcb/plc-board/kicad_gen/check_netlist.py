@@ -28,6 +28,8 @@ TWO_PIN = {
     "R31": ("/OVP_Z", "/OVP_B"),
     "R37": ("/OVP_B", "GND"),
     "R10": ("+5V", "/BOOST_EN"),
+    "R29": ("/PSU_5V", "/MAINS_OK"),
+    "R30": ("/MAINS_OK", "GND"),
     "R38": ("/SUPERCAP", "/C7_REF"),
     "R39": ("/C7_REF", "GND"),
     "D2": ("/PWR_LED_R", "+5V"),
@@ -65,6 +67,10 @@ UNFUSED = {"J1", "F1"}
 CONNECTORS = {"J1", "J2", "J4"}
 
 
+# Together they empty C1, which must be over long before C7 is empty.
+VALUES = {"R29": "330R", "R30": "470R"}
+
+
 def problems(path: str) -> list[str]:
     comps, nets = parse_netlist(path)
     pin = {(ref, number): net for net, nodes in nets.items() for ref, number in nodes}
@@ -76,6 +82,9 @@ def problems(path: str) -> list[str]:
     for node, want in PINS.items():
         if pin.get(node) != want:
             found.append(f"{node[0]} pin {node[1]} is on {pin.get(node)}, not {want}")
+    for ref, want in VALUES.items():
+        if comps[ref].value != want:
+            found.append(f"{ref} is {comps[ref].value}, not {want}")
     for net in PULLED_UP:
         if not any(ref.startswith("R") and pin.get((ref, "2")) == "/+3V3" for ref, _n in nets.get(net, [])):
             found.append(f"{net} has no pull-up to +3V3")

@@ -9,7 +9,7 @@ chip, on Espressif's QEMU. That has no radio, so there [`air_emulated.c`](main/a
 
 | | Terminal | Adapter |
 |---|---|---|
-| Flash | 627 KB of 1536 | 611 KB of 1536 |
+| Flash | 627 KB of 1536 | 612 KB of 1536 |
 | RAM before Wi-Fi starts | 167 KB of 314 | 162 KB of 314 |
 
 How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usually some 50 KB.
@@ -49,7 +49,7 @@ firmware/radio/emulator/run.sh /tmp/gridnet-radio
 
 Two homes, each with a Terminal and an Adapter: four emulated chips. [`emulator/street.c`](emulator/street.c) is the air between them, the powerline with its modems, the main
 processors, and the people, who read the code from the Adapter's light. They pair, write to each other through
-the Adapters, unplug them and write without, plug them in again, write with the homes out of each other's radio reach, and then somebody takes the power from anyone at random.
+the Adapters, lose mains and write without, plug them in again, write with the homes out of each other's radio reach, and then somebody takes the power from anyone at random.
 Every letter must be there afterwards, once, and its sender must know. It takes four minutes, because the clocks of
 the chips are real ones.
 
@@ -60,8 +60,9 @@ What it measured, with an air that loses nothing:
 | Ten letters over the mesh | 0.4 s |
 | From pairing to a working link | 4 s |
 | Ten letters through Adapters that have just been paired, until their routes are known | 31 s |
-| Mains fail: until the Terminal turns to the mesh | 8 s, and before that Wi-Fi has to notice, some 3 s |
-| Mains are back: until it uses the Adapter again | 5 s |
+| Mains fail: until the Terminal turns to the mesh | 0.1 s after the Adapter knows, and on a board that takes 0.3 to 1.3 s |
+| The same if the Adapter is gone without a word | 8 s, and before that Wi-Fi has to notice, some 3 s |
+| Mains are back: until it uses the Adapter again | 5 to 14 s |
 | Six letters over the powerline alone, right after the homes got out of each other's radio reach | 32 to 62 s |
 | Stack of the one task that was used | 2.5 KB of 10 |
 

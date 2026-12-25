@@ -394,6 +394,8 @@ at 64** there. Nobody else can say that, because a `ROUTE` is signed. Whoever he
 the sender on that interface and every route through it, and ignores the rest
 of the packet. If it is lost, the old way still works: R8 distrusts the path.
 
+An Adapter that has lost mains says it on the mesh too, in the seconds that its capacitor gives it, so that nobody sends through it any more.
+
 In the firmware's test street, twelve messages sent at once right after an outage were all there after 33 to
 126 s before, and now take about 5 s, or 35 s if two of them collide on the powerline.
 

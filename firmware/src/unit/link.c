@@ -12,11 +12,13 @@
 #define HELLO 5000
 #define SILENCE 17000 /* three without an answer */
 #define SHUN 60000
+#define SHUN_DYING 8000 /* longer than its capacitor lasts, and less than SEARCH */
 #define BELIEVE_UP 3000
 #define BELIEVE_DOWN 8000
 #define NOT_CHANGING INT64_MAX /* see `changing` */
 
 const uint8_t gn_hello[GN_HELLO_SIZE] = {'H', 1};
+const uint8_t gn_farewell[GN_HELLO_SIZE] = {'H', 2};
 
 static bool same(struct gn_addr a, struct gn_addr b)
 {
@@ -32,8 +34,8 @@ static void idle(struct gn_tether *t, int64_t until)
 	t->at = until;
 }
 
-/* Not this one for a while: it does not let us in, or is not what it seems. */
-static void shun(struct gn_tether *t, int64_t now)
+/* Not this one until then: it does not let us in, or is not what it seems. */
+static void shun(struct gn_tether *t, int64_t until)
 {
 	size_t place = 0;
 
@@ -47,7 +49,7 @@ static void shun(struct gn_tether *t, int64_t now)
 		}
 	}
 	t->shunned[place].address = t->tried;
-	t->shunned[place].until = now + SHUN;
+	t->shunned[place].until = until;
 	t->preferred = false;
 }
 
@@ -93,13 +95,13 @@ static void step(struct gn_tether *t, int64_t now)
 		idle(t, now + SEARCH);
 		break;
 	case GN_TETHER_JOINING:
-		shun(t, now);
+		shun(t, now + SHUN);
 		idle(t, now);
 		t->host.leave(t->host.ctx);
 		break;
 	case GN_TETHER_JOINED:
 		if (now - t->heard >= SILENCE) {
-			shun(t, now);
+			shun(t, now + SHUN);
 			idle(t, now);
 			t->host.leave(t->host.ctx);
 			break;
@@ -205,7 +207,7 @@ void gn_tether_joined(struct gn_tether *t, int64_t now)
 void gn_tether_lost(struct gn_tether *t, int64_t now)
 {
 	if (t->state == GN_TETHER_JOINING) {
-		shun(t, now);
+		shun(t, now + SHUN);
 		idle(t, now);
 	} else if (t->state == GN_TETHER_JOINED) {
 		idle(t, now);
@@ -218,6 +220,18 @@ void gn_tether_heard(struct gn_tether *t, int64_t now)
 		t->answered = true;
 		t->heard = now;
 	}
+}
+
+void gn_tether_farewell(struct gn_tether *t, int64_t now)
+{
+	if (t->state != GN_TETHER_JOINED) {
+		return;
+	}
+	t->up = false;
+	t->changing = NOT_CHANGING;
+	shun(t, now + SHUN_DYING);
+	idle(t, now);
+	t->host.leave(t->host.ctx);
 }
 
 void gn_tether_paired(struct gn_tether *t, struct gn_addr adapter, int64_t now)

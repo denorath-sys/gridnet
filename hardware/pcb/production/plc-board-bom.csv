@@ -40,7 +40,7 @@ JSCJ MMBT3904 (SOT-23),Q1,SOT-23,C20526,1,LCSC,
 any 0.25W axial resistor,"R1,R2,R3",R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,3,anywhere,
 Uni-Royal 0603WAF1002T5E (1%),"R4,R5,R6,R7,R8,R19,R21,R25,R26,R27,R28,R32,R33,R34,R35,R36,R37,R39",R_0603_1608Metric,C25804,18,LCSC,
 Vishay VR25000001004JR500 (1600V),"R9,R22",R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,2,Mouser,High-voltage type. An ordinary resistor of this size is not safe here
-Uni-Royal 0603WAF1003T5E (1%),"R10,R30",R_0603_1608Metric,C25803,2,LCSC,
+Uni-Royal 0603WAF1003T5E (1%),R10,R_0603_1608Metric,C25803,1,LCSC,
 Uni-Royal 1206W4F1000T5E,R11,R_1206_3216Metric,C17901,1,LCSC,
 Uni-Royal 0603WAF2002T5E (1%),R12,R_0603_1608Metric,C4184,1,LCSC,
 Uni-Royal 0603WAF1001T5E (1%),"R13,R15,R31",R_0603_1608Metric,C21190,3,LCSC,
@@ -50,7 +50,8 @@ Uni-Royal 0603WAF2202T5E (1%),R17,R_0603_1608Metric,C31850,1,LCSC,
 Uni-Royal 0603WAF3302T5E (1%),R18,R_0603_1608Metric,C4216,1,LCSC,
 Uni-Royal 0603WAF1500T5E (1%),R20,R_0603_1608Metric,C22808,1,LCSC,
 Uni-Royal 0603WAF4702T5E (1%),"R23,R24",R_0603_1608Metric,C25819,2,LCSC,
-Uni-Royal 0603WAF6802T5E (1%),R29,R_0603_1608Metric,C23231,1,LCSC,
+Uni-Royal 0603WAF3300T5E (1%),R29,R_0603_1608Metric,C23138,1,LCSC,
+Uni-Royal 0603WAF4700T5E (1%),R30,R_0603_1608Metric,C23179,1,LCSC,
 Uni-Royal 0603WAF1102T5E (1%),R38,R_0603_1608Metric,C25950,1,LCSC,1% or better
 Littelfuse TMOV20RP275E,RV1,RV_Littelfuse_TMOV20RP275E,C187710,1,LCSC,Has a thermal cutoff inside. No plain varistor in its place. Solder by hand: quickly and with the leads held in pliers
 Wuerth 750510231,T1,Transformer_Wuerth_750510231,,1,Mouser,Barrier to the mains: no substitute. Ask Wuerth for its impulse voltage

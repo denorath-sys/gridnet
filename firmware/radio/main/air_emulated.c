@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "driver/uart.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -54,6 +55,27 @@ static void tell(char what, const void *a, size_t a_len, const void *b, size_t b
 	}
 }
 
+/* QEMU takes its random numbers from the time in seconds, so two chips that start together would
+ * have the same key. The street gives each a number of its own. */
+static volatile uint32_t seed;
+
+void air_random(void *ctx, uint8_t *data, size_t len)
+{
+	static uint32_t x;
+
+	x ^= seed;
+	seed = 0;
+	esp_fill_random(data, len);
+	while (len--) {
+		x = x * 1664525 + 1013904223;
+		*data++ ^= (uint8_t)(x >> 24);
+	}
+}
+
+static volatile bool mains;
+
+bool air_mains(bool pin) { return mains; }
+
 static void got(const uint8_t *f, size_t len)
 {
 	switch (f[0]) {
@@ -74,6 +96,12 @@ static void got(const uint8_t *f, size_t len)
 		break;
 	case 'j':
 		post(LINK_JOINED, NULL, 0, NULL, 0, true);
+		break;
+	case 'r':
+		memcpy((void *)&seed, f + 1, sizeof(seed));
+		break;
+	case 'v':
+		mains = f[1];
 		break;
 	case 'x':
 		post(LINK_LOST, NULL, 0, NULL, 0, true);
@@ -117,6 +145,9 @@ void air_begin(bool adapter)
 	ESP_ERROR_CHECK(uart_param_config(AIR, &cfg));
 	xTaskCreate(listen_to_air, "air", 3072, NULL, 13, NULL);
 	tell(adapter ? 'a' : 't', NULL, 0, NULL, 0);
+	while (!seed) {
+		vTaskDelay(1);
+	}
 }
 
 void air_mesh_send(void *ctx, const uint8_t *data, size_t len) { tell('M', data, len, NULL, 0); }

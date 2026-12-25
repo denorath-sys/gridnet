@@ -8650,7 +8650,7 @@
 				)
 			)
 		)
-		(property "Value" "100k"
+		(property "Value" "470R"
 			(at 0 1.43 0)
 			(layer "F.Fab")
 			(uuid "25aa3698-2743-47fc-abdd-87921afbeb93")
@@ -9905,7 +9905,7 @@
 				)
 			)
 		)
-		(property "Value" "68k"
+		(property "Value" "330R"
 			(at 0 1.43 0)
 			(layer "F.Fab")
 			(uuid "5ecebf02-69a8-43f0-b322-f60466b804d7")
@@ -27050,7 +27050,7 @@
 			)
 		)
 	)
-	(gr_text "GRIDNET Adapter REV 1.2"
+	(gr_text "GRIDNET Adapter REV 1.3"
 		(at 86 71.5 0)
 		(layer "F.SilkS")
 		(uuid "6c385b3b-75fb-4820-9a67-1e4306302f17")

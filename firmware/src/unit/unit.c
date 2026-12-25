@@ -9,6 +9,10 @@
 #define HOUR (3600 * 1000)
 #define LIGHT_STEP 50
 #define PLC_COST 4 /* docs/channels.md C4 */
+#define MAINS_GONE 100	 /* a shorter gap does not matter */
+#define MAINS_BACK 2000
+#define FAREWELL 300
+#define FAREWELLS 5
 #define PAIRING_TIME 30000 /* after the last word of the main processor about it */
 
 #define U ((struct gn_unit *)ctx)
@@ -192,6 +196,14 @@ static void on_heard(void *ctx, const uint8_t *data, size_t len)
 	}
 }
 
+static void begin_modem(struct gn_unit *u)
+{
+	const struct gn_plc_host modem = {u, on_modem_reset, on_modem_request, on_modem_write, on_take, on_done, on_heard,
+					  on_random};
+
+	gn_plc_init(&u->is.adapter.plc, &modem, u->now);
+}
+
 /* ---------------------------------- both ---------------------------------- */
 
 #undef U
@@ -302,16 +314,14 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 		struct gn_pairing_link links[GN_MAX_LINKS];
 		const bool owned = gn_storage_links(&u->storage, links) > 0;
 
-		const struct gn_plc_host modem = {u, on_modem_reset, on_modem_request, on_modem_write, on_take, on_done,
-						  on_heard, on_random};
-
-		gn_plc_init(&u->is.adapter.plc, &modem, now);
+		begin_modem(u);
 		gn_adapter_init(&u->is.adapter.pairing, gn_auth_public_key(&u->auth), owned ? &links[0] : NULL,
 				&pairing, now);
 		crypto_wipe(links, sizeof(links));
 		u->is.adapter.open = powered || !owned;
 		u->is.adapter.light_at = now;
 		u->is.adapter.silent_at = GN_NEVER;
+		u->is.adapter.supply_at = now;
 		u->host.light(u->host.ctx, false);
 		serve(u);
 	}
@@ -360,8 +370,83 @@ static void run_terminal(struct gn_unit *u)
 	}
 }
 
+/* Mains has gone, and soon we will, too. The Terminals of this home turn to the mesh at once, and
+ * whoever has a route through us forgets it. The powerline is dead, and its modem would empty the
+ * capacitor. */
+static void leave(struct gn_unit *u)
+{
+	u->is.adapter.farewells = FAREWELLS;
+	u->is.adapter.farewell_at = u->now;
+	switch_link(u, false);
+	gn_air_clear(&u->is.adapter.waiting);
+	u->is.adapter.offered = false;
+	u->is.adapter.on_line = false;
+	u->host.modem_request(u->host.ctx, false);
+	u->host.modem_reset(u->host.ctx, true);
+	if (u->running) {
+		gn_node_switch(&u->node, GN_PLC, false, u->now);
+		gn_air_clear(&u->mesh);
+		gn_node_leave(&u->node, GN_MESH, u->now); /* the goodbye goes out nevertheless */
+	}
+}
+
+/* It was short enough for the capacitor. */
+static void come_back(struct gn_unit *u)
+{
+	u->is.adapter.stations.count = 0;
+	begin_modem(u);
+	if (u->running) {
+		gn_node_switch(&u->node, GN_MESH, true, u->now);
+	}
+}
+
+static void look_at_mains(struct gn_unit *u)
+{
+	const bool on = u->host.mains(u->host.ctx);
+
+	if (on == (u->is.adapter.supply == GN_ON_MAINS)) {
+		u->is.adapter.supply_at = u->now;
+	} else if (u->now - u->is.adapter.supply_at >= (on ? MAINS_BACK : MAINS_GONE)) {
+		if (!on) {
+			leave(u);
+		} else if (u->is.adapter.supply == GN_ON_CAPACITOR) {
+			come_back(u);
+		}
+		u->is.adapter.supply = on ? GN_ON_MAINS : GN_ON_CAPACITOR;
+		u->is.adapter.supply_at = u->now;
+	}
+}
+
+static void say_farewell(struct gn_unit *u)
+{
+	if (!u->is.adapter.farewells || u->now < u->is.adapter.farewell_at) {
+		return;
+	}
+	for (size_t i = 0; i < u->is.adapter.stations.count; i++) {
+		u->host.link_send(u->host.ctx, u->is.adapter.stations.station[i].mac, gn_farewell, GN_HELLO_SIZE);
+	}
+	u->is.adapter.farewells--;
+	u->is.adapter.farewell_at = u->now + FAREWELL;
+}
+
+static void show_light(struct gn_unit *u, bool lit)
+{
+	if (lit != u->is.adapter.lit) {
+		u->is.adapter.lit = lit;
+		u->host.light(u->host.ctx, lit);
+	}
+}
+
 static void run_adapter(struct gn_unit *u)
 {
+	look_at_mains(u);
+	if (u->is.adapter.supply == GN_ON_CAPACITOR) {
+		say_farewell(u);
+		show_light(u, false);
+		u->is.adapter.light_at = u->now + LIGHT_STEP;
+		u->is.adapter.silent_at = GN_NEVER;
+		return;
+	}
 	if (u->must_renew) {
 		u->must_renew = false;
 		u->is.adapter.stations.count = 0;
@@ -383,10 +468,7 @@ static void run_adapter(struct gn_unit *u)
 		const bool lit = light == GN_LIGHT_FREE ? u->linked : light == GN_LIGHT_ON;
 
 		u->is.adapter.light_at = u->now + LIGHT_STEP;
-		if (lit != u->is.adapter.lit) {
-			u->is.adapter.lit = lit;
-			u->host.light(u->host.ctx, lit);
-		}
+		show_light(u, lit);
 	}
 }
 
@@ -412,7 +494,7 @@ void gn_unit_run(struct gn_unit *u, int64_t now)
 			u->host.mesh_send(u->host.ctx, frame, len);
 		}
 	}
-	if (u->role == GN_ADAPTER) {
+	if (u->role == GN_ADAPTER && u->is.adapter.supply != GN_ON_CAPACITOR) {
 		gn_plc_run(&u->is.adapter.plc, u->is.adapter.waiting.count > 0, now);
 	}
 }
@@ -437,7 +519,9 @@ int64_t gn_unit_next(const struct gn_unit *u)
 		}
 	} else {
 		at = earlier(at, earlier(u->is.adapter.light_at, u->is.adapter.silent_at));
-		at = earlier(at, gn_plc_next(&u->is.adapter.plc, u->is.adapter.waiting.count > 0));
+		if (u->is.adapter.supply != GN_ON_CAPACITOR) {
+			at = earlier(at, gn_plc_next(&u->is.adapter.plc, u->is.adapter.waiting.count > 0));
+		}
 	}
 	return at;
 }
@@ -478,6 +562,14 @@ void gn_unit_link(struct gn_unit *u, const uint8_t mac[GN_MAC_SIZE], const uint8
 	const bool hello = len == GN_HELLO_SIZE && !memcmp(data, gn_hello, GN_HELLO_SIZE);
 
 	u->now = now;
+	if (u->role == GN_TERMINAL && len == GN_HELLO_SIZE && !memcmp(data, gn_farewell, GN_HELLO_SIZE)) {
+		gn_tether_farewell(&u->is.terminal.tether, now);
+		return;
+	}
+	if (u->role == GN_ADAPTER && u->is.adapter.supply == GN_ON_CAPACITOR) {
+		u->host.link_send(u->host.ctx, mac, gn_farewell, GN_HELLO_SIZE); /* it has missed it, or has just come */
+		return;
+	}
 	if (u->role == GN_TERMINAL) {
 		gn_tether_heard(&u->is.terminal.tether, now);
 	} else if (u->running) {
@@ -503,7 +595,9 @@ void gn_unit_link(struct gn_unit *u, const uint8_t mac[GN_MAC_SIZE], const uint8
 void gn_unit_modem(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now)
 {
 	u->now = now;
-	gn_plc_bytes(&u->is.adapter.plc, data, len, now);
+	if (u->is.adapter.supply != GN_ON_CAPACITOR) {
+		gn_plc_bytes(&u->is.adapter.plc, data, len, now);
+	}
 }
 
 void gn_unit_bytes(struct gn_unit *u, const uint8_t *data, size_t len, int64_t now)

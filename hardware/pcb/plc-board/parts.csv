@@ -51,8 +51,9 @@ R18,33k,Uni-Royal 0603WAF3302T5E (1%),C4216,LCSC,
 R20,150R,Uni-Royal 0603WAF1500T5E (1%),C22808,LCSC,
 R9 R22,1M VR25,Vishay VR25000001004JR500 (1600V),,Mouser,High-voltage type. An ordinary resistor of this size is not safe here
 R23 R24,47k,Uni-Royal 0603WAF4702T5E (1%),C25819,LCSC,
-R29,68k,Uni-Royal 0603WAF6802T5E (1%),C23231,LCSC,
-R10 R30,100k,Uni-Royal 0603WAF1003T5E (1%),C25803,LCSC,
+R29,330R,Uni-Royal 0603WAF3300T5E (1%),C23138,LCSC,
+R30,470R,Uni-Royal 0603WAF4700T5E (1%),C23179,LCSC,
+R10,100k,Uni-Royal 0603WAF1003T5E (1%),C25803,LCSC,
 RV1,TMOV20RP275E,Littelfuse TMOV20RP275E,C187710,LCSC,Has a thermal cutoff inside. No plain varistor in its place. Solder by hand: quickly and with the leads held in pliers
 T1,750510231,Wuerth 750510231,,Mouser,Barrier to the mains: no substitute. Ask Wuerth for its impulse voltage
 U1,HLK-5M05,Hi-Link HLK-5M05,C209907,LCSC,Barrier to the mains: buy from LCSC or Hi-Link and not from a marketplace

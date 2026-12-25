@@ -6,7 +6,7 @@
  *
  * Being associated is not believed alone. The Terminal says HELLO every few seconds and its
  * Adapter answers, so either notices when the other has gone or hangs. And it takes some seconds
- * to believe it either way.
+ * to believe it either way, unless the Adapter itself says that it is about to go.
  */
 #ifndef GRIDNET_LINK_H
 #define GRIDNET_LINK_H
@@ -17,7 +17,9 @@
 #define GN_HELLO_SIZE 2
 #define GN_MAX_STATIONS 8 /* Terminals that use an Adapter at the same time */
 
-extern const uint8_t gn_hello[GN_HELLO_SIZE]; /* no packet and no pairing frame begins like this */
+/* No packet and no pairing frame begins like these. */
+extern const uint8_t gn_hello[GN_HELLO_SIZE];
+extern const uint8_t gn_farewell[GN_HELLO_SIZE]; /* of an Adapter without mains */
 
 struct gn_link_host {
 	void *ctx;
@@ -62,6 +64,8 @@ void gn_tether_joined(struct gn_tether *t, int64_t now);
 void gn_tether_lost(struct gn_tether *t, int64_t now);
 /* Anything came over the link. */
 void gn_tether_heard(struct gn_tether *t, int64_t now);
+/* The Adapter has said farewell: the link is down from now on. */
+void gn_tether_farewell(struct gn_tether *t, int64_t now);
 /* The user has paired us with this one: go there. */
 void gn_tether_paired(struct gn_tether *t, struct gn_addr adapter, int64_t now);
 
