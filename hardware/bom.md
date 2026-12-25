@@ -1,13 +1,16 @@
 # GRIDNET — Bill of Materials (BOM)
 
-**REV 0.11 — Prototype (Single Unit, Retail Pricing)**
-*(revision eleven, following 0.10)*
+**REV 0.12 — Prototype (Single Unit, Retail Pricing)**
+*(revision twelve, following 0.11)*
 
 > **For ordering, use the `parts.csv` in each board's directory and not this file**
 > ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
 > [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
 > `production.py` checks them against the board. The prices here are for an idea of the cost.
 > What is hard to get is in [`docs/bring-up.md`](../docs/bring-up.md).
+>
+> **REV 0.12 note:** the Terminal's case is [drawn](case/terminal/). It is printed, has no hinges, and
+> replaces the clamshell that was only estimated here.
 >
 > **REV 0.11 note:** Board 1 has a fuse, a bleeder and clamps, and the TVS P6KE250CA across the
 > mains is gone. The prices of the parts that changed are estimates.
@@ -79,7 +82,7 @@ ST7580 modem and its line coupling, the ESP32-C3 that serves the Terminal's
 Wi-Fi link, and the status LEDs. The Adapter's only
 other parts are mechanical — see "PLC Adapter — Non-PCB Parts" below. The two
 products in this project are the Terminal (Board 2 + display + keyboard +
-battery + clamshell) and the Adapter (this board + plug + enclosure); they
+battery + case) and the Adapter (this board + plug + enclosure); they
 never connect to each other electrically.
 
 Reference designators below are the ones in
@@ -159,7 +162,7 @@ checked against the schematic directly.
 | 6 | Diodes | 1N4148W, SOD-123 | One for each key | 64 | $0.01 | $0.64 |
 | 7 | Speaker | — | 1W, 8Ω, 28mm diameter | 1 | $1.50 | $1.50 |
 | 8 | Small parts of the keyboard board | 0603, 0805 | Resistors: 65 × 3.3 kΩ, 2 × 10 kΩ. Capacitors: 4 × 100 nF, 1 × 10 µF | 72 | — | $0.30 |
-| 9 | Headers and cables | 2.54 mm | Headers 1×4, 1×2 and 1×5, and straight cables 1:1 to `J10` and `J11` of the Main Board | 1 set | $0.50 | $0.50 |
+| 9 | Headers and cables | 2.54 mm | Headers 1×4 and 1×2 angled, 1×5 straight, and straight cables 1:1 to `J10` and `J11` of the Main Board | 1 set | $0.50 | $0.50 |
 | | | | | | **Display & Input Total** | **~$64.24** |
 
 ### The display
@@ -207,14 +210,14 @@ one; it needs another connector on the Main Board and another driver.
 
 ## Enclosure
 
+The parts of the [Terminal's case](case/terminal/). Prices are estimates.
+
 | # | Component | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|
-| 1 | Top case | Mat black ABS-PC, clamshell lid | 1 | $8.00 | $8.00 |
-| 2 | Bottom case | Mat black ABS-PC, keyboard base | 1 | $8.00 | $8.00 |
-| 3 | Hinge assembly | Steel, 135° stop, ×2 | 1 set | $3.00 | $3.00 |
-| 4 | Corner bumpers | TPU rubber, ×4 | 1 set | $1.00 | $1.00 |
-| 5 | Screws & inserts | M2 screws + brass inserts | 1 set | $1.50 | $1.50 |
-| | | | | **Enclosure Total** | **~$21.50** |
+| 1 | Filament | PETG or ABS, for floor and hood in two pieces each, and the button | 0.6 kg | — | $13.00 |
+| 2 | Screws for plastics | 21 of 3×12, 4 of 3×8, 4 of 3×6, 9 of 2.5×8 mm | 1 set | $2.50 | $2.50 |
+| 3 | Small parts | 4 rubber feet, 2 cable ties, tape | 1 set | $1.00 | $1.00 |
+| | | | | **Enclosure Total** | **~$16.50** |
 
 ## PLC Adapter — Non-PCB Parts
 
@@ -257,16 +260,16 @@ Grouped by the two products this project actually builds.
 | Board 2 — Main Board | ~$18.70 |
 | Display & Input | ~$64.24 |
 | Power System | ~$10.70 |
-| Enclosure (clamshell) | ~$21.50 |
+| Enclosure | ~$16.50 |
 | Board 2 fabrication | ~$8.00 |
 | Keyboard board fabrication | ~$30.00 |
-| *Terminal subtotal* | *~$153.14* |
+| *Terminal subtotal* | *~$148.14* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$31.77 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$64.07* |
-| **TOTAL (single prototype, one of each)** | **~$217.21** |
+| **TOTAL (single prototype, one of each)** | **~$212.21** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -276,7 +279,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 it is **~$217.21**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it is **~$212.21**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.
@@ -286,9 +289,9 @@ total equals the sum of the subtotals.
 
 **Note:** Costs are single-unit retail estimates. Volume pricing significantly reduces cost (per-unit ratios carried over from REV 0.4's estimate, rescaled to this total):
 
-- 10 units → ~$122/unit
-- 100 units → ~$80/unit
-- 1000 units → ~$49/unit
+- 10 units → ~$119/unit
+- 100 units → ~$78/unit
+- 1000 units → ~$48/unit
 
 ## Where To Source
 

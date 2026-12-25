@@ -23,6 +23,8 @@ checks has looked at the copper.**
 | `J2`, to `J11` | 3.3 V | light, switched to GND | | | |
 | `J3`, programming | 3.3 V | GND | `SWDIO` | `SWCLK` | reset |
 
+`J1` and `J2` get **angled** pins that point to the back edge: straight ones do not fit into the case.
+
 Both cables are straight, pin 1 to pin 1. **The headers have no key: turned round, a cable puts 3.3 V on a signal.** Pin 1 is
 marked on both boards.
 
@@ -30,7 +32,7 @@ marked on both boards.
 
 - **Keys and lights are on top, everything else is underneath.** The controller and the connectors are in the strip above the letters, where no keys are.
 - **Pitch 18 × 17 mm**, for the caps made for these switches, and 4 mm between the letters and the block on the right.
-- **Nine holes for M2.5.** There is no room for any at the right edge or between the keys of the right block: the case has to hold the board from below there.
+- **Nine holes for M2.5.** There is no room for any at the right edge or between the keys of the right block: the [case](../../case/terminal/) holds the board from below there.
 - **The LED stands under the window of the switch**, 4.8 mm above its middle, and may be 0.8 mm high at most.
 - 0.2 mm tracks, 0.4 mm for 3.3 V and the light, ground on both sides.
 
@@ -55,4 +57,3 @@ box, not Kailh's.
 
 - **Compare the footprint with a real switch**, or print the board on paper at 1:1, before ordering.
 - **The space bar's cap**: one of four keys with two stems 36 mm apart, or two caps of two keys side by side. None has been chosen.
-- **The case**: 292 mm of board do not fit into the 260 mm it was planned with.

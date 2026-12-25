@@ -98,7 +98,6 @@ What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.
 
 ## Open
 
-- **The case has to be wider.** The board is 292 × 85 mm, and the case was planned with 260 mm.
 - **Bluetooth keyboards** come in through the ESP32-C3, which has nothing for them yet.
 
 ---

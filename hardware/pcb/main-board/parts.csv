@@ -13,9 +13,9 @@ J3,BOOT0_OVERRIDE_JUMPER,pin header 1x2 2.54mm and a jumper,,anywhere,
 J4,JTAG_DEBUG,pin header 1x7 2.54mm,,anywhere,
 J5,MICROSD,Molex 1040310811,C585350,LCSC,
 J6,CR2032_HOLDER,Myoung BS-07-A1BJ001,C2979167,LCSC,And a CR2032
-J9,RA8875_DISPLAY_MODULE,pin header 1x8 2.54mm,,anywhere,
-J10,KEYBOARD,pin header 1x4 2.54mm,,anywhere,
-J11,KEYBOARD_BACKLIGHT_LEDS,pin header 1x2 2.54mm,,anywhere,
+J9,RA8875_DISPLAY_MODULE,pin header 1x8 2.54mm angled,,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
+J10,KEYBOARD,pin header 1x4 2.54mm angled,,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
+J11,KEYBOARD_BACKLIGHT_LEDS,pin header 1x2 2.54mm angled,,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
 J12,SPEAKER_1W_8OHM,pin header 1x2 2.54mm,,anywhere,
 L1,1uH,cjiang FNR6028S1R0MT (7A),C168022,LCSC,
 Q1,BSS138,onsemi BSS138,C52895,LCSC,
@@ -26,7 +26,7 @@ R6 R7 R8 R11 R12 R17 R18 R19 R20 R21 R22,10k,Uni-Royal 0603WAF1002T5E (1%),C2580
 R9 R10,4.7k,Uni-Royal 0603WAF4701T5E (1%),C23162,LCSC,
 R14,2R,Uni-Royal 0603WAF200KT5E,C22977,LCSC,
 R16 R23 R24,100k,Uni-Royal 0603WAF1003T5E (1%),C25803,LCSC,
-SW1,PWR_KEY,Omron B3F-1002 (6x6 4.3mm),C87036,LCSC,
+SW1,PWR_KEY,C&K PTS645VL39-2 LFS (right angle),,DigiKey or Mouser,Pressed from the board's edge through the case. Not the upright one of SW2
 SW2,RESET,Omron B3F-1002 (6x6 4.3mm),C87036,LCSC,
 U1,MCP73831-2-OT,Microchip MCP73831T-2ACI/OT,C424093,LCSC,
 U2,IP5306,Injoinic IP5306,C181692,LCSC,

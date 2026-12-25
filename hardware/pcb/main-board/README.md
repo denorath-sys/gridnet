@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 1.2 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.3 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -17,6 +17,10 @@ Alongside it, `main-board.kicad_pcb` has every part placed within the
 layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
+
+REV 1.3 turns the USB-C and microSD sockets round and adds four holes for
+screws. Neither could have been used before. See "The sockets faced
+inwards". The circuit is the same; the board was routed again.
 
 REV 1.2 feeds the display from 5V instead of 3.3V. See "The display".
 Only that connection changed.
@@ -372,6 +376,36 @@ Fixed on both sides of the door:
 - `build_pcb.py` also now fails on any courtyard overlap and on
   `PLACEMENT` entries for parts that are not in the netlist.
 
+The sockets faced inwards
+--------------------------
+
+Found when the [case](../../case/terminal/) was drawn, and by nothing before
+it. Through REV 1.2:
+
+| Part | What was wrong |
+|---|---|
+| `J1`, USB-C | Its mouth looked at the middle of the board, 16.8mm from the left edge, with `R1`, `R2` and `U11` in front of it. No plug could reach it: no charging, no way to program the ESP32-C3 |
+| `J5`, microSD | The card goes in on the side of the pads 1-8, and that side looked at the middle too. `C26`, `R10`, `R22` and `U8` stood in the card's way: no updates, no applications |
+| The board | No holes for screws |
+
+A footprint does not say which side is the opening, neither had a 3D model
+in the pictures, and the design rules know nothing of it. The makers'
+drawings ([Molex SD-104031-001](https://www.lcsc.com/product-detail/C585350.html),
+[HRO TYPE-C-31-M-12](https://www.lcsc.com/product-detail/C165948.html)) do.
+
+Now everything that is reached from outside is at the left edge: `SW1`, which
+became a button pressed from the side (PTS645VL39-2 LFS), `J1`, `J5`, and the
+lights `D1` and `D2`. `J2` moved to the place of the old `SW1`, beside the
+IP5306's battery capacitors, and `J6` to the right. `H1`-`H4` take M3 screws.
+`J9`, `J10` and `J11` get angled pins, soldered so that they point out over
+the board's edge.
+
+`build_pcb.py` now stops if one of the openings is not at the edge
+(`check_openings`), and the case's script tries a plug and a card.
+
+`/SPI1_*`, which the flash, the SRAM and the card share, is some 30mm longer now, up
+to 114mm.
+
 The IP5306 switching loop
 --------------------------
 
@@ -395,7 +429,8 @@ its right-hand side:
 - `C5`, `C7` and `C8` (VOUT) just above
 - `C9`, `R14` and `C4` (BAT) at the far end of `L1`
 
-`SW1` (the PWR_KEY button) moved out to the MCU column to make room. It
+`SW1` (the PWR_KEY button) moved out to the MCU column to make room (and
+to the left edge in REV 1.3). It
 is a momentary switch on a static input, so distance costs it nothing —
 which is exactly what made it the right thing to displace.
 
@@ -784,7 +819,10 @@ traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
 away with the real footprint). 86 footprints, 90 nets, 1138 tracks, 273
 vias, both GND pours filled (F.Cu 6280mm², B.Cu 6923mm²).
 
-REV 1.2's board is the REV 1.1 board with one change: the 3.3V track that
+REV 1.3 is a full `route.sh` run again. Several attempts
+left a connection open; the one here came back clean.
+
+REV 1.2's board was the REV 1.1 board with one change: the 3.3V track that
 ended at `J9` and `C33` is gone, and a 0.4mm track from `C13` brings `+5V`
 there on B.Cu. Every other track, via and pad was compared and is unchanged.
 Three full `route.sh` runs were started first; one failed its DRC and the

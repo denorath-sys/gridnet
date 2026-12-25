@@ -86,7 +86,7 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 | Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
 | Firmware: still missing | 📋 Bluetooth |
-| Case | 📋 Only the outer size is estimated |
+| Cases | 🔄 Drawn for a 3D printer and checked by a program: the [Terminal's](hardware/case/terminal/) and the [Adapter's](hardware/case/adapter/). None printed yet |
 | Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First somebody has to review the boards |
 | Transmit level | 🔄 Set to about 0.76 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
 | Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. A prototype has to tell |
@@ -110,7 +110,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Battery** | 2× 18650, some 6700 mAh. Estimated: 17 hours with the screen on, 17 days on standby, under three days when it also has to keep the mesh alive |
 | **Charging** | USB-C, about 4 hours |
 | **Antenna** | External, up to 2.33 dBi |
-| **Size** | About 300 × 160 × 28 mm and 680 g; the case is not drawn |
+| **Size** | 300 × 178 × 86 mm with the display fixed at 45°, some 1.1 kg by estimate ([the case](hardware/case/terminal/)) |
 
 ### Adapter
 
@@ -121,7 +121,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $217** at single-unit prices, $153.14 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $212** at single-unit prices, $148.14 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 
@@ -240,7 +240,7 @@ They are listed here so that nobody has to discover them.
 | Path | Contents |
 |---|---|
 | [`docs/`](docs/) | [Protocol](docs/protocol.md) · [routing](docs/routing.md) · [channels](docs/channels.md) · [threat model](docs/threat-model.md) · [pairing](docs/pairing.md) · [between the two processors](docs/console.md) · [firmware](docs/firmware-arch.md) · [screens](docs/screens.md) · [keyboard](docs/keyboard.md) · [electrical safety](docs/electrical-safety.md) · [Adapter's power](docs/plc-adapter-power.md) · [line coupling](docs/plc-coupling.md) · [building a prototype](docs/bring-up.md) |
-| [`hardware/`](hardware/) | KiCad projects of the three boards, the [Adapter's case](hardware/case/adapter/), and the [bill of materials](hardware/bom.md) |
+| [`hardware/`](hardware/) | KiCad projects of the three boards, the cases of the [Terminal](hardware/case/terminal/) and the [Adapter](hardware/case/adapter/), and the [bill of materials](hardware/bom.md) |
 | [`firmware/`](firmware/) | The firmware in C, its tests, and the keyboard controller's program |
 | [`tools/`](tools/) | [Protocol simulator](tools/protocol-sim/) and [Forth prototype](tools/forth-vm/), in Python |
 | [`media/`](media/) | Logo, video and pictures |
