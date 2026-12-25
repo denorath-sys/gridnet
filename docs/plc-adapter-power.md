@@ -1,5 +1,5 @@
 GRIDNET — PLC Adapter Power Architecture
-REV 0.2
+REV 0.3
 
 **REV 0.2 withdraws the cable from the Terminal.** The Adapter has no connector any more and is off while the mains is. See
 "The cable is withdrawn" below; what stands before it is how the decision came about.
@@ -146,6 +146,8 @@ The mains supply and the capacitor feed one 5V rail through Schottky diodes. `J4
   most 50mA; 10Ω would have had to take 2W in a part for a quarter) and discharges into the rail through its own Schottky, so
   the resistor does not sit in the discharge path.
 - **`J4` is for the bench only.** `D6` keeps the board alive if plus and minus are swapped there.
+- **If a regulator fails**, `D13` holds the HLK-5M05's output, `U6` keeps the supercapacitor below its 5.4 V, and `D12` with `Q1` switches
+  the boost off above some 15 V. In normal use they do nothing. See [`electrical-safety.md`](electrical-safety.md#when-a-part-fails).
 
 ### ST7580 VCC rail
 
@@ -275,5 +277,5 @@ Open questions
 - ~~**The Terminal must become a power source.**~~ Closed: it does not feed the
   adapter any more.
 
-Last updated: 2026 — REV 0.2
+Last updated: 2026 — REV 0.3
 See also: hardware/pcb/plc-board/README.md, docs/electrical-safety.md

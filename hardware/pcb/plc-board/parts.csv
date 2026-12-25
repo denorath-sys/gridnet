@@ -24,6 +24,8 @@ D3,LED (amber),any 5mm amber LED,,anywhere,
 D4,LED (blue),any 5mm blue LED,,anywhere,
 D5 D6 D7 D8,SS34,MDD SS34 (SMA),C8678,LCSC,The stripe is minus
 D9 D10,STPS1L30A,ST STPS1L30A,C157388,LCSC,The stripe is minus
+D12,BZT52C15,JSCJ BZT52C15 (SOD-123),C2104,LCSC,The stripe is minus. 15 V and nothing else: it switches the 12.6 V supply off
+D13,SMAJ5.0A,MDD SMAJ5.0A (SMA),C113952,LCSC,The stripe is minus. A and not CA
 D11,PESD5V0S1BA,"Nexperia PESD5V0S1BA,115",C19224,LCSC,
 F1,T1AH 250V,Holder XFCN PTF-77 with its cover,C717030,LCSC,"And the fuse: Littelfuse 0215001.MXP, C142715: ceramic, slow, 1A, breaks 1500A. No glass fuse"
 FB1,30R 3A,Murata BLM21PG300SN1D,C16903,LCSC,
@@ -36,24 +38,27 @@ L2,150uH,TDK NLCV32T-151K-EFD (6.1 ohm),C295220,LCSC,Not NLV32T: that one has 15
 L3,12uH,Wuerth 7447779112 (2.4A 58 mohm),,Mouser,
 R1,1k,any 0.25W axial resistor,,anywhere,
 R2 R3,330R,any 0.25W axial resistor,,anywhere,
-R4 R5 R6 R7 R8 R19 R21 R25 R26 R27 R28 R32 R33 R34 R35 R36,10k,Uni-Royal 0603WAF1002T5E (1%),C25804,LCSC,
+Q1,MMBT3904,JSCJ MMBT3904 (SOT-23),C20526,LCSC,
+R4 R5 R6 R7 R8 R19 R21 R25 R26 R27 R28 R32 R33 R34 R35 R36 R37 R39,10k,Uni-Royal 0603WAF1002T5E (1%),C25804,LCSC,
 R16,5.1k,Uni-Royal 0603WAF5101T5E (1%),C23186,LCSC,
 R11,100R,Uni-Royal 1206W4F1000T5E,C17901,LCSC,
 R12,20k,Uni-Royal 0603WAF2002T5E (1%),C4184,LCSC,
-R13 R15,1k,Uni-Royal 0603WAF1001T5E (1%),C21190,LCSC,
+R13 R15 R31,1k,Uni-Royal 0603WAF1001T5E (1%),C21190,LCSC,
+R38,11k,Uni-Royal 0603WAF1102T5E (1%),C25950,LCSC,1% or better
 R14,270R,Uni-Royal 0603WAF2700T5E (1%),C22966,LCSC,
 R17,22k,Uni-Royal 0603WAF2202T5E (1%),C31850,LCSC,
 R18,33k,Uni-Royal 0603WAF3302T5E (1%),C4216,LCSC,
 R20,150R,Uni-Royal 0603WAF1500T5E (1%),C22808,LCSC,
-R22,1M VR25,Vishay VR25000001004JR500 (1600V),,Mouser,High-voltage type. An ordinary resistor of this size is not safe here
+R9 R22,1M VR25,Vishay VR25000001004JR500 (1600V),,Mouser,High-voltage type. An ordinary resistor of this size is not safe here
 R23 R24,47k,Uni-Royal 0603WAF4702T5E (1%),C25819,LCSC,
 R29,68k,Uni-Royal 0603WAF6802T5E (1%),C23231,LCSC,
-R30,100k,Uni-Royal 0603WAF1003T5E (1%),C25803,LCSC,
+R10 R30,100k,Uni-Royal 0603WAF1003T5E (1%),C25803,LCSC,
 RV1,TMOV20RP275E,Littelfuse TMOV20RP275E,C187710,LCSC,Has a thermal cutoff inside. No plain varistor in its place. Solder by hand: quickly and with the leads held in pliers
 T1,750510231,Wuerth 750510231,,Mouser,Barrier to the mains: no substitute. Ask Wuerth for its impulse voltage
 U1,HLK-5M05,Hi-Link HLK-5M05,C209907,LCSC,Barrier to the mains: buy from LCSC or Hi-Link and not from a marketplace
 U2,ESP32-C3-MINI-1,Espressif ESP32-C3-MINI-1-H4X,C41349510,LCSC,The N4 of earlier lists is no longer recommended by Espressif and out of stock
 U3,AMS1117-3.3,AMS AMS1117-3.3 (SOT-223),C6186,LCSC,
 U4,ST7580,ST ST7580,C717618,Mouser,LCSC lists it and had none in stock
+U6,TL431B,TI TL431BIDBZR (0.5%),C41283,LCSC,"B grade, 0.5%, and TI's pins: 1 cathode, 2 reference, 3 anode. Other makers swap 1 and 2"
 U5,MT3608,Aerosemi MT3608,C84817,LCSC,
 Y1,8MHz,YXC X49SM8MSD2SI (HC-49S 20pF),C106809,LCSC,

@@ -1,5 +1,5 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 1.1 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 1.2 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
 The schematic in pictures
@@ -17,6 +17,23 @@ The copper: [top](pictures/copper-1-top.png), [inner 1, ground](pictures/copper-
 
 `kicad_gen/build_schematic.py` says what is connected to what, and `kicad_gen/layout.py` how it is drawn.
 The drawing is refused if the two disagree. The small diamonds are KiCad's `PWR_FLAG`: "this net has a supply".
+
+What changed in REV 1.2
+------------------------
+
+**One broken part no longer drives a voltage up or leaves the plug charged.** These were the open lines in the table of faults in
+[`docs/electrical-safety.md`](../../../docs/electrical-safety.md#when-a-part-fails).
+
+| New | What it does |
+|---|---|
+| `R9`, a second 1 MΩ 1600 V beside `R22` | Either of them alone empties `C17` in 0.3 s |
+| `D12` BZT52C15, `Q1`, `R31`, `R37`, `R10` | Switch `U5` off when "+12V" passes 14.3 to 16.3 V. They share no part with `R12` and `R13`, which set the 12.6 V. Calculated without them: over 45 V |
+| `U6` TL431B, `R38`, `R39` | Keep `C7` at 5.26 V, at most 5.38 V. It stands 5.4 V |
+| `D13` SMAJ5.0A | Conducts from 6.4 V on, across the output of the HLK-5M05 |
+
+- **The voltages come from calculation and a simulation of `U5`,** with data sheet limits; nothing was measured.
+- **`check_netlist.py` refuses** the board when one of these parts is missing or connected in another way.
+- **Routed again from the start.** KiCad finds no violation, nothing unconnected and no difference to the drawing. The barrier is 7.96 mm as before. 106 parts, 76 nets. The two ground pins on the lower edge of `U4` are now laid by hand: the router finished two of seven tries before, and three of three since.
 
 What changed in REV 1.1
 ------------------------
@@ -733,7 +750,7 @@ Net plan (high level)
 ----------------------
 
 - **Mains protection:** `J1` → `F1` → `AC_L`. Behind the fuse the varistor `RV1` and
-  the bleeder `R22` across `AC_L`/`AC_N`. `D1` is behind `C17`.
+  the bleeders `R22` and `R9` across `AC_L`/`AC_N`. `D1` is behind `C17`.
 - **Power:** `AC_L`/`AC_N` → HLK-5M05 → `+5V` (isolated secondary,
   becomes this board's logic ground reference) → AMS1117-3.3 → `+3V3`
   for the ESP32.

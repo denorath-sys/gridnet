@@ -21,6 +21,15 @@ TWO_PIN = {
     "D1": ("/PLC_LINE_X1", "/AC_N"),
     "C17": ("/PLC_LINE_X1", "/AC_L"),
     "R22": ("/AC_L", "/AC_N"),
+    "R9": ("/AC_L", "/AC_N"),
+    # What holds the voltages if a regulator or a resistor of one fails.
+    "D13": ("/PSU_5V", "GND"),
+    "D12": ("/+12V", "/OVP_Z"),
+    "R31": ("/OVP_Z", "/OVP_B"),
+    "R37": ("/OVP_B", "GND"),
+    "R10": ("+5V", "/BOOST_EN"),
+    "R38": ("/SUPERCAP", "/C7_REF"),
+    "R39": ("/C7_REF", "GND"),
     "D2": ("/PWR_LED_R", "+5V"),
     "D3": ("/PLC_LED_R", "/PLC_LED"),
     "D4": ("/WIFI_LED_CTRL", "+5V"),
@@ -42,6 +51,9 @@ PINS = {
     **{("U4", pin): "/+3V3" for pin in ("3", "28", "34", "47")},   # VDDIO: the ESP32-C3's level
     ("U4", "18"): "/ST_VSSA",                                      # ZC_IN, unused
     ("U4", "24"): "/+12V",
+    **{("Q1", n): net for n, net in (("1", "/OVP_B"), ("2", "GND"), ("3", "/BOOST_EN"))},
+    ("U5", "4"): "/BOOST_EN",
+    **{("U6", n): net for n, net in (("1", "/SUPERCAP"), ("2", "/C7_REF"), ("3", "GND"))},
 }
 # "External pull-up required", or a pin the chip may drive itself.
 PULLED_UP = ("/ST_TXD", "/ST_TCK", "/ST_T_REQ", "/ST_RESETN", "/ST_RSV31", "/ST_RSV42",
