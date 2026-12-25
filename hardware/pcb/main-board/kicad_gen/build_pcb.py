@@ -99,8 +99,7 @@ NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
 # printing it. The power-tree column is tight enough that D1's and U1's
 # default text positions overlap J1's and J2's outlines.
 REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
-    "D1": (0.0, 3.3),    # below the LED, clear of both J1's outline and its own
-    "U1": (-5.5, 0.6),   # out to the left, clear of J2's outline
+        "U1": (-5.5, 0.6),   # out to the left, clear of J2's outline
     "C6": (0.0, -2.86),  # above the part: it is turned round, and R15 is below
 }
 
@@ -387,7 +386,7 @@ def pour_ground(board_path: str) -> None:
     gnd = board.FindNet("GND")
     if gnd is None:
         raise SystemExit("board has no GND net")
-    if board.Zones():
+    if any(not zone.GetIsRuleArea() for zone in board.Zones()):
         raise SystemExit("board already has zones -- regenerate it with build_pcb.py first")
 
     add_gnd_zones(board, gnd)
@@ -397,7 +396,7 @@ def pour_ground(board_path: str) -> None:
         raise SystemExit("zone fill failed")
     board.Save(board_path)
     areas = ", ".join(
-        f"{board.GetLayerName(z.GetLayer())} {z.GetFilledArea() / 1e12:.0f}mm2" for z in board.Zones()
+        f"{board.GetLayerName(z.GetLayer())} {z.GetFilledArea() / 1e12:.0f}mm2" for z in board.Zones() if not z.GetIsRuleArea()
     )
     print(f"poured GND: {areas}, {stitches} stitching vias")
 
@@ -485,6 +484,32 @@ def check_courtyard_overlaps(board: "pcbnew.BOARD") -> None:
         raise SystemExit("Courtyard overlaps in PLACEMENT:\n  " + "\n  ".join(clashes))
 
 
+def check_openings(board: "pcbnew.BOARD") -> None:
+    """Fail unless a plug, a card and a finger can get in from the left edge.
+
+    Which side of a footprint is the opening is not in its data, and DRC cannot know. Both
+    connectors stood the wrong way round for seven revisions. So: the pads a plug must not
+    meet are at the far side, or for J5, whose tails are at the mouth, at the near side.
+    """
+    def pads(ref, names):
+        found = [p.GetPosition().x / 1e6 for p in board.FindFootprintByReference(ref).Pads() if p.GetNumber() in names]
+        return sum(found) / len(found)
+
+    def left(ref):
+        return min(i.GetBoundingBox().GetLeft() for i in board.FindFootprintByReference(ref).GraphicalItems()
+                   if i.GetLayerName() == "F.Fab") / 1e6
+
+    faults = []
+    if not (pads("J1", ("A6", "B6")) > pads("J1", ("S1",)) and -0.7 < left("J1") < 0.7):
+        faults.append("J1's mouth is not at the left edge")
+    if not (pads("J5", tuple("12345678")) < pads("J5", ("11",)) and -4.7 < left("J5") < -3.0):
+        faults.append("J5's mouth is not at the left edge")
+    if not (pads("SW1", ("1", "2")) < pads("SW1", ("",)) and -1.6 < left("SW1") < -0.5):
+        faults.append("SW1's button is not at the left edge")
+    if faults:
+        raise SystemExit("; ".join(faults))
+
+
 # Manufacturing constraints. The stackup this board has always assumed --
 # 1.6mm FR-4, two layers, 1oz outer copper -- was written down in this
 # directory's README and nowhere else, and the IPC-2221 trace-width table
@@ -554,10 +579,9 @@ def add_board_outline(board: "pcbnew.BOARD") -> None:
 #
 # Board is 100x80mm (hardware/bom.md, Board 2 -- Main Board). Layout groups
 # by subsystem, edge connectors facing outward for case cutouts:
-#   - left edge: USB-C power in, battery connector
-#   - top edge: display / keyboard-controller / keyboard-backlight headers
-#     (these route up into the clamshell's lid/base)
-#   - right edge: microSD card slot
+#   - left edge: everything reached from outside -- power button, USB-C, microSD, and the
+#     two lights. The case has its openings there (hardware/case/terminal)
+#   - bottom edge: display / keyboard-controller / keyboard-backlight headers
 #   - bottom edge: speaker header
 #   - center: MCU with crystal/reset/boot/JTAG around it
 #   - center-right: SPI flash/SRAM + RTC (near the MCU's SPI1/I2C1 pins)
@@ -575,6 +599,8 @@ def add_board_outline(board: "pcbnew.BOARD") -> None:
 # several net-shorting clearance violations once real footprint sizes
 # (e.g. the CR2032 holder's actual 27x24mm body, far bigger than its
 # schematic symbol suggests) were taken into account.
+MOUNTING_HOLES = (("H1", 3.6, 3.6), ("H2", 96.4, 3.6), ("H3", 3.6, 76.4), ("H4", 96.4, 76.4))
+
 PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # --- Power tree (left column, x=2-32) ---
     # The IP5306's switching loop comes first: U2's BAT/SW/VOUT pins (6/7/8)
@@ -585,12 +611,13 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # whole board -- see README.md, "The IP5306 switching loop".
     "U2": (11.47, 6.9, 0, "IP5306"),      # IP5306 boost
     "L1": (20.0, 6.7, 0, "1uH"),           # boost inductor, SW(7) -> BAT(6)
-    "J2": (12.49, 16.6, 90, "BATT_2x18650_PARALLEL"),  # Battery connector, left edge
-    "D2": (18.27, 16.6, 0, "LED (amber)"),   # BATT_LED1
+    "D2": (1.6, 9.5, 90, "LED (amber)"),     # BATT_LED1, at the edge: seen through the case
     "R5": (22.78, 16.6, 0, "1k"),            # BATT_LED1 resistor
     "U1": (14.75, 22.5, 0, "MCP73831-2-OT"),  # MCP73831 charger
     "R3": (19.82, 22.5, 0, "2k"),            # CHG_PROG resistor
-    "J1": (12.49, 30.6, 90, "USB-C"),        # USB-C, left edge
+    # 270, and right at the edge. Through REV 1.0 of this board it was turned by 90
+    # and stood 9mm inside, so its mouth looked at U11 and no plug could reach it.
+    "J1": (4.7, 30.6, 270, "USB-C"),        # USB-C, left edge
     # CC pull-downs, clear of the connector's fan-out band. They used to sit
     # at y=30.6, i.e. directly east of J1 between the D+ and D- pad rows, and
     # /CC1's diagonal run to R1 closed the only gap the D- pair had to cross
@@ -599,19 +626,18 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # which side of the connector each one's pad is on.
     "R2": (20.5, 27.0, 0, "5.1k"),           # CC2 (J1 pad B5, y=28.85)
     "R1": (20.5, 34.0, 0, "5.1k"),           # CC1 (J1 pad A5, y=31.85)
-    "D1": (14.75, 37.4, 0, "LED (amber)"),   # CHG_STAT LED
+    "D1": (1.6, 22.35, 90, "LED (amber)"),    # CHG_STAT LED, at the edge: seen through the case
     "R4": (19.25, 37.4, 0, "1k"),            # CHG_STAT LED resistor
     "U3": (11.82, 43.27, 0, "AMS1117-3.3"),  # AMS1117 MCU rail
     "U4": (22.18, 43.27, 0, "AMS1117-3.3"),  # AMS1117 RF rail
-    "J6": (17.0, 62.09, 0, "CR2032_HOLDER"),  # CR2032 holder (stacked above the
-                               # power tree -- the only spot on the board wide
-                               # enough for its real 27.46mm courtyard)
+    # The card goes in from the side where the pads 1-8 are, so that side is at the
+    # edge. It used to be on the right, with that side towards the middle: U8 and four
+    # small parts stood where the card has to pass.
+    "J5": (6.7, 62.0, 90, "MICROSD"),        # microSD, left edge
 
     # --- MCU cluster (center column, x=34-62) ---
-    # SW1 moved here from beside U2 (its old spot is now L1's) -- it is a
-    # momentary button on a static input, so distance from the IC costs
-    # nothing, unlike the switching-loop parts that displaced it.
-    "SW1": (34.5, 6.0, 0, "PWR_KEY"),        # PWR_KEY button
+    "SW1": (4.0, 16.0, 90, "PWR_KEY"),       # PWR_KEY button, pressed from the left edge
+    "J2": (33.5, 6.0, 0, "BATT_2x18650_PARALLEL"),  # battery, beside U2's BAT capacitors
     "R7": (45.46, 5.07, 0, "10k"),           # BOOT0 pull-down
     "J3": (50.26, 5.07, 0, "BOOT0_OVERRIDE_JUMPER"),  # BOOT0 override jumper
     "R8": (45.46, 15.25, 0, "10k"),          # BOOT1 pull-down
@@ -628,7 +654,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "U10": (75.65, 7.22, 0, "PAM8403D"),     # PAM8403D amp
     "R13": (82.43, 7.22, 0, "1k"),           # audio PWM-to-analog filter resistor
     "C3": (86.94, 7.22, 0, "100nF"),         # audio PWM-to-analog filter cap
-    "J12": (91.74, 7.22, 0, "SPEAKER_1W_8OHM"),  # speaker header
+    "J12": (90.8, 7.22, 0, "SPEAKER_1W_8OHM"),  # speaker header
     "U9": (69.14, 22.73, 0, "ESP32-C3-MINI-1U"),  # ESP32-C3-MINI-1U module
     "R11": (81.91, 22.73, 0, "10k"),         # EN pull-up
     "R12": (86.42, 22.73, 0, "10k"),         # IO9/BOOT pull-up
@@ -641,10 +667,10 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # reaches board copper, so neither had anything to carry -- see README.md.
     "U6": (75.52, 42.48, 0, "W25Q64JVSSIQ"),  # W25Q64 flash
     "U7": (85.42, 42.48, 0, "23LC1024"),     # 23LC1024 SRAM
-    "U8": (68.19, 53.77, 0, "DS3231M"),      # DS3231M RTC
-    "R9": (77.15, 53.77, 0, "4.7k"),         # I2C pull-up SCL
-    "R10": (81.66, 53.77, 0, "4.7k"),        # I2C pull-up SDA
-    "J5": (91.22, 53.77, 90, "MICROSD"),     # microSD, right edge, near the RTC/memory group
+    "U8": (63.0, 54.0, 0, "DS3231M"),        # DS3231M RTC
+    "R9": (61.0, 62.5, 0, "4.7k"),         # I2C pull-up SCL
+    "R10": (65.5, 62.5, 0, "4.7k"),        # I2C pull-up SDA
+    "J6": (84.7, 60.4, 0, "CR2032_HOLDER"),  # the clock's cell; needs 27.5 x 24.5mm
 
     # --- Supply capacitors, and the few parts that came with them ---
     # Each at the free spot nearest to the pin named, found by script from the
@@ -669,8 +695,8 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "C22": (60.5, 21, 180, "100nF"),          # U9
     "C23": (79, 37.75, 90, "100nF"),          # U6
     "C24": (88, 38, 90, "100nF"),             # U7
-    "C25": (60.5, 50.5, 180, "100nF"),        # U8
-    "C26": (82.75, 51.75, 180, "10uF"),       # J5
+    "C25": (54.6, 50.5, 270, "100nF"),        # U8
+    "C26": (16.0, 59.5, 0, "10uF"),       # J5
     "C27": (70, 10, 180, "1uF"),              # U10 VDD
     "C28": (70, 4.5, 180, "1uF"),             # U10 PVDD, pin 4
     "C29": (81.25, 5.5, 0, "1uF"),            # U10 PVDD, pin 13
@@ -688,7 +714,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R19": (72.25, 31, 270, "10k"),           # U9 IO8 pull-up
     "R20": (72, 37.75, 90, "10k"),            # U6 chip select pull-up
     "R21": (83, 38, 90, "10k"),               # U7 chip select pull-up
-    "R22": (83, 55.75, 180, "10k"),           # J5 chip select pull-up
+    "R22": (16.0, 62.5, 0, "10k"),           # J5 chip select pull-up
     "R23": (67.5, 3.75, 90, "100k"),          # Q1 gate pull-down
     "R24": (80.5, 3, 90, "100k"),             # U10 shutdown pull-down
     "U11": (24.5, 30.6, 0, "USBLC6-2SC6"),    # USB static protection, beside J1
@@ -696,7 +722,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # --- Top-edge headers (display / keyboard controller / kbd backlight) ---
     "J9": (30, 76.5, 90, "RA8875_DISPLAY_MODULE"),   # display header, top edge
     "J10": (50, 76.5, 90, "KEYBOARD"),    # keyboard-controller header
-    "J11": (70, 76.5, 90, "KEYBOARD_BACKLIGHT_LEDS"),  # keyboard-backlight header
+    "J11": (77, 76.5, 90, "KEYBOARD_BACKLIGHT_LEDS"),  # keyboard-backlight header
 }
 
 
@@ -795,7 +821,33 @@ def main() -> None:
         # rest of the board still gets a full ratsnest.
         print(f"Note: {len(unmatched_pads)} pads had no matching net (see comment above): {unmatched_pads}")
 
+    for ref, x, y in MOUNTING_HOLES:
+        hole = pcbnew.FootprintLoad(f"{FOOTPRINT_DIR}/MountingHole.pretty", "MountingHole_3.2mm_M3")
+        hole.SetFPID(pcbnew.LIB_ID("MountingHole", "MountingHole_3.2mm_M3"))
+        hole.SetReference(ref)
+        hole.SetValue("M3")
+        hole.SetAttributes(pcbnew.FP_BOARD_ONLY | pcbnew.FP_EXCLUDE_FROM_POS_FILES | pcbnew.FP_EXCLUDE_FROM_BOM)
+        hole.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
+        board.Add(hole)
+
+    # Freerouting does not know the distance copper keeps from the board's edge, and
+    # J5's pads are close to it: without this it runs tracks round their outer ends.
+    strip = pcbnew.ZONE(board)
+    strip.SetIsRuleArea(True)
+    strip.SetLayerSet(pcbnew.LSET.AllCuMask())
+    strip.SetDoNotAllowTracks(True)
+    strip.SetDoNotAllowVias(True)
+    strip.SetDoNotAllowPads(False)
+    strip.SetDoNotAllowFootprints(False)
+    strip.SetDoNotAllowCopperPour(False)
+    outline = strip.Outline()
+    outline.NewOutline()
+    for x, y in ((0, 50), (ZONE_INSET, 50), (ZONE_INSET, 72), (0, 72)):
+        outline.Append(mm(x), mm(y))
+    board.Add(strip)
+
     check_courtyard_overlaps(board)
+    check_openings(board)
     thermal = add_thermal_vias(board, net_objs["GND"])
     stuck = place_reference_texts(board)
     if stuck:

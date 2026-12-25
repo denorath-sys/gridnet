@@ -111,7 +111,7 @@ def build() -> Schematic:
     vout_c = sch.place("Device:C", "C", "22uF", 80, 105, footprint_override="Capacitor_SMD:C_0805_2012Metric", ref="C5")
     sch.power_pin(vout_c, "1", "+5V")
     sch.power_pin(vout_c, "2", "GND")
-    key_sw = sch.place("Switch:SW_Push", "SW", "PWR_KEY", 90, 90, footprint_override="Button_Switch_THT:SW_PUSH_6mm_H4.3mm", ref="SW1")
+    key_sw = sch.place("Switch:SW_Push", "SW", "PWR_KEY", 90, 90, footprint_override="Button_Switch_THT:SW_Tactile_SPST_Angled_PTS645Vx39-2LFS", ref="SW1")
     sch.net(boost, "5", "PWR_KEY")
     # Figure 7's R1. KEY also drives a torch LED, so it is not to be shorted
     # straight to ground.

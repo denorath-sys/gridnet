@@ -91,6 +91,9 @@ The simplest one, so the first.
 
 ## 4. Main Board
 
+`J9`, `J10` and `J11` need **angled** pins that point out over the edge, and `SW1` is pressed from the side: otherwise the board does not fit into the [case](../hardware/case/terminal/).
+In step 4 try a plug and a card first: through REV 1.2 both sockets stood the wrong way round.
+
 **Without a battery and without display and keyboard at first.** The bench supply is the battery. *Never connect USB while the
 bench supply is at `J2`:* the charger would push current into it.
 

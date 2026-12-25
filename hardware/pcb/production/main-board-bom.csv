@@ -13,9 +13,10 @@ pin header 1x2 2.54mm and a jumper,J3,PinHeader_1x02_P2.54mm_Vertical,,1,anywher
 pin header 1x7 2.54mm,J4,PinHeader_1x07_P2.54mm_Vertical,,1,anywhere,
 Molex 1040310811,J5,microSD_HC_Molex_104031-0811,C585350,1,LCSC,
 Myoung BS-07-A1BJ001,J6,BatteryHolder_MYOUNG_BS-07-A1BJ001_CR2032,C2979167,1,LCSC,And a CR2032
-pin header 1x8 2.54mm,J9,PinHeader_1x08_P2.54mm_Vertical,,1,anywhere,
-pin header 1x4 2.54mm,J10,PinHeader_1x04_P2.54mm_Vertical,,1,anywhere,
-pin header 1x2 2.54mm,"J11,J12",PinHeader_1x02_P2.54mm_Vertical,,2,anywhere,
+pin header 1x8 2.54mm angled,J9,PinHeader_1x08_P2.54mm_Vertical,,1,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
+pin header 1x4 2.54mm angled,J10,PinHeader_1x04_P2.54mm_Vertical,,1,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
+pin header 1x2 2.54mm angled,J11,PinHeader_1x02_P2.54mm_Vertical,,1,anywhere,The pins point out over the board's edge. Straight ones do not fit into the case
+pin header 1x2 2.54mm,J12,PinHeader_1x02_P2.54mm_Vertical,,1,anywhere,
 cjiang FNR6028S1R0MT (7A),L1,L_6.3x6.3_H3,C168022,1,LCSC,
 onsemi BSS138,Q1,SOT-23,C52895,1,LCSC,
 Uni-Royal 0603WAF5101T5E (1%),"R1,R2",R_0603_1608Metric,C23186,2,LCSC,
@@ -25,7 +26,8 @@ Uni-Royal 0603WAF1002T5E (1%),"R6,R7,R8,R11,R12,R17,R18,R19,R20,R21,R22",R_0603_
 Uni-Royal 0603WAF4701T5E (1%),"R9,R10",R_0603_1608Metric,C23162,2,LCSC,
 Uni-Royal 0603WAF200KT5E,R14,R_0603_1608Metric,C22977,1,LCSC,
 Uni-Royal 0603WAF1003T5E (1%),"R16,R23,R24",R_0603_1608Metric,C25803,3,LCSC,
-Omron B3F-1002 (6x6 4.3mm),"SW1,SW2",SW_PUSH_6mm_H4.3mm,C87036,2,LCSC,
+C&K PTS645VL39-2 LFS (right angle),SW1,SW_Tactile_SPST_Angled_PTS645Vx39-2LFS,,1,DigiKey or Mouser,Pressed from the board's edge through the case. Not the upright one of SW2
+Omron B3F-1002 (6x6 4.3mm),SW2,SW_PUSH_6mm_H4.3mm,C87036,1,LCSC,
 Microchip MCP73831T-2ACI/OT,U1,SOT-23-5,C424093,1,LCSC,
 Injoinic IP5306,U2,HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.3x2.3mm,C181692,1,LCSC,
 AMS AMS1117-3.3 (SOT-223),"U3,U4",SOT-223-3_TabPin2,C6186,2,LCSC,

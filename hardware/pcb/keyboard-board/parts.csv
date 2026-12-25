@@ -3,8 +3,8 @@ C1 C2 C3 C5,100nF,Yageo CC0603KRX7R9BB104 (50V X7R),C14663,LCSC,
 C4,10uF,Samsung CL21A106KAYNNNE (25V X5R),C15850,LCSC,
 D1-D64,1N4148W,Semtech 1N4148W (SOD-123),C81598,LCSC,The stripe is minus
 D101-D165,amber 605nm,BrtLed BL-HJC36G-AV-TRB,C165983,LCSC,At most 0.8 mm high: it stands under the switch
-J1,TO_MAIN_J10,pin header 1x4 2.54mm,,anywhere,
-J2,TO_MAIN_J11,pin header 1x2 2.54mm,,anywhere,
+J1,TO_MAIN_J10,pin header 1x4 2.54mm angled,,anywhere,Underneath. The pins point to the back edge. Straight ones do not fit into the case
+J2,TO_MAIN_J11,pin header 1x2 2.54mm angled,,anywhere,Underneath. The pins point to the back edge. Straight ones do not fit into the case
 J3,DEBUG,pin header 1x5 2.54mm,,anywhere,
 R1-R65,3.3k,Uni-Royal 0603WAF3301T5E (1%),C22978,LCSC,
 R66 R67,10k,Uni-Royal 0603WAF1002T5E (1%),C25804,LCSC,
