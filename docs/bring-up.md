@@ -18,7 +18,7 @@ measurement disagrees, stop and find out why.
 |---|---|
 | Adapter | Fuse, varistor, bleeder and their tracks. The [distances](electrical-safety.md#distances-on-the-board). All of it against the standards, which we have not read |
 | Adapter | The tracks around `U4`: they were laid by a program. `/ST_PA_OUT` is 0.2 mm wide and 37 mm long |
-| Adapter | The case, which protects people and is not drawn yet: closed, insulating, flame retardant ([what it has to be](electrical-safety.md#what-protects-people)) |
+| Adapter | The [case](../hardware/case/adapter/), which protects people: closed, insulating, flame retardant ([what it has to be](electrical-safety.md#what-protects-people)) |
 | Adapter | The transformer `T1`. Würth gives 2000 V AC for one second and "functional insulation"; ST asks for 4 kV of impulse. People do not depend on it any more, but the electronics do |
 | Main Board | The supplies around `U1` and `U2`, and the battery's connector |
 | Keyboard | One real switch on the paper print of the board at 1:1 |
@@ -152,18 +152,18 @@ this, without mains.** Stay here until it works.
 
 ## 6. Before the mains
 
-**Stop: there is no case yet**, and it is what protects people ([`electrical-safety.md`](electrical-safety.md)). Until it exists and a qualified
+**Stop: the [case](../hardware/case/adapter/) is only drawn**, and it is what protects people ([`electrical-safety.md`](electrical-safety.md)). Until it is made and a qualified
 person has looked at it and at the board, the Adapter does not go further than step 5. A board of REV 1.0, with the USB-C connector, never does.
 
 For a person with experience of mains voltage. The board is unplugged, and the case is ready, because the board must never lie open on a table
 with 230 V on it.
 
-1. **Look**: no solder, flux or wire in the gap between the mains side and the rest. Clean it with alcohol. **All four screws are of plastic**: there are live tracks around `H1` and `H2`, and no metal may lead out of the case.
+1. **Look**: no solder, flux or wire in the gap between the mains side and the rest. Clean it with alcohol. **No metal screw in the board's holes**: there are live tracks around `H1` and `H2`. The case holds the board without screws.
    `RV1` is the `TMOV20RP275E`, not a plain varistor. Nothing is connected to `J2` and `J4`.
 2. **The fuse** is `T1AH 250V`, ceramic, with the cover on its holder.
 3. **Insulation**: line and neutral joined at one end, `GND` of `J4` at the other. 500 V DC between the two groups for a minute: **more than 100 MΩ**. The 500 V must not get between line and neutral.
 4. A test with 3 kV as for a product belongs in a laboratory. Without one, the prototype stays behind the isolating transformer in step 7.
-5. **The case** is closed, of an insulating material, flame retardant, and **has no openings**. **Test it like the board:** metal foil tight around the closed case, 500 V DC for a minute between the foil and the two pins of the plug joined together: more than 100 MΩ. If there is a mains cable, the case holds it against pulling. The lights shine through the wall.
+5. **The case** is closed, of an insulating material, flame retardant, and **has no openings**. **Test it like the board:** metal foil tight around the closed case, 500 V DC for a minute between the foil and the two pins of the plug joined together: more than 100 MΩ. The gland holds the cord when somebody pulls at it. The lights shine through the wall.
 
 ## 7. The first mains
 

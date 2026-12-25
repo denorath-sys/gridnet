@@ -11,7 +11,7 @@ for people, and for regulatory compliance.
 
 **REV 1.0 closes the case.** The Adapter's USB-C connector is gone and nothing that conducts leaves the case except the pins of
 the plug. The varistor has a thermal cutoff inside. Both answer faults that would have been dangerous; see "When a part fails".
-It is on paper only: no board and no case has been made.
+It is on paper only: the [case](../hardware/case/adapter/) is drawn, but no board and no case has been made.
 
 **REV 0.9 is a correction of the protection circuit.** Up to then the Adapter's board had a TVS diode P6KE250CA
 straight across the mains and no fuse. That diode conducts above some 250 V, and the peak of 230 V is 325 V:
@@ -141,7 +141,7 @@ What protects people
 -------------------
 
 **The closed case of insulating material.** Nothing that conducts leaves it except the pins of the plug: no connector, no
-cable to the Terminal, no metal screw, no lead of a light. The Terminal reaches the Adapter by Wi-Fi only.
+cable to the Terminal, no screw that reaches the room inside, no lead of a light. The Terminal reaches the Adapter by Wi-Fi only.
 
 Treat everything inside as live, on both sides of the board. Behind the case there is a second line, which keeps the
 electronics alive and is not counted on for people:
@@ -150,7 +150,7 @@ electronics alive and is not counted on for people:
 - The **HLK-5M05** is an isolated AC-DC module.
 - **7.96 mm** without copper between the two sides, on all four layers.
 
-What the case has to be (it is not drawn yet):
+What the case has to be ([the drawing](../hardware/case/adapter/) follows this):
 
 - Insulating and flame retardant (UL 94 V-0), and closed so that it takes a tool to open.
 - **No openings**, also not for the three lights: they shine through a thin or clear part of the wall.
@@ -198,7 +198,7 @@ One fault at a time, by thought and calculation only; nothing has been tested, a
 
 | Fault | What happens | State |
 |---|---|---|
-| **`T1` breaks down between its windings** | Its pin 7 is tied straight to `AC_N`. With the plug turned round, that is the live wire. It then reaches `ST_VSSA`, GND and everything on the low-voltage side | **Stays inside the case** since REV 1.1. Up to REV 1.0 it reached the shell of a USB-C connector. Rests on a case without openings, which has not been drawn yet |
+| **`T1` breaks down between its windings** | Its pin 7 is tied straight to `AC_N`. With the plug turned round, that is the live wire. It then reaches `ST_VSSA`, GND and everything on the low-voltage side | **Stays inside the case** since REV 1.1. Up to REV 1.0 it reached the shell of a USB-C connector. Rests on the case |
 | **`RV1` wears out, or the neutral of the house breaks** | It conducts some tenths of an ampere for a long time. At 0.5 A and 275 V that is 137 W, and a 1 A fuse carries it for ever. A plain varistor can burn | The [TMOV20RP275E](https://datasheet.lcsc.com/datasheet/pdf/0ce147474912915d8267dfaf71a9c9f0.pdf) opens by itself; UL 1449 tests it for this. Its maker warns that some units heat up, arc and vent before that, and that the device around them has to contain it: **the case has to be flame retardant (UL 94 V-0)** |
 | The HLK-5M05 breaks down between its sides | As with `T1` | Stays inside the case |
 | `C17` becomes a short circuit | `D1` conducts the mains, the fuse goes | `D1` has to fail as a short. To be confirmed |

@@ -30,7 +30,7 @@ The reasons are in [`docs/electrical-safety.md`](../../../docs/electrical-safety
 | `J4` | USB-C, power from the Terminal in a power cut. Its shell would have carried 230 V to a hand if `T1` had failed | Two-pin header `BENCH_5V`, inside the case, for tests without mains |
 | `RV1` | S20K275. At its end, or with a broken neutral, it could burn while the fuse holds | TMOV20RP275E, with a thermal cutoff inside. Its own footprint: 7.5 mm between the leads, which also stand 3.25 mm apart |
 | `R9`, `R10` | For the USB-C connector | Gone |
-| Screws | Metal ones allowed in `H3`, `H4` | All four of plastic |
+| Screws | Metal ones allowed in `H3`, `H4` | None. The [case](../../case/adapter/) holds the board between posts |
 
 - **What is lost:** in a power cut the Adapter is off, and the Terminals have the radio only.
 - **`check_netlist.py` refuses** a varistor other than a TMOV, and any connector besides `J1`, `J2` and `J4`.

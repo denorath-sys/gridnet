@@ -223,9 +223,13 @@ of this file.
 
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
-| 1 | Schuko plug | — | Direct wall mount, 230V. Wires to Board 1's `J1` | 1 | $1.50 | $1.50 |
-| 2 | Enclosure | Mat black ABS | ~120×110×45mm inside for Board 1's 100×92mm PCB and its fuse holder and `U1`; not drawn yet. **It is what protects people**: insulating, flame retardant (UL 94 V-0), closed, no openings, plastic screws, strain relief if there is a cable. Earlier revisions said ~110×90×30mm, for a board of 100×80mm; REV 0.4's ~80×80×40mm estimate predates that PCB size and never got reconciled against it, unlike the other REV 0.4 numbers listed in "Design Notes — REV History" below | 1 | $3.00 | $3.00 |
-| | | | | | **Adapter Non-PCB Total** | **~$4.50** |
+| 1 | Cord | Plastro Mayer 0L1205720 or another one | H05VV-F 2×0.75mm², round, moulded plug CEE 7/17, open end. Wires to Board 1's `J1`. Until December 2026 this was a plug in the case itself | 1 | $3.00 | $3.00 |
+| 2 | Enclosure | [`hardware/case/adapter`](case/adapter/) | 119×111×51mm, printed solid from a filament with UL 94 V-0, some 180g. **It is what protects people.** Earlier revisions said ~120×110×45mm inside, ~110×90×30mm and ~80×80×40mm, none of them drawn | 1 | $7.50 | $7.50 |
+| 3 | Cable gland | Lapp SKINTOP ST-HF-M 53111417, with nut | M16×1.5, plastic, V-0, for 4.5–9mm | 1 | $1.60 | $1.60 |
+| 4 | Screws | 3×12mm, for plastics | For the lid | 4 | $0.05 | $0.20 |
+| | | | | | **Adapter Non-PCB Total** | **~$12.30** |
+
+These four prices are estimates and not offers.
 
 ## PCB Manufacturing (JLCPCB, 5 units each)
 
@@ -258,10 +262,10 @@ Grouped by the two products this project actually builds.
 | *Terminal subtotal* | *~$148.04* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$31.22 |
-| Non-PCB parts (plug, enclosure) | ~$4.50 |
+| Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
-| *Adapter subtotal* | *~$55.72* |
-| **TOTAL (single prototype, one of each)** | **~$203.76** |
+| *Adapter subtotal* | *~$63.52* |
+| **TOTAL (single prototype, one of each)** | **~$211.56** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -271,7 +275,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, makes it **~$203.76**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it is **~$211.56**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

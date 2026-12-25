@@ -24,7 +24,7 @@
 An open-hardware terminal for writing to the people around you when nothing else works. It comes in two parts:
 
 - **The Terminal** — screen, keyboard, battery and radio, in the shape of a small laptop.
-- **The Adapter** — plugs into a wall socket and sends messages over the wiring that is already there.
+- **The Adapter** — a box with a cord to the wall socket. It sends messages over the wiring that is already there.
 
 No internet, no cell towers, no central servers, no accounts.
 
@@ -121,7 +121,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $204** at single-unit prices, $148.04 and $55.72. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $212** at single-unit prices, $148.04 and $63.52. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 
@@ -240,7 +240,7 @@ They are listed here so that nobody has to discover them.
 | Path | Contents |
 |---|---|
 | [`docs/`](docs/) | [Protocol](docs/protocol.md) · [routing](docs/routing.md) · [channels](docs/channels.md) · [threat model](docs/threat-model.md) · [pairing](docs/pairing.md) · [between the two processors](docs/console.md) · [firmware](docs/firmware-arch.md) · [screens](docs/screens.md) · [keyboard](docs/keyboard.md) · [electrical safety](docs/electrical-safety.md) · [Adapter's power](docs/plc-adapter-power.md) · [line coupling](docs/plc-coupling.md) · [building a prototype](docs/bring-up.md) |
-| [`hardware/`](hardware/) | KiCad projects of the three boards, and the [bill of materials](hardware/bom.md) |
+| [`hardware/`](hardware/) | KiCad projects of the three boards, the [Adapter's case](hardware/case/adapter/), and the [bill of materials](hardware/bom.md) |
 | [`firmware/`](firmware/) | The firmware in C, its tests, and the keyboard controller's program |
 | [`tools/`](tools/) | [Protocol simulator](tools/protocol-sim/) and [Forth prototype](tools/forth-vm/), in Python |
 | [`media/`](media/) | Logo, video and pictures |
