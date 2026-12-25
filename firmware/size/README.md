@@ -1,9 +1,9 @@
 # Does it fit the GD32VF103CBT6?
 
-**Yes. The finished firmware takes 105.8 KB of flash and 18.2 KB of RAM, and leaves 2.2 KB of flash
+**Yes. The finished firmware takes 92.7 KB of flash and 18.3 KB of RAM, and leaves 15.3 KB of flash
 beside the [bootloader](../bootloader/): [`../terminal`](../terminal/).** What follows was measured before it existed, and
-still tells how much each part takes. It is larger because it reckons with Zephyr's own SPI driver and with four
-tasks instead of one.
+still tells how much each part takes. It is larger because it reckons with four tasks instead of one, with Zephyr's own
+SPI driver and with its FAT library, which the firmware no longer uses.
 
 The Terminal's main processor has 128 KB of flash and 32 KB of RAM. What its firmware is made of: Zephyr, its
 drivers, the two filesystems, [`src/console`](../src/console/), [`src/forth`](../src/forth/), [`src/archive`](../src/archive/), [`src/ui`](../src/ui/), [`src/display`](../src/display/) and [`src/keyboard`](../src/keyboard/). `measure.sh`
@@ -37,6 +37,14 @@ What is left had to hold what joins all parts. So it would fit, but without room
 - **No second copy of the firmware fits.** An update overwrites the old one, so the file must stay on the SD card until all of it is written. After a power cut the bootloader starts over.
 - **The bootloader has its own card reader** of 1.8 KB. A sketch with the usual FAT library took 18.3 KB even without the driver for the card.
 - **The screens did not fit at first:** 3 KB would have been left. `-msave-restore` lets all functions share the code that saves registers. That saves 7.4 KB, and costs a few cycles in each call.
-- **It is tight.** The firmware only reads the SD card, which saves 4.4 KB; nothing writes to it. Without FAT it would be another 13 KB; but a PC could not read a card with LittleFS.
+- **It was tight:** the finished firmware left 2.2 KB. Three things made it 15.3:
+
+| Saves | |
+|---|---|
+| 10.6 KB | The bootloader's card reader instead of Zephyr's FAT library and SD driver, and no traces of the stack or driver for the chip's own flash |
+| 2.3 KB | One small [division of 64 bits](../terminal/src/divide.c) instead of libgcc's three |
+| 0.3 KB | No jump tables |
+
+- **Optimising while linking** (`-flto`) for our own code would save another 0.7 KB. Zephyr links twice and does not support it for this chip, so it is not worth the risk yet.
 - **Zephyr's clock driver** wants the DS3231M's interrupt line, which the board does not connect. So there is a small one of our own.
 - **How much of the stacks is used** was measured with the finished firmware: 1.9 KB of 5.

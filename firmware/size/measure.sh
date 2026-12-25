@@ -5,6 +5,9 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../terminal/zephyr.sh" "$1"
+# The firmware does without it now.
+fetch fatfs fatfs 16245c7c41d2b79e74984f49b5202551786b8a9b
+modules="$modules;$w/fatfs"
 build() { # <name> <files> [options]
 	rm -rf "build_$1"
 	{ cmake -GNinja -S "$here" -B "build_$1" -DBOARD=longan_nano "-DZEPHYR_MODULES=$modules" \

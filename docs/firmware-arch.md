@@ -57,7 +57,7 @@ of the loop on the emulated board is 1.1 s.
 A watchdog restarts the processor after 6 to 13 s without a turn or an access to a file.
 
 **Routing and forwarding do not run on the GD32VF103.** They take 19.6 KB of RAM, and the program
-takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
+takes 18.3 of the 32 KB there are. They run on the ESP32-C3 in both units:
 
 | | Its node | Main processor |
 |---|---|---|
@@ -68,7 +68,7 @@ takes 18.0 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 105.8 KB of flash and 18.2 KB of RAM. That leaves 2.2 KB of flash beside
+**The rest fits the GD32VF103:** 92.7 KB of flash and 18.3 KB of RAM. That leaves 15.3 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -217,7 +217,7 @@ whether there is one, `LENGTH` and `CHAR-AT` look into a text. The packet is in
 
 **Running applications** ([`apps.c`](../firmware/src/ui/apps.c), and [`screens.md`](screens.md) for the user):
 
-- **They come from the microSD card**, are copied to the flash chip and run from there, so the card may be taken out. At most 64 KB of source text, and at most 32 applications. The copy gets its name only when it is complete: after a power cut there is the old one or the new one.
+- **They come from the directory `apps` of the microSD card** (FAT16 or FAT32), are copied to the flash chip and run from there, so the card may be taken out. At most 64 KB of source text, and at most 32 applications. The copy gets its name only when it is complete: after a power cut there is the old one or the new one.
 - **One runs at a time**, as there is one RAM chip. It goes on while the user reads messages. What it draws goes to the last 2 KB of that chip, and from there to the display. After a restart of the Terminal the user has to start it again.
 - **Esc never reaches it**, so nobody can be locked in.
 - **A replaced application** keeps what it has stored, but not the permission to call everybody. Deleting it takes everything, also messages that wait for it.
