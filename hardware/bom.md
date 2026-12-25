@@ -127,7 +127,7 @@ checked against the schematic directly.
 
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
-| 1 | MCU | GD32VF103CBT6 | RISC-V, 108MHz, 32KB RAM, 128KB Flash, LQFP48 — the largest of the family. Earlier versions of this list named a CCT6 with 256KB, which GigaDevice's datasheet does not have | 1 | $1.80 | $1.80 |
+| 1 | MCU | GD32VF103CBT6 | RISC-V, 108MHz, 32KB RAM, 128KB Flash, LQFP48 — the largest of the family. Earlier versions of this list named a CCT6 with 256KB, which GigaDevice's datasheet does not have. Sold by Maritex, €5.79 for one ([`bring-up.md`](../docs/bring-up.md#the-terminals-processor)) | 1 | $6.90 | $6.90 |
 | 2 | Wi-Fi / BT Module | ESP32-C3-MINI-1U | Wi-Fi 2.4GHz mesh + Bluetooth 5.0 LE — "U" variant, has the on-module external-antenna jack REV 0.4's plain MINI-1 lacks (see items 13-14). That jack is the module's only RF output: datasheet v2.2 Table 3-1 gives the module 53 pads and none of them is an RF pad | 1 | $0.80 | $0.80 |
 | 3 | SRAM | 23LC1024 | 1Mb SPI SRAM | 1 | $1.20 | $1.20 |
 | 4 | Flash | W25Q64JVSSIQ | 8MB SPI NOR Flash | 1 | $0.60 | $0.60 |
@@ -145,7 +145,7 @@ checked against the schematic directly.
 | 16 | Crystal | 8MHz HC49/SMD, load capacitance 20pF, + 2×30pF | GD32VF103 HSE clock reference | 1 | $0.15 | $0.15 |
 | 17 | Passive components | — | Resistors, capacitors, inductors. 34 capacitors (`C1`–`C34`), 24 resistors (`R1`–`R24`), 1 inductor. `C14` and `C15` must be **tantalum**, 22uF 10V case B (3528): the AMS1117 needs their series resistance to be stable. The table of the supply capacitors is in [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
 | 18 | USB protection | USBLC6-2SC6 | `U11` — static discharge on the USB data lines, SOT-23-6 | 1 | $0.15 | $0.15 |
-| | | | | | **Board 2 Total** | **~$13.60** |
+| | | | | | **Board 2 Total** | **~$18.70** |
 
 ## Display & Input
 
@@ -254,19 +254,19 @@ Grouped by the two products this project actually builds.
 | Module | Cost (USD) |
 |---|---|
 | **Terminal** | |
-| Board 2 — Main Board | ~$13.60 |
+| Board 2 — Main Board | ~$18.70 |
 | Display & Input | ~$64.24 |
 | Power System | ~$10.70 |
 | Enclosure (clamshell) | ~$21.50 |
 | Board 2 fabrication | ~$8.00 |
 | Keyboard board fabrication | ~$30.00 |
-| *Terminal subtotal* | *~$148.04* |
+| *Terminal subtotal* | *~$153.14* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$31.77 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$64.07* |
-| **TOTAL (single prototype, one of each)** | **~$212.11** |
+| **TOTAL (single prototype, one of each)** | **~$217.21** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -276,7 +276,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it is **~$212.11**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 it is **~$217.21**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

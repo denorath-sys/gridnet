@@ -45,10 +45,26 @@ measurement disagrees, stop and find out why.
 
 | Part | |
 |---|---|
-| `GD32VF103CBT6`, the Terminal's processor | None at LCSC, and Mouser does not stock it. **Find it before ordering the Main Board.** The GD32**F**103 has nearly the same name and is another chip |
+| `GD32VF103CBT6`, the Terminal's processor | At [Maritex](https://www.maritex.com.pl/polprzewodniki/mikrokontrolery/gigadevice/gd32vf103cbt6.html) in Poland. **Buy it before ordering the Main Board**, see below |
 | `ST7580` | None at LCSC, but at Mouser |
 | `T1`, `L3`, `J1` and its plug, `C7`, `R9`, `R22` | At Mouser |
 | `C17`, the X1 capacitor | 95 pieces at LCSC. Another one must be class X1, 150 nF, 15 mm between the pins, at most 18 × 8.5 mm |
+
+### The Terminal's processor
+
+`GD32VF103CBT6`, looked for in December 2026:
+
+| Seller | Pieces | One piece |
+|---|---|---|
+| [Maritex](https://www.maritex.com.pl/polprzewodniki/mikrokontrolery/gigadevice/gd32vf103cbt6.html), Poland | 2315 | €5.79 without tax, €1.80 from 1500 |
+| [LCSC](https://www.lcsc.com/product-detail/C717614.html) | None, still listed as a normal product | $3.47 |
+| Mouser | Does not stock it | |
+
+- **Maritex's figures come from a search engine's copy of its page**, not from the page itself. It sells mostly to companies. Ask whether it sells single pieces to you.
+- **The board maker cannot get it from LCSC**, so send him the chips or solder them yourself: the package has legs, 0.5 mm apart.
+- **The `GD32F103CBT6` is another chip.** It has nearly the same name, and will not run this program. Read the V on the chip.
+- **If none can be bought: [`CH32V303CBT6`](https://www.lcsc.com/product-detail/C7494374.html)** of WCH, $1.27, 1026 at LCSC. It is a RISC-V too, with the same 128 KB and 32 KB, and by its data sheet (V3.9, 3.1.3) all 48 pins are where the
+  GD32's are, so the board stays as it is. **The firmware does not run on it yet:** Zephyr 4.1 does not know the chip, and the bootloader and our drivers speak to the GD32's registers. It is debugged over two wires, through `JTMS` and `JTCK` of `J4`.
 
 ## 2. What is needed
 

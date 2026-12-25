@@ -31,7 +31,7 @@ SW2,RESET,Omron B3F-1002 (6x6 4.3mm),C87036,LCSC,
 U1,MCP73831-2-OT,Microchip MCP73831T-2ACI/OT,C424093,LCSC,
 U2,IP5306,Injoinic IP5306,C181692,LCSC,
 U3 U4,AMS1117-3.3,AMS AMS1117-3.3 (SOT-223),C6186,LCSC,
-U5,GD32VF103CBT6,GigaDevice GD32VF103CBT6,C717614,find first,LCSC had none and Mouser does not stock it. GD32F103CBT6 is another chip and will not do
+U5,GD32VF103CBT6,GigaDevice GD32VF103CBT6,C717614,Maritex,LCSC had none and Mouser does not stock it. GD32F103CBT6 is another chip and will not do
 U6,W25Q64JVSSIQ,Winbond W25Q64JVSSIQ,C179171,LCSC,
 U7,23LC1024,Microchip 23LC1024-I/SN,C48388,LCSC,
 U8,DS3231M,Maxim DS3231SN#T&R,C9866,LCSC,Same pins and case as the DS3231M in the drawing and more exact
