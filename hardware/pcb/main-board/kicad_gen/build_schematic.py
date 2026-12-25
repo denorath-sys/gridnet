@@ -77,7 +77,7 @@ def build() -> Schematic:
     sch.power_pin(chg_led_r, "1", "VBUS")
 
     battery = sch.place(
-        "Connector_Generic:Conn_01x02", "J", "BATT_2x18650_PARALLEL", 30, 90,
+        "Connector_Generic:Conn_01x02", "J", "BATTERY_1S", 30, 90,
         footprint_override="Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical",
         ref="J2",
     )

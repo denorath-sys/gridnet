@@ -105,10 +105,10 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4 GHz mesh, Bluetooth 5.0 LE. It also holds the private key and does the routing |
 | **Display** | 5.0" IPS, 800×480, 450 cd/m², RA8875 controller. Amber on black by night, black on white by day |
 | **Keyboard** | 64 mechanical keys (Kailh low profile), amber light, read by a CH32V203K8T6 |
-| **Sound** | 1 W speaker, PAM8403 |
+| **Sound** | 28 mm speaker, PAM8403 |
 | **Storage** | 8 MB of flash, microSD |
-| **Battery** | 2× 18650, some 6700 mAh. Estimated: 17 hours with the screen on, 17 days on standby, under three days when it also has to keep the mesh alive |
-| **Charging** | USB-C, about 4 hours |
+| **Battery** | A pack of 6600 mAh with its own protection. Estimated: 12 hours with the screen on, 12 days on standby, two days when it also has to keep the mesh alive |
+| **Charging** | USB-C, some 15 hours and switched off: the charger gives 0.5 A, less than the Terminal takes with the screen on |
 | **Antenna** | External, up to 2.33 dBi |
 | **Size** | 300 × 178 × 86 mm with the display fixed at 45°, some 1.1 kg by estimate ([the case](hardware/case/terminal/)) |
 
@@ -121,7 +121,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $212** at single-unit prices, $148.14 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $231** at single-unit prices, $167.31 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 

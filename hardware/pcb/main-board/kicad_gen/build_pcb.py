@@ -637,7 +637,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
 
     # --- MCU cluster (center column, x=34-62) ---
     "SW1": (4.0, 16.0, 90, "PWR_KEY"),       # PWR_KEY button, pressed from the left edge
-    "J2": (33.5, 6.0, 0, "BATT_2x18650_PARALLEL"),  # battery, beside U2's BAT capacitors
+    "J2": (33.5, 6.0, 0, "BATTERY_1S"),  # battery, beside U2's BAT capacitors
     "R7": (45.46, 5.07, 0, "10k"),           # BOOT0 pull-down
     "J3": (50.26, 5.07, 0, "BOOT0_OVERRIDE_JUMPER"),  # BOOT0 override jumper
     "R8": (45.46, 15.25, 0, "10k"),          # BOOT1 pull-down
@@ -821,6 +821,15 @@ def main() -> None:
         # rest of the board still gets a full ratsnest.
         print(f"Note: {len(unmatched_pads)} pads had no matching net (see comment above): {unmatched_pads}")
 
+    # Battery cables are sold both ways round, so plus and minus stand beside J2
+    for sign, x in (("+", 29.0), ("-", 38.1)):
+        text = pcbnew.PCB_TEXT(board)
+        text.SetText(sign)
+        text.SetLayer(pcbnew.F_SilkS)
+        text.SetTextSize(pcbnew.VECTOR2I_MM(1.6, 1.6))
+        text.SetTextThickness(pcbnew.FromMM(0.3))
+        text.SetPosition(pcbnew.VECTOR2I_MM(x, 7.0))
+        board.Add(text)
     for ref, x, y in MOUNTING_HOLES:
         hole = pcbnew.FootprintLoad(f"{FOOTPRINT_DIR}/MountingHole.pretty", "MountingHole_3.2mm_M3")
         hole.SetFPID(pcbnew.LIB_ID("MountingHole", "MountingHole_3.2mm_M3"))

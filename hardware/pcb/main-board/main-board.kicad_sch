@@ -7283,7 +7283,7 @@
 			(at 30 82.38 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "BATT_2x18650_PARALLEL"
+		(property "Value" "BATTERY_1S"
 			(at 30 79.84 0)
 			(effects (font (size 1.27 1.27)))
 		)

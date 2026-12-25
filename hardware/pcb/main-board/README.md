@@ -398,7 +398,8 @@ became a button pressed from the side (PTS645VL39-2 LFS), `J1`, `J5`, and the
 lights `D1` and `D2`. `J2` moved to the place of the old `SW1`, beside the
 IP5306's battery capacitors, and `J6` to the right. `H1`-`H4` take M3 screws.
 `J9`, `J10` and `J11` get angled pins, soldered so that they point out over
-the board's edge.
+the board's edge. `J2` has `+` and `-` printed beside it, as battery cables
+are sold both ways round.
 
 `build_pcb.py` now stops if one of the openings is not at the edge
 (`check_openings`), and the case's script tries a plug and a card.

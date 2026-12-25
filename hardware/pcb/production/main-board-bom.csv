@@ -8,7 +8,7 @@ Samsung CL10A475KO8NNNC (16V X5R),"C10,C11,C20",C_0603_1608Metric,C19666,3,LCSC,
 Kyocera AVX TAJB226K010RNJ,"C14,C15",CP_EIA-3528-21_Kemet-B,C7198,2,LCSC,Tantalum: the regulators need its resistance. The stripe is plus
 XingLight XL-1608UOC-06,"D1,D2",LED_0603_1608Metric,C965800,2,LCSC,
 Korean Hroparts TYPE-C-31-M-12,J1,USB_C_Receptacle_HRO_TYPE-C-31-M-12,C165948,1,LCSC,
-JST B2B-PH-K-S(LF)(SN),J2,JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical,C131337,1,LCSC,Check plus and minus of the battery cable: sellers wire them both ways round
+JST B2B-PH-K-S(LF)(SN),J2,JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical,C131337,1,LCSC,"Plus is pin 1, marked + on the board. Measure the battery's plug before the first time"
 pin header 1x2 2.54mm and a jumper,J3,PinHeader_1x02_P2.54mm_Vertical,,1,anywhere,
 pin header 1x7 2.54mm,J4,PinHeader_1x07_P2.54mm_Vertical,,1,anywhere,
 Molex 1040310811,J5,microSD_HC_Molex_104031-0811,C585350,1,LCSC,

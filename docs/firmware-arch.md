@@ -374,17 +374,22 @@ exists yet to measure:
 | Misc (RTC, idle peripherals) | 3mA |
 | **TOTAL** | **14mA** |
 
-Runtime, at 6700mAh ([`hardware/bom.md`](../hardware/bom.md)) and ~88% typical
-boost-converter efficiency (IP5306-class):
+Runtime, at 6600mAh and 3.7V ([`hardware/bom.md`](../hardware/bom.md)) and ~88% typical
+boost-converter efficiency (IP5306-class). The currents above are drawn at 5V, so it is the
+energy that counts: 6.6Ah × 3.7V × 0.88 = 21.5Wh. Earlier revisions divided the mAh by the
+current as if both were at the same voltage, and came out a third too long.
 
-- Active use: ~16.6 hours (~0.7 days) — not the "~5 days active use" the
-  top-level README claimed before this revision.
-- Active use at full brightness, by day: ~13 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
-- Standby (screen off): ~421 hours (~17.5 days).
-- **Standby in an outage: ~65 hours (~2.7 days).** Without an access point nobody
+- Active use: ~12 hours.
+- Active use at full brightness, by day: ~9 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
+- Standby (screen off): ~307 hours (~12.8 days).
+- **Standby in an outage: ~48 hours (2 days).** Without an access point nobody
   holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the
   time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
   together would do better, and need a common clock first.
+
+**Charging** takes some 15 hours: `U1` gives 0.5A (`R3` = 2kΩ). With the screen on, the
+Terminal takes about 0.55A from the battery, so on USB it holds out much longer but does not
+get full.
 
 A multi-day runtime figure is physically real for this battery — just only
 in the low-power standby/mesh-listening state, not with the screen on and
