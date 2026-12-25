@@ -121,7 +121,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $212** at single-unit prices, $148.04 and $63.52. See [`hardware/bom.md`](hardware/bom.md).
+**Parts for one Terminal and one Adapter: about $212** at single-unit prices, $148.04 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
 
 ---
 

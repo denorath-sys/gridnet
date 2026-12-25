@@ -90,7 +90,7 @@ checked against the schematic directly.
 |---|---|---|---|---|---|---|
 | 1 | PLC SoC | ST7580 | `U4` — CENELEC EN50065, OFDM/FSK, 9–148kHz | 1 | $5.70 | $5.70 |
 | 2 | Wi-Fi module | ESP32-C3-MINI-1-H4X | `U2` — Wi-Fi AP for the Terminal's link, and UART host for the ST7580. Plain MINI-1, not the "U" variant Board 2 uses: the antenna is on the module. The `-N4` of earlier lists is no longer recommended by Espressif and out of stock | 1 | $2.50 | $2.50 |
-| 3 | Fuse, varistor, bleeder | Littelfuse 0215001.MXP + holder XFCN PTF-77, Littelfuse TMOV20RP275E, Vishay VR25 1M | `F1` T1AH 250V ceramic, `RV1` with a thermal cutoff inside, `R22` 1600V | 1 set | $3.50 | $3.50 |
+| 3 | Fuse, varistor, bleeder | Littelfuse 0215001.MXP + holder XFCN PTF-77, Littelfuse TMOV20RP275E, 2× Vishay VR25 1M | `F1` T1AH 250V ceramic, `RV1` with a thermal cutoff inside, `R22` and `R9` 1600V | 1 set | $3.80 | $3.80 |
 | 4 | Clamps | P6KE15CA, 2× STPS1L30A, PESD5V0S1BA | `D1` behind `C17` at the transformer; `D9`, `D10`, `D11` at the ST7580 | 1 set | $0.70 | $0.70 |
 | 5 | SMPS Module | HLK-5M05 | `U1` — 230VAC → 5VDC, 1A, isolated | 1 | $3.50 | $3.50 |
 | 6 | Boost converter | MT3608 | `U5` — 5V → 12.6V for the ST7580's VCC/PA rail | 1 | $0.30 | $0.30 |
@@ -109,7 +109,8 @@ checked against the schematic directly.
 | 19 | Status LEDs | — | `D2`/`D3`/`D4` — Power (green, always-on), PLC (amber, driven by the ST7580's `PL_TX_ON`), Wi-Fi (blue, GPIO-driven so firmware can show real status). On-board and wired to the rails directly, not brought out to a separate header | 3 | $0.10 | $0.30 |
 | 20 | Programming header | — | `J2` (ESP32-C3 UART0 with `IO9` and `EN`) — without it nothing can be written into the module | 1 | $0.20 | $0.20 |
 | 21 | Passive components | — | All the rest. **`FB1` is not a signal bead**: it is the ST7580's VSS–GND bridge, and the amplifier's supply current returns through it. Murata BLM21PG300SN1D, 30Ω, 3A; `FB2` is BLM21PG331SN1D | — | $2.00 | $2.00 |
-| | | | | | **Board 1 Total** | **~$31.22** |
+| 22 | Protection against a failed part | BZT52C15, MMBT3904, TL431BIDBZR, SMAJ5.0A | `D12` with `Q1` switches the boost converter off above some 15V, `U6` keeps `C7` below its 5.4V, `D13` clamps the output of `U1`. With `R10`, `R31`, `R37`–`R39`. TI's pins for `U6`: other makers swap 1 and 2 | 1 set | $0.25 | $0.25 |
+| | | | | | **Board 1 Total** | **~$31.77** |
 
 > **On the one-piece alternative.** Würth 691214410002 (WR-TBL 2144, 7.62mm
 > horizontal entry, rising cage clamp) would replace both items above with a
@@ -261,11 +262,11 @@ Grouped by the two products this project actually builds.
 | Keyboard board fabrication | ~$30.00 |
 | *Terminal subtotal* | *~$148.04* |
 | **PLC Adapter** | |
-| Board 1 — PLC / Power | ~$31.22 |
+| Board 1 — PLC / Power | ~$31.77 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
-| *Adapter subtotal* | *~$63.52* |
-| **TOTAL (single prototype, one of each)** | **~$211.56** |
+| *Adapter subtotal* | *~$64.07* |
+| **TOTAL (single prototype, one of each)** | **~$212.11** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -275,7 +276,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it is **~$211.56**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it is **~$212.11**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.

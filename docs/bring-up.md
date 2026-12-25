@@ -47,7 +47,7 @@ measurement disagrees, stop and find out why.
 |---|---|
 | `GD32VF103CBT6`, the Terminal's processor | None at LCSC, and Mouser does not stock it. **Find it before ordering the Main Board.** The GD32**F**103 has nearly the same name and is another chip |
 | `ST7580` | None at LCSC, but at Mouser |
-| `T1`, `L3`, `J1` and its plug, `C7`, `R22` | At Mouser |
+| `T1`, `L3`, `J1` and its plug, `C7`, `R9`, `R22` | At Mouser |
 | `C17`, the X1 capacitor | 95 pieces at LCSC. Another one must be class X1, 150 nF, 15 mm between the pins, at most 18 × 8.5 mm |
 
 ## 2. What is needed
@@ -93,7 +93,7 @@ The boost converter **switches itself off after half a minute below 45 mA**. Wit
 
 **No mains, no plug, nothing at `J1`.** The left third of the board stays dead. Power comes from the bench supply to the two pins of `J4`; `+5V` and `GND` are printed beside them.
 
-1. **Resistance**, without power: `J1` pin 1 to pin 2 must be about 1 MΩ (`R22`), or less for a moment. From either of them to `GND` of `J4` there must be **no reading at all**, on the highest range.
+1. **Resistance**, without power: `J1` pin 1 to pin 2 must be about 500 kΩ, or less for a moment. **1 MΩ means that `R22` or `R9` is missing or broken.** From either of them to `GND` of `J4` there must be **no reading at all**, on the highest range.
 2. **5 V at `J4`**, limit 300 mA. The green light. Then:
 
 | Measure | Against | Expect |
@@ -102,10 +102,15 @@ The boost converter **switches itself off after half a minute below 45 mA**. Wit
 | `C1` plus | GND | Close to 0 V. This is the output of the mains supply, which is off |
 | `J2` pin 4 | GND | 3.2 to 3.4 V |
 | `C10` plus | GND | 12.2 to 13.0 V |
+| `C7` plus, after ten minutes | GND | 4.5 to 4.8 V, and never more than 5.4 V |
 | **`PA_OUT`**, at the stripe of `D10` | GND | **Half of `C10`: 6.1 to 6.5 V.** If it is near 0 or 12 V, stop: the amplifier's bias is wrong and it will get hot |
 | `C32` | GND | 1.8 V |
 | `U4`, with a finger | | Hand-warm at most |
 | `U1`, `J1`, `F1` | | Nothing happens there |
+
+   **What holds the 12.6 V, once per board**, because nothing shows later whether it works. A second supply at `C10`, limit 100 mA: turn it up
+   slowly from 13 V and watch the end of `R10` at `Q1`. It must fall from about 4.7 V to nearly 0 between 14 and 16.5 V. **Stop at 17 V**, `U4`
+   works up to 18.
 
 3. **Write the bench program.** The firmware's [`build.sh`](../firmware/radio/) makes `bench.bin`. A 3.3 V converter at `J2`: its RX to `TX`, its TX to `RX`, ground to `GND`; leave `3V3` open. Bridge `IO9` to `GND`, give `EN` a short touch to `GND`, and:
 

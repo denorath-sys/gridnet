@@ -1,5 +1,5 @@
 GRIDNET — Electrical Safety and Regulatory Analysis
-REV 1.0
+REV 1.1
 
 Overview
 --------
@@ -8,6 +8,9 @@ GRIDNET couples a low-voltage signal onto household mains wiring in the
 CENELEC signalling band, through a transformer, to carry data between
 adapters. This document covers what that means for connected equipment,
 for people, and for regulatory compliance.
+
+**REV 1.1 closes three open faults** on the Adapter's board (its REV 1.2): a second bleeder, and parts that hold the voltages when a
+regulator fails. See "When a part fails".
 
 **REV 1.0 closes the case.** The Adapter's USB-C connector is gone and nothing that conducts leaves the case except the pins of
 the plug. The varistor has a thermal cutoff inside. Both answer faults that would have been dangerous; see "When a part fails".
@@ -172,7 +175,7 @@ In the order in which the mains meets it (`hardware/pcb/plc-board`):
 |---|---|---|
 | **Fuse** `F1`, T1AH 250 V | First, before everything else | Slow, 1 A, ceramic: it can break 1500 A. A glass fuse of this size breaks 35 A and does not belong in a wall socket. In a holder with a cover |
 | **Varistor** `RV1`, TMOV20RP275E | Across the mains, behind the fuse | Takes surges. When it overheats, a cutoff inside opens it for good; if it becomes a short circuit, the fuse goes |
-| **Bleeder** `R22`, 1 MΩ, 1600 V | Across the mains | Empties `C17` when the plug is pulled: below 60 V within 0.3 s, because its pins can be touched |
+| **Bleeders** `R22` and `R9`, 1 MΩ, 1600 V each | Across the mains | Empty `C17` when the plug is pulled, because its pins can be touched: below 60 V within 0.15 s, and within 0.3 s if one of the two is broken |
 | **X1 capacitor** `C17`, 150 nF | In series with the transformer | Keeps the 230 V away from the transformer |
 | **TVS** `D1`, P6KE15CA | Behind `C17`, across the transformer | Takes what a surge pushes through `C17`. There are only some volts of signal here |
 | `D9`, `D10`, `D11` | On the isolated side | Keep what still gets through within what the ST7580 stands |
@@ -182,13 +185,13 @@ the Adapter goes on working, without protection from surges.
 
 ### Distances on the board
 
-Copper to copper, measured on all four layers of REV 1.1. The figures asked for come from a reviewer of the published schematic (IEC 60664-1,
+Copper to copper, measured on all four layers of REV 1.2. The figures asked for come from a reviewer of the published schematic (IEC 60664-1,
 pollution degree 2, material group IIIb, overvoltage category II). We have not read the standard.
 
 | | On the board | Asked for |
 |---|---|---|
 | Line to neutral, before the fuse | 5.08 mm | 2.5 mm |
-| Line before the fuse to line behind it | 2.55 mm | 2.5 mm |
+| Line before the fuse to line behind it | 2.51 mm | 2.5 mm |
 | Line to neutral, behind the fuse | 2.50 mm | 2 mm |
 | Mains side to low voltage | 7.96 mm | 5 mm, reinforced |
 
@@ -203,9 +206,11 @@ One fault at a time, by thought and calculation only; nothing has been tested, a
 | The HLK-5M05 breaks down between its sides | As with `T1` | Stays inside the case |
 | `C17` becomes a short circuit | `D1` conducts the mains, the fuse goes | `D1` has to fail as a short. To be confirmed |
 | `D1` becomes a short circuit | `C17` limits the current to 11 mA. No signal | Harmless |
-| `R22` breaks | The pins of the plug may stay charged after it is pulled | Open. Two resistors, or a measurement with the supply connected |
-| `R12` breaks, or `R13` becomes a short circuit | The 12.6 V supply rises until a part gives way: `U4`, `C10` | Open. Up to 5 W of heat in the case |
-| The HLK-5M05 gives more than 5 V | The supercapacitor `C7` (5.4 V) is overcharged and can vent | Open |
+| `R22` or `R9` breaks | The other one empties `C17` alone, in 0.3 s | Closed in REV 1.2 |
+| `R12` breaks, or `R13` becomes a short circuit | `U5` drives the 12.6 V supply up; calculated, it would pass 45 V. `D12` and `Q1` switch `U5` off between 14.3 and 16.3 V, again and again. `U4` works up to 18 V, `C9` and `C10` stand 25 V | Closed in REV 1.2 |
+| `Q1` or `D12` fails | As a short circuit: `U5` stays off, no signal. Open: nothing happens until `R12` or `R13` fails too | Harmless alone. **Nothing shows it**; [`bring-up.md`](bring-up.md) tests it once |
+| The HLK-5M05 gives more than 5 V | `U6` takes the current that comes through `R11` and holds `C7` at 5.26 V, at most 5.38 V; it stands 5.4 V. From 6.4 V on `D13` conducts too, heats up and becomes a short circuit, and the HLK-5M05 limits its own current | Closed in REV 1.2, if `D13` fails as a short. To be confirmed |
+| `U6`, `R38` or `R39` fails | `C7` is not charged, or only to 2.5 V: the Adapter cannot say that the mains has gone. Or its protection is missing until the supply fails too | Harmless alone |
 
 **The board must not be connected to the mains before the case exists and a qualified person has looked at both.**
 
@@ -254,6 +259,6 @@ The adapter goes off. The Terminals carry on from their batteries and pass
 messages on by radio, without anybody doing anything. The power line carries
 again when the mains is back.
 
-Last updated: 2026 — REV 1.0
+Last updated: 2026 — REV 1.1
 See also: docs/plc-adapter-power.md — the power architecture and the
 analysis behind this revision

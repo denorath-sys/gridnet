@@ -283,7 +283,7 @@ BOARD_TEXTS = (
     ("DANGER", 7.0, 65.8, 1.6),
     ("F1 = T1AH 250V", 18.6, 38.4, 1.0, 90),
     ("RV1 = TMOV20RP275E", 21.6, 12.6, 1.0, 90),
-    ("GRIDNET Adapter REV 1.1", 86.0, 71.5, 1.0),
+    ("GRIDNET Adapter REV 1.2", 86.0, 71.5, 1.0),
     ("TX", 75.2, 21.65, 0.8),   # J2, a name beside each pin
     ("RX", 75.2, 24.19, 0.8),
     ("GND", 74.8, 26.73, 0.8),
@@ -1074,24 +1074,30 @@ def pour_ground(board_path: str) -> None:
 
 # The two ends of T1's mains winding. Its pads touch the barrier's keepout, and
 # at 2.5mm clearance the autorouter never found the way out of there, so these
-# are laid by hand: (net, layer, points in mm).
-MAINS_TRACKS = (
-    ("/AC_N", pcbnew.F_Cu, ((30.92, 8.19), (17.785, 8.19), (16.725, 9.25))),
-    ("/PLC_LINE", pcbnew.F_Cu, ((30.92, 15.81), (30.0, 15.81), (15.81, 30.0), (10.2, 30.0))),
+# are laid by hand: (net, layer, width, points in mm).
+#
+# And U4's two ground pins on its lower edge, straight to the pad under the
+# chip. The router lays the pins beside them first and then finds no way: five
+# of seven attempts ended with pin 25 as the only thing unconnected.
+FIXED_TRACKS = (
+    ("/AC_N", pcbnew.F_Cu, 1.0, ((30.92, 8.19), (17.785, 8.19), (16.725, 9.25))),
+    ("/PLC_LINE", pcbnew.F_Cu, 1.0, ((30.92, 15.81), (30.0, 15.81), (15.81, 30.0), (10.2, 30.0))),
+    ("/ST_VSSA", pcbnew.F_Cu, 0.2, ((61.25, 15.45), (61.25, 14.95), (61.75, 14.35))),
+    ("/ST_VSSA", pcbnew.F_Cu, 0.2, ((66.25, 15.45), (66.25, 14.95), (65.75, 14.35))),
 )
 
 
-def add_mains_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"]) -> None:
-    for net_name, layer, points in MAINS_TRACKS:
+def add_fixed_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"]) -> None:
+    for net_name, layer, width, points in FIXED_TRACKS:
         for x, y in (points[0], points[-1]):
             at = pcbnew.VECTOR2I(mm(x), mm(y))
             if not any(p.GetNetname() == net_name and p.HitTest(at) for p in board.GetPads()):
-                raise SystemExit(f"MAINS_TRACKS: no pad of {net_name} at ({x}, {y}) -- placement has moved")
+                raise SystemExit(f"FIXED_TRACKS: no pad of {net_name} at ({x}, {y}) -- placement has moved")
         for (x1, y1), (x2, y2) in zip(points, points[1:]):
             track = pcbnew.PCB_TRACK(board)
             track.SetStart(pcbnew.VECTOR2I(mm(x1), mm(y1)))
             track.SetEnd(pcbnew.VECTOR2I(mm(x2), mm(y2)))
-            track.SetWidth(mm(NETCLASSES["Mains"][0]))
+            track.SetWidth(mm(width))
             track.SetLayer(layer)
             track.SetNet(nets[net_name])
             track.SetLocked(True)
@@ -1448,6 +1454,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "L3": (7.0, 30.0, 180, "12uH"),          # coupling series inductor
     "D1": (9.2, 38.0, 0, "P6KE15CA"),       # surge clamp behind C17
     "R22": (9.5, 44.5, 180, "1M VR25"),        # discharges C17
+    "R9": (9.5, 48.2, 180, "1M VR25"),         # and again
     "J1": (12.0, 56.6, 0, "MAINS_L_N"),      # mains entry, left edge. Not further left:
                                              # the Wuerth block's silkscreen runs wider
                                              # than its courtyard.
@@ -1553,6 +1560,17 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "U5": (80.0, 60.0, 0, "MT3608"),        # 5V -> 12V boost
     "R12": (79.0, 63.77, 0, "20k"),       # boost feedback, top
     "R13": (80.0, 66.77, 0, "1k"),          # boost feedback, bottom
+
+    # What holds the voltages if a part fails
+    "D13": (64.5, 71.6, 0, "SMAJ5.0A"),     # HLK output
+    "U6": (85.5, 47.0, 0, "TL431B"),        # supercapacitor
+    "R38": (89.5, 46.2, 0, "11k"),
+    "R39": (89.5, 48.0, 0, "10k"),
+    "D12": (87.0, 66.3, 0, "BZT52C15"),     # boost output
+    "R31": (91.5, 66.3, 0, "1k"),
+    "R37": (91.5, 67.9, 0, "10k"),
+    "Q1": (95.2, 66.8, 0, "MMBT3904"),
+    "R10": (87.0, 68.4, 0, "100k"),
 
     "J4": (87.5, 82.0, 90, "BENCH_5V"),        # for tests, inside the case
 
@@ -1671,7 +1689,7 @@ def main() -> None:
     check_on_board(board)
     check_isolation_barrier(board)
     thermal = add_thermal_vias(board, net_objs["GND"])
-    add_mains_tracks(board, net_objs)
+    add_fixed_tracks(board, net_objs)
     hidden = add_silkscreen(board)
     if hidden:
         print(f"no room to print {len(hidden)} designators; they are on the assembly drawing: {' '.join(hidden)}")

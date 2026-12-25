@@ -23,7 +23,7 @@ PROJECT = "plc-board"
 
 def build() -> Schematic:
     lib_text = open("../gridnet_parts.kicad_sym", encoding="utf-8").read()
-    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.1")
+    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.2")
 
     # ------------------------------------------------------------------ #
     # Mains input + protection: docs/electrical-safety.md
@@ -64,9 +64,11 @@ def build() -> Schematic:
     # plug's pins can be touched. 1M x 150nF = 0.15 s, so it is below 60 V
     # within 0.3 s. One high-voltage part (1600 V) and not an ordinary 0207
     # resistor, which is rated for less than the mains peak plus a surge.
-    bleed = sch.place("Device:R", "R", "1M VR25", footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref="R22")
-    sch.net(bleed, "1", "AC_L")
-    sch.net(bleed, "2", "AC_N")
+    # Two of them side by side: if one breaks, the other still does it alone.
+    for ref in ("R22", "R9"):
+        bleed = sch.place("Device:R", "R", "1M VR25", footprint_override="Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", ref=ref)
+        sch.net(bleed, "1", "AC_L")
+        sch.net(bleed, "2", "AC_N")
 
     # ------------------------------------------------------------------ #
     # AC-DC supply: HLK-5M05, isolated 230VAC -> 5VDC. -Vout becomes this
@@ -87,6 +89,12 @@ def build() -> Schematic:
     psu_cout = sch.place("Device:C_Polarized", "C", "220uF", footprint_override="Capacitor_THT:CP_Radial_D8.0mm_P3.50mm", ref="C1")
     sch.net(psu_cout, "1", "PSU_5V")
     sch.power_pin(psu_cout, "2", "GND")
+    # If the module loses its regulation, D13 holds its output below some 9 V
+    # until it fails short, and then the module's own current limit ends it.
+    # Ahead of D5, so that a shorted D13 does not empty C7.
+    psu_tvs = sch.place("Device:D_Zener", "D", "SMAJ5.0A", footprint_override="Diode_SMD:D_SMA", ref="D13")
+    sch.net(psu_tvs, "1", "PSU_5V")
+    sch.power_pin(psu_tvs, "2", "GND")
 
     # ------------------------------------------------------------------ #
     # Where the 5V comes from
@@ -160,6 +168,19 @@ def build() -> Schematic:
     sc_d = sch.place("Device:D_Schottky", "D", "SS34", footprint_override="Diode_SMD:D_SMA", ref="D7")
     sch.net(sc_d, "2", "SUPERCAP")
     sch.net(sc_d, "1", "+5V")
+    # C7 stands 5.4 V and vents above. It never sees more than 5.0 V unless a
+    # supply fails; then U6 takes what comes through R11 and holds 5.26 V:
+    # 2.495 V x (1 + 11k/10k) + 2 uA x 11k, at most 5.38 V with all tolerances.
+    shunt = sch.place("Reference_Voltage:TL431DBZ", "U", "TL431B", footprint_override="Package_TO_SOT_SMD:SOT-23", ref="U6")
+    sch.net(shunt, "1", "SUPERCAP")
+    sch.net(shunt, "2", "C7_REF")
+    sch.power_pin(shunt, "3", "GND")
+    sh_top = sch.place("Device:R", "R", "11k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R38")
+    sch.net(sh_top, "1", "SUPERCAP")
+    sch.net(sh_top, "2", "C7_REF")
+    sh_bot = sch.place("Device:R", "R", "10k", footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R39")
+    sch.net(sh_bot, "1", "C7_REF")
+    sch.power_pin(sh_bot, "2", "GND")
 
     # ------------------------------------------------------------------ #
     # 5V -> 12V boost for the ST7580's VCC rail
@@ -178,7 +199,7 @@ def build() -> Schematic:
     boost = sch.place("Regulator_Switching:MT3608", "U", "MT3608", ref="U5")
     sch.power_pin(boost, "5", "+5V")   # IN
     sch.power_pin(boost, "2", "GND")   # GND
-    sch.net(boost, "4", "+5V")         # EN -- tied to VIN for automatic startup, per the datasheet pin table
+    sch.net(boost, "4", "BOOST_EN")    # EN -- high through R10, so it starts by itself; Q1 can pull it down
     sch.net(boost, "1", "BOOST_SW")
     boost_l = sch.place("Device:L", "L", "22uH", footprint_override="Inductor_SMD:L_6.3x6.3_H3", ref="L1")
     sch.net(boost_l, "1", "+5V")
@@ -211,6 +232,24 @@ def build() -> Schematic:
     sch.net(fb_bot, "1", "BOOST_FB")
     sch.power_pin(fb_bot, "2", "GND")
     sch.net(boost, "3", "BOOST_FB")   # FB
+
+    # A second opinion on +12V, which shares no part with the first: without
+    # R12, or with R13 shorted, U5 would go on until something gives way. From
+    # 14 to 16.4 V D12 conducts and Q1 switches U5 off; as the rail falls, U5
+    # comes back. The ST7580 works up to 18 V, C9 and C10 stand 25 V.
+    # Q1 or D12 failing short leaves U5 off, which harms nothing.
+    ovp_z = sch.place("Device:D_Zener", "D", "BZT52C15", footprint_override="Diode_SMD:D_SOD-123", ref="D12")
+    sch.net(ovp_z, "1", "+12V")
+    sch.net(ovp_z, "2", "OVP_Z")
+    ovp_q = sch.place("Transistor_BJT:MMBT3904", "Q", "MMBT3904", footprint_override="Package_TO_SOT_SMD:SOT-23", ref="Q1")
+    sch.net(ovp_q, "1", "OVP_B")
+    sch.power_pin(ovp_q, "2", "GND")
+    sch.net(ovp_q, "3", "BOOST_EN")
+    for ref, value, one, two in (("R31", "1k", "OVP_Z", "OVP_B"), ("R37", "10k", "OVP_B", "GND"),
+                                 ("R10", "100k", "+5V", "BOOST_EN")):
+        r = sch.place("Device:R", "R", value, footprint_override="Resistor_SMD:R_0603_1608Metric", ref=ref)
+        for pin, net in (("1", one), ("2", two)):
+            (sch.power_pin if net in ("GND", "+5V") else sch.net)(r, pin, net)
 
     # ------------------------------------------------------------------ #
     # Status LEDs (Power / PLC / Wi-Fi, per hardware/bom.md's PLC Adapter
