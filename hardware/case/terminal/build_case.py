@@ -44,17 +44,20 @@ UPRIGHT = 28.0                          # the back is upright up to here
 # Display: ER-TFT050-6-6428, data sheet page 7. The picture's distance from the top is measured in the drawing.
 DW, DH = 132.7, 75.8
 DX = 108.0 - 12.31 - 54.0               # the picture's middle is the middle of the letters
-DU = 4.5
+DU = 7.5                                # high enough for the coin cell and the battery below it
 PIC = (12.31, DH - 3.4 - 64.8, 12.31 + 108.0, DH - 3.4)
 D_HOLES = [(x, y) for x in (2.6, DW - 2.6) for y in (2.6, DH - 2.6)]
 GLASS = 4.45                            # its board stands this far behind the front of its glass, +-0.3
 D_POST = 4.8
 
-SPK_X, SPK_U, SPK_D = 238.0, 52.0, 28.0
+# Speaker: Same Sky CLS0281MAE-L152. Two ears with holes; the cone comes 1 mm out of the front.
+SPK_X, SPK_U, SPK_D, SPK_T = 238.0, 52.0, 28.2, 5.5
+SPK_EARS, SPK_SEAT = 32.0, 2.8          # distance of the holes; the front stands this far behind the wall
+EAR_V, EAR_T = 0.9, 1.6                 # the ears lie this far behind the front (measured in the drawing)
 SMA_X, SMA_Z = 82.0, 17.0
 
 SEAM_FLOOR, SEAM_HOOD = 109.0, 190.0    # not at the same place: each piece ties the two others together
-JOINT_FLOOR = (100.0, 130.0, 160.0)     # Y of the screws, at Z = 8
+JOINT_FLOOR = (100.0, 122.0, 160.0)     # Y of the screws, at Z = 8
 
 # Screws through the hood's walls into blocks on the floor
 SIDE_Z = 0.6
@@ -63,11 +66,12 @@ BACK = (20.0, 75.0, 113.0, 215.0, 280.0)
 SIDES = (55.0, 128.0)
 
 SUPPORTS = [(36, 34), (90, 51), (144, 34), (198, 51), (238, 17), (256, 51), (274, 34), (274, 68), (290.6, 17), (290.6, 51)]
-BATT = (124.0, 122.0, 202.0, 163.0, 21.0)    # holder for 2 x 18650: x0, y0, x1, y1, height
-PCM = (128.0, 101.0, 198.0, 117.0, 6.0)      # the cells' protection board, stuck to the floor
+# Battery: Adafruit 353 (PKCELL ICR18650 6600 mAh), three cells with their protection circuit in one pack
+BATT = (121.0, 110.5, 191.0, 167.0, 18.8)    # x0, y0, x1, y1, height: 69 x 55.5 x 18.3 and some room
+BATT_CABLE = 100.0                      # data sheet, page 7; it leaves in the middle of the left end
 
 # Heights above the Main Board; everything else counts as 2.8.
-HEIGHT = {"J2": 15.0, "J3": 11.0, "J4": 8.7, "J6": 7.0, "J12": 20.0, "SW1": 7.1, "SW2": 5.0, "L1": 3.2,
+HEIGHT = {"J2": 15.0, "J3": 11.0, "J4": 8.7, "J6": 9.5, "J12": 20.0, "SW1": 7.1, "SW2": 5.0, "L1": 3.2,
           "Y1": 4.5, "U9": 5.0, "J1": 3.4, "J9": 2.8, "J10": 2.8, "J11": 2.8}
 HOUSING = 14.0                          # length of the usual sockets for 2.54 mm pins
 
@@ -220,14 +224,15 @@ def floor():
     s = s.union(rib)
     for y in JOINT_FLOOR:
         s = s.cut(along_x(SEAM_FLOOR - 5, SEAM_FLOOR, y, 8, 3.4)).cut(along_x(SEAM_FLOOR - 0.01, SEAM_FLOOR + 10, y, 8, 2.5))
-    # Battery holder: a frame, and four slots for two cable ties
+    # Battery: a frame, and four slots for two cable ties
     x0, y0, x1, y1, _h = BATT
     ring = box(x0 - 3, y0 - 3, -1, x1 + 3, y1 + 3, 9).cut(box(x0 - .5, y0 - .5, -1, x1 + .5, y1 + .5, 10))
     ring = ring.cut(box(x0 + 12, y0 - 4, 0, x1 - 12, y1 + 4, 10).cut(
         box(x0 + 12, y0 - 4, 0, x0 + 24, y1 + 4, 10)).cut(box(x1 - 24, y0 - 4, 0, x1 - 12, y1 + 4, 10)))
     for x in (x0 + 15, x1 - 21):
         ring = ring.cut(box(x, y0 - 4, 1.5, x + 6, y1 + 4, 4))
-    s = s.union(ring)
+    y = (y0 + y1) / 2                   # the cable's way out, through frame and rib
+    s = s.union(ring).cut(box(SEAM_FLOOR - 5, y - 6, 5, x0 + 1, y + 6, 20))
     # The screws' holes come last, so that nothing fills them
     for ref, (at, *_ ) in KEYS.items():
         if ref[0] == "H":
@@ -284,9 +289,12 @@ def hood():
     for x, u in D_HOLES:
         s = s.cut(face(cyl(DX + x, DU + u, -WALL - D_POST - 1, -1.4, 2.5)))
     # Speaker
-    ring = cyl(SPK_X, SPK_U, -WALL - 4, -WALL + 0.5, SPK_D + 4.6).cut(cyl(SPK_X, SPK_U, -WALL - 5, -WALL, SPK_D + 0.6))
-    s = s.union(face(ring))
-    for n, r in ((1, 0.0), (6, 4.2), (12, 8.4), (18, 12.0)):
+    v = WALL + SPK_SEAT
+    s = s.union(face(cyl(SPK_X, SPK_U, -v, -WALL + 0.5, 30).cut(cyl(SPK_X, SPK_U, -v - 1, -WALL, 25.8))))
+    for x in (SPK_X - SPK_EARS / 2, SPK_X + SPK_EARS / 2):
+        s = s.union(face(cyl(x, SPK_U, -v - EAR_V + 0.1, -WALL + 0.5, 5.8).cut(cyl(SPK_X, SPK_U, -v - 3, -v, SPK_D + 0.6))))
+        s = s.cut(face(cyl(x, SPK_U, -v - 3, -1.0, 2.0)))
+    for n, r in ((1, 0.0), (6, 4.2), (12, 8.4), (18, 11.6)):
         for i in range(n):
             a = 2 * math.pi * i / n
             s = s.cut(face(cyl(SPK_X + r * math.cos(a), SPK_U + r * math.sin(a), -WALL - 0.01, 1, 2.2)))
@@ -378,7 +386,6 @@ def contents():
     fixed["Main Board"] = pcb
     fixed["Main Board's pins"] = cq.Workplane(obj=cq.Compound.makeCompound(tails.vals()))
     fixed["battery"] = box(*BATT[:2], 0.01, *BATT[2:])
-    fixed["protection board"] = box(*PCM[:2], 0.01, *PCM[2:])
 
     v = WALL + D_POST
     module = fbox(DX, DU, v + 0.01, DX + DW, DU + DH, v + BOARD_T)
@@ -390,7 +397,13 @@ def contents():
     on_hood["display's back"] = fbox(DX + 6, DU - .15, v + BOARD_T + .01, DX + DW - 6, DU + DH, v - GLASS + 10.8)
     top = DU + DH - 7.21 - 10.16 - 3.08              # pin 1 of JP1
     on_hood["display's plug"] = fbox(DX + DW - 5.1, top - 5.5 * 2.54 - 1.3, v + BOARD_T + .02, DX + DW, top + 1.3, v + BOARD_T + 2.5 + HOUSING + 6)
-    on_hood["speaker"] = face(cyl(SPK_X, SPK_U, -WALL - 6, -WALL - .01, SPK_D))
+    v = WALL + SPK_SEAT
+    ears = face(cq.Workplane("XY").slot2D(SPK_EARS + 5.6, 5.6).extrude(EAR_T).translate((SPK_X, SPK_U, -v - EAR_V - EAR_T)))
+    for n, x in enumerate((SPK_X - SPK_EARS / 2, SPK_X + SPK_EARS / 2)):
+        ears = ears.cut(face(cyl(x, SPK_U, -20, 0, 3.0)))
+        on_hood[f"speaker's screw {n + 1}"] = face(cyl(x, SPK_U, -v - EAR_V - EAR_T - 2.2, -v - EAR_V - EAR_T - .01, 5.0))
+    on_hood["speaker"] = face(cyl(SPK_X, SPK_U, -v - SPK_T, -v - .01, SPK_D)).union(ears)
+    on_hood["speaker's cone"] = face(cyl(SPK_X, SPK_U, -v, -v + 1.0, 25.2))
     on_hood["antenna socket"] = along_y(Y1 - 12, Y1 - .01, SMA_X, SMA_Z, 9.3)
     return fixed, on_hood
 
@@ -459,7 +472,7 @@ def check(parts):
     need(not hit, f"{len(everything)} things inside are clear of the case" + (f": {hit}" if hit else ""))
     # Things on one board are the board's business (KiCad checks them); here it is one group against another.
     def group(n):
-        return next((g for g in ("Main Board", "socket of", "key", "letters", "right block", "head", "display") if n.startswith(g)), n)
+        return next((g for g in ("Main Board", "socket of", "key", "letters", "right block", "head", "display", "speaker") if n.startswith(g)), n)
     same = {"socket of": "Main Board", "letters": "key", "right block": "key", "head": "key"}
     clash = []
     items = list(everything.items())
@@ -521,6 +534,11 @@ def check(parts):
     need(bite > 10, "and so do those between the hood's halves")
     drivers = [along_x(SEAM_HOOD - 110, SEAM_HOOD - 4, y, z, 6.0) for y, z in HOOD_JOINT]
     need(all(overlap(d, left) < 0.01 for d in drivers), "a screwdriver reaches them, before the display is in")
+
+    # Cables
+    x, y = main_board(*MAIN["J2"][0])
+    way = math.dist((BATT[0], (BATT[1] + BATT[3]) / 2, 9.0), (x, y, MZ + BOARD_T + HEIGHT["J2"]))
+    need(way < BATT_CABLE - 5, f"the battery's cable of {BATT_CABLE:.0f} mm reaches J2, {way:.0f} mm away")
 
     end = [x for x, _y in SUPPORTS if x > 285]
     need(len(end) >= 2, "the keyboard's free right end lies on rests")

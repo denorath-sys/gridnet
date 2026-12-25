@@ -99,12 +99,12 @@ bench supply is at `J2`:* the charger would push current into it.
 
 | Step | Do | Expect |
 |---|---|---|
-| 1 | 3.8 V at `J2`, limit 100 mA. **Check plus and minus twice**: battery cables are sold both ways round | Next to nothing |
+| 1 | 3.8 V at `J2`, limit 100 mA. Plus at pin 1, marked `+`. **Check twice**: battery cables are sold both ways round | Next to nothing |
 | 2 | Press `SW1`, limit 500 mA | 5 V (4.9 to 5.2) at `J9` pin 1. 3.3 V (3.2 to 3.4) at `J4` pin 1 and `C15` |
 | 3 | JTAG at `J4` (3V3, TMS, TCK, TDI, TDO, NRST, GND). Read the chip's number, then write [`terminal.bin`](../firmware/terminal/) to 0x08000000 | |
 | 4 | Supply off, USB-C into `J1`: write `terminal.bin` of the [ESP32-C3](../firmware/radio/) to address 0 with esptool | It finds an ESP32-C3 |
 | 5 | Supply off. The display at `J9` with **`J8` on the module open** (5 V), then keyboard at `J10` and `J11` | The first screen |
-| 6 | Supply gone for good. The real battery, with its protection circuit, then USB | It charges, with at most 0.5 A |
+| 6 | Supply gone for good. The battery pack: **measure its plug first**, plus to the pin marked `+`. Then USB | It charges, with at most 0.5 A |
 
 The boost converter **switches itself off after half a minute below 45 mA**. Without the display that is normal; press `SW1` again.
 

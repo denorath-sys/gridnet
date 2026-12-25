@@ -207,7 +207,7 @@ without much margin, so the 12V rail carries bulk capacitance to ride
 transmit bursts rather than sizing the supply for peak.
 
 In an outage the adapter does not run. The Terminal joins the mesh itself ([`channels.md`](channels.md) C5) and
-lasts about 16 hours of use or under three days of listening.
+lasts about 12 hours of use or two days of listening.
 
 ### Supercapacitor sizing
 

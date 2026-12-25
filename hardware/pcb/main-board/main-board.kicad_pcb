@@ -11886,7 +11886,7 @@
 				)
 			)
 		)
-		(property "Value" "BATT_2x18650_PARALLEL"
+		(property "Value" "BATTERY_1S"
 			(at 1 4 0)
 			(layer "F.Fab")
 			(uuid "77ea4c6b-2ae6-4109-ab96-c7a5ca0ca10a")
@@ -21618,6 +21618,28 @@
 		)
 		(layer "Edge.Cuts")
 		(uuid "fb767170-dd2f-4d0b-972a-9d32ec229eb2")
+	)
+	(gr_text "-"
+		(at 38.1 7 0)
+		(layer "F.SilkS")
+		(uuid "63cfb3bd-a64b-485a-a990-82ac0ce2daaa")
+		(effects
+			(font
+				(size 1.6 1.6)
+				(thickness 0.3)
+			)
+		)
+	)
+	(gr_text "+"
+		(at 29 7 0)
+		(layer "F.SilkS")
+		(uuid "98f6c9e5-25d8-41c9-9304-95a603ddded4")
+		(effects
+			(font
+				(size 1.6 1.6)
+				(thickness 0.3)
+			)
+		)
 	)
 	(segment
 		(start 18.9739 48.1739)

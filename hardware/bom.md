@@ -1,13 +1,16 @@
 # GRIDNET — Bill of Materials (BOM)
 
-**REV 0.12 — Prototype (Single Unit, Retail Pricing)**
-*(revision twelve, following 0.11)*
+**REV 0.13 — Prototype (Single Unit, Retail Pricing)**
+*(revision thirteen, following 0.12)*
 
 > **For ordering, use the `parts.csv` in each board's directory and not this file**
 > ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
 > [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
 > `production.py` checks them against the board. The prices here are for an idea of the cost.
 > What is hard to get is in [`docs/bring-up.md`](../docs/bring-up.md).
+>
+> **REV 0.13 note:** a battery pack with its own protection replaces two loose cells, a holder and a
+> protection circuit, none of which had a part number. The speaker has one now.
 >
 > **REV 0.12 note:** the Terminal's case is [drawn](case/terminal/). It is printed, has no hinges, and
 > replaces the clamshell that was only estimated here.
@@ -160,10 +163,10 @@ checked against the schematic directly.
 | 4 | Keycaps | — | Low-profile, custom legend: Turkish Q as in [`docs/keyboard.md`](../docs/keyboard.md), 64 pcs | 1 set | $4.80 | $4.80 |
 | 5 | Keyboard backlight | BrtLed BL-HJC36G-AV-TRB, or another amber one | Amber SMD LED, 0603, 605 nm, at most 0.8 mm high: it stands under the switch | 65 | $0.03 | $1.95 |
 | 6 | Diodes | 1N4148W, SOD-123 | One for each key | 64 | $0.01 | $0.64 |
-| 7 | Speaker | — | 1W, 8Ω, 28mm diameter | 1 | $1.50 | $1.50 |
+| 7 | Speaker | Same Sky CLS0281MAE-L152 | 8Ω, 2W, 28mm diameter, 5.2mm deep, two ears for screws, 152mm wires. Often out of stock; Arrow had it | 1 | $4.92 | $4.92 |
 | 8 | Small parts of the keyboard board | 0603, 0805 | Resistors: 65 × 3.3 kΩ, 2 × 10 kΩ. Capacitors: 4 × 100 nF, 1 × 10 µF | 72 | — | $0.30 |
 | 9 | Headers and cables | 2.54 mm | Headers 1×4 and 1×2 angled, 1×5 straight, and straight cables 1:1 to `J10` and `J11` of the Main Board | 1 set | $0.50 | $0.50 |
-| | | | | | **Display & Input Total** | **~$64.24** |
+| | | | | | **Display & Input Total** | **~$67.66** |
 
 ### The display
 
@@ -203,10 +206,21 @@ one; it needs another connector on the Main Board and another driver.
 
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
-| 1 | Li-ion cell | Genuine 18650, 3350mAh-class (e.g. Panasonic NCR18650B) — source from an authorized distributor, not generic marketplace listings | 3.7V, 3350mAh — 2 cells in parallel = ~6700mAh total. REV 0.4 spec'd 2×2500mAh cells (=5000mAh) in the BOM while the top-level README claimed "8000mAh" — no genuine 18650 chemistry reaches 4000mAh/cell (2× would need to), and 18650s advertised at 8000-9000mAh on general marketplaces are essentially always counterfeit/overrated; 6700mAh is the real ceiling for 2 genuine cells and the closest honest match to the original target | 2 | $4.20 | $8.40 |
-| 2 | Battery holder | — | 2× 18650 parallel holder | 1 | $1.50 | $1.50 |
-| 3 | Protection circuit | — | Overcurrent + overvoltage PCM | 1 | $0.80 | $0.80 |
-| | | | | | **Power Total** | **~$10.70** |
+| 1 | Battery pack | Adafruit 353 (PKCELL ICR18650, 3.7V 6600mAh) | Three cells in parallel with a protection circuit (6A) and a JST PH plug, all in one: 69 × 55.5 × 18.3 mm, 155 g | 1 | $24.50 | $24.50 |
+| 2 | Extension cable | Adafruit 1131, JST PH, 500mm | Only if the pack's own cable does not reach `J2` | 1 | $1.95 | $1.95 |
+| | | | | | **Power Total** | **~$26.45** |
+
+**Why a pack and not two loose cells in a holder.** That was the plan until REV 0.12.
+
+- Most holders for two 18650 have two wires and put the cells **in series**: 8.4V, on a board made for 4.2V.
+- In parallel, one cell put in the wrong way round shorts both. The protection circuit sits behind them and sees nothing of it.
+- Two cells of different charge push a high current into each other.
+
+In a pack the cells are welded together and checked. It also brings its protection and the plug that fits `J2`.
+
+- **Measure the plug before the first time.** Plus belongs on pin 1, marked `+` on the board. Makers do it both ways, and reversed it destroys the board.
+- On the day it was looked up the maker had none in stock; DigiKey lists it as 1528-1835-ND. [Adafruit 354](https://www.adafruit.com/product/354) (two cells, 4400mAh, 69 × 37.5 × 18.6 mm) was in stock at $19.95 and fits the same frame with a strip of foam: two thirds of the time.
+- Another pack will do if it is **one** cell high (3.7V), no larger than 69 × 55.5 × 18.5 mm, and has a protection circuit for at least 2A.
 
 ## Enclosure
 
@@ -258,18 +272,18 @@ Grouped by the two products this project actually builds.
 |---|---|
 | **Terminal** | |
 | Board 2 — Main Board | ~$18.70 |
-| Display & Input | ~$64.24 |
-| Power System | ~$10.70 |
+| Display & Input | ~$67.66 |
+| Power System | ~$26.45 |
 | Enclosure | ~$16.50 |
 | Board 2 fabrication | ~$8.00 |
 | Keyboard board fabrication | ~$30.00 |
-| *Terminal subtotal* | *~$148.14* |
+| *Terminal subtotal* | *~$167.31* |
 | **PLC Adapter** | |
 | Board 1 — PLC / Power | ~$31.77 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
 | *Adapter subtotal* | *~$64.07* |
-| **TOTAL (single prototype, one of each)** | **~$212.21** |
+| **TOTAL (single prototype, one of each)** | **~$231.38** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -279,7 +293,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it is **~$212.21**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it was ~$212.21, and with a real battery pack and speaker it is **~$231.38**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.
@@ -289,9 +303,9 @@ total equals the sum of the subtotals.
 
 **Note:** Costs are single-unit retail estimates. Volume pricing significantly reduces cost (per-unit ratios carried over from REV 0.4's estimate, rescaled to this total):
 
-- 10 units → ~$119/unit
-- 100 units → ~$78/unit
-- 1000 units → ~$48/unit
+- 10 units → ~$130/unit
+- 100 units → ~$85/unit
+- 1000 units → ~$52/unit
 
 ## Where To Source
 
@@ -300,7 +314,7 @@ total equals the sum of the subtotals.
 | LCSC | All ICs, passives, connectors (China, fast shipping) |
 | JLCPCB | PCB fabrication + optional SMT assembly |
 | AliExpress | Enclosure parts, mechanical parts — **not** battery cells (see note) |
-| 18650 cells | 18650BatteryStore, Illumn, or another dedicated protected-cell reseller — avoid generic marketplace listings specifically for cells; "8000mAh 18650" listings are essentially always counterfeit/overrated, real cells top out around 3500mAh per cell |
+| Adafruit, DigiKey | The battery pack. **Not from a general marketplace**: "8000mAh 18650" listings are practically always false, real cells end around 3500mAh |
 | Mouser | ST7580 (official distributor), DS3231, protection ICs |
 | buydisplay.com (EastRising) | Display module |
 | DigiKey | Alternative for all major ICs |
@@ -335,7 +349,7 @@ judgment call:
    2×2500mAh cells (5000mAh) or physical reality for 2 cells of any genuine
    18650 chemistry (would need 4000mAh/cell; real cells top out ~3500mAh).
    Fixed to genuine 3350mAh-class cells (~6700mAh total) — the honest
-   ceiling for 2 real cells, and flagged the "8000mAh 18650" claims common
+   ceiling for 2 real cells (a pack of three with 6600mAh since REV 0.13), and flagged the "8000mAh 18650" claims common
    on general marketplaces as effectively always counterfeit. (The "~5 days
    active use" runtime derived from this capacity was also wrong for
    unrelated reasons — see [`docs/firmware-arch.md`](../docs/firmware-arch.md)'s Power Budget section.)

@@ -232,7 +232,7 @@ for one minute.
 
 **What it costs.** A Terminal that is switched off receives nothing: the sender
 keeps the message and tries for seven days. With the link down the radio has to
-listen all the time, so standby drops from weeks to under three days
+listen all the time, so standby drops from twelve days to two
 ([`firmware-arch.md`](firmware-arch.md), "Power Budget"). And the mesh in an
 outage is as dense as there are Terminals switched on.
 

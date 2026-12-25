@@ -24,10 +24,12 @@ program, and `build_case.py` makes all of them.
 | | |
 |---|---|
 | Filament | PETG or ABS, 0.6 kg |
+| Battery pack Adafruit 353, speaker Same Sky CLS0281MAE-L152 | See [`bom.md`](../../bom.md) for both, and for what may stand in for the battery |
 | 21 screws 3 × 12 mm, for plastics | The hood's walls, and the seams |
 | 4 screws 3 × 8 mm, for plastics | Main Board |
 | 4 screws 3 × 6 mm, for plastics | Display |
 | 9 screws 2.5 × 8 mm, for plastics | Keyboard |
+| 2 screws 2.5 × 6 mm, for plastics | Speaker |
 | 2 cable ties, 4 rubber feet, double-sided tape | |
 | Clear filament 1.75 mm, two pieces of 5 mm | They lead the light of `D1` and `D2` through the wall |
 
@@ -43,32 +45,35 @@ straight ones the cables do not fit.
 ## Putting it together
 
 1. Screw the two floors together, three screws from the left.
-2. Main Board, then the battery holder **without cells** with its two cable ties, and the protection circuit with tape in front of it.
+2. Main Board with its coin cell. Then the battery pack into its frame, cable to the left through the gap in the rib, and two cable ties, not tight. **Do not plug it in yet.**
 3. Plug in `J9`, `J10`, `J11`, `J12` and the antenna's cable. Then the keyboard with its cables, screws first and caps last.
 4. Screw the two hoods together, three screws from the inside of the left one. **Only then the display**: it covers them.
-5. Antenna socket, speaker (a little glue in its ring), and the button into the wall from inside.
-6. Cells in. Check plus and minus. Connect display, speaker and antenna, set the hood down, 15 screws.
+5. Antenna socket, speaker with two screws, and the button into the wall from inside. The speaker's wires are a few centimetres too short for `J12`: solder them to a cable of 200 mm with sockets.
+6. **Measure the battery's plug**: plus has to come to the pin marked `+`. If it does not, swap the two contacts in the plug. Then into `J2`. Connect display, speaker and antenna, set the hood down, 15 screws.
 
 ## Checked by the script
 
 It reads the places of parts and holes from the boards' files and writes nothing if one of these fails:
 
-- 124 things inside are clear of the case, and the groups are clear of each other: boards with their parts, plugs with their cables' sockets, display, cells;
+- 126 things inside are clear of the case, and the groups are clear of each other: boards with their parts, plugs with their cables' sockets, display, speaker, battery;
 - the hood with the display comes off upwards without touching anything;
 - USB-C socket and card slot are at the board's edge, and a plug and two fingertips get in; the button moves and does not press by itself;
 - the whole picture can be seen, and the glass does not touch the window's edge;
-- no screw comes within 3 mm of the cells or touches a part, and each has something to bite into;
+- no screw comes within 3 mm of the battery or touches a part, and each has something to bite into;
+- the battery's cable reaches `J2`;
 - each piece is a closed body and fits the printer.
 
-Tried with the Main Board's old sockets, a rest under a pin, a display too low, a part too tall, a screw at the cells, the battery and a seam out
-of place, and a piece too long: all refused.
+Tried with the Main Board's old sockets, a rest under a pin, a display too low, a part too tall, a screw at the battery, battery and seam out
+of place, a battery too far from its connector, a speaker without room for its cone, and a piece too long: all refused.
 
 **The case found what no check of the board could:** both USB-C and microSD sockets of the Main Board stood the wrong way round, with
 their mouths towards its middle ([REV 1.3](../../pcb/main-board/README.md)).
 
 ## Open
 
-- **Print the floor first** and lay the real parts in it. The battery holder (78 × 41 × 21 mm), the speaker (28 mm), the protection circuit and the coin cell's holder (7 mm high) are assumed sizes: no exact part has been chosen, or its height is not known.
+- **Print the floor first** and lay the real parts in it. All sizes are from the makers' drawings now, but plugs, cables' sockets and keycaps are still usual sizes, not measured ones.
+- **The battery's cable is tight.** The data sheet says 100 mm and the way is 93 mm in a straight line; on the shop's picture it looks longer. The extension cable in the list is for this.
+- **The battery may swell with age.** There is 0.5 mm above it, and then free space.
 - **Tolerance of the display.** Its glass stands 4.45 ± 0.3 mm in front of its board, by the maker's drawing with a touch panel; ours has none and may be thinner. Foam tape closes the gap.
 - **Not tight.** Water and dust get in at the keys, the card and the speaker.
 - **Heat** has not been calculated.
