@@ -113,7 +113,7 @@ static void board_sound(unsigned value, uint32_t takes)
 		const double dt = 128 / 108e6;
 
 		heard.filtered += (volts - heard.filtered) * dt / (1000 * 100e-9);
-		heard.middle += (heard.filtered - heard.middle) * dt / (118000 * 100e-9);
+		heard.middle += (heard.filtered - heard.middle) * dt / (61000 * 100e-9);
 	}
 	const double now = amplifier_on() ? heard.filtered - heard.middle : 0;
 

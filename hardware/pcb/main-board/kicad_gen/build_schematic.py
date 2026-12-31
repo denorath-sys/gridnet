@@ -353,7 +353,7 @@ def build() -> Schematic:
 
     # ------------------------------------------------------------------ #
     # Off-board connectors: display (SPI2), keyboard controller (USART2),
-    # speaker (PAM8403), keyboard backlight
+    # speaker (PAM8302A), keyboard backlight
     # ------------------------------------------------------------------ #
 
     sch.net(mcu, "26", "SPI2_SCK")   # PB13
@@ -407,26 +407,31 @@ def build() -> Schematic:
     sch.net(kbl_fet, "3", "KBL_DRAIN")  # drain
 
     sch.net(mcu, "29", "AUDIO_SHDN")  # PA8
-    amp = sch.place("gridnet_parts:PAM8403D", "U", "PAM8403D", 410, 135, ref="U10")
+    amp = sch.place(
+        "gridnet_parts:PAM8302AAD", "U", "PAM8302AAD", 410, 135,
+        footprint_override="Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", ref="U10",
+    )
     sch.power_pin(amp, "6", "+5V")
-    sch.power_pin(amp, "4", "+5V")
-    sch.power_pin(amp, "11", "GND")
-    sch.power_pin(amp, "2", "GND")
-    sch.net(amp, "12", "AUDIO_SHDN")
-    sch.power_pin(amp, "5", "+5V")  # ~MUTE is active low: high means never muted
-    # Mono: one speaker, on the left channel. INL is an inverting input that
-    # sits at half the supply, so the signal reaches it through a capacitor and
-    # R16. R16 sets the gain, 2 x 142k / (R16 + 18k inside) = 2.4: the MCU's full
-    # 3.3V swing gives 1W in 8 ohms, the speaker's limit. VREF gets only its capacitor
-    # (C30); until REV 1.0 it was tied to the inputs, which cancels the signal.
+    sch.power_pin(amp, "7", "GND")
+    sch.net(amp, "1", "AUDIO_SHDN")  # low switches it off
+    # Both inputs sit at half the supply, so each has a capacitor, and the one that is not
+    # used goes to ground through the same values: then what the supply and the ground
+    # carry reaches both and cancels. R16 and R39 set the gain, 150k / (51k + 10k inside)
+    # = 2.5: the MCU's full 3.3V swing gives 1W in 8 ohms. Without them it would be 15.
     in_c = sch.place("Device:C", "C", "100nF", 385, 175, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C31")
-    in_r = sch.place("Device:R", "R", "100k", 400, 175, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R16")
+    in_r = sch.place("Device:R", "R", "51k", 400, 175, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R16")
     sch.net(in_c, "1", "AUDIO_IN")
     sch.net(in_c, "2", "AMP_IN_C")
     sch.net(in_r, "1", "AMP_IN_C")
-    sch.net(in_r, "2", "AMP_INL")
-    sch.net(amp, "7", "AMP_INL")
-    sch.net(amp, "8", "AMP_VREF")
+    sch.net(in_r, "2", "AMP_IN+")
+    sch.net(amp, "3", "AMP_IN+")
+    ref_c = sch.place("Device:C", "C", "100nF", 385, 195, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref="C30")
+    ref_r = sch.place("Device:R", "R", "51k", 400, 195, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R39")
+    sch.net(ref_c, "1", "AMP_REF_C")
+    sch.power_pin(ref_c, "2", "GND")
+    sch.net(ref_r, "1", "AMP_REF_C")
+    sch.net(ref_r, "2", "AMP_IN-")
+    sch.net(amp, "4", "AMP_IN-")
     # 1k + C below: PWM-to-analog RC filter for the mono audio source
     audio_dac_r = sch.place("Device:R", "R", "1k", 385, 155, footprint_override="Resistor_SMD:R_0603_1608Metric", ref="R13")
     sch.net(mcu, "14", "AUDIO_PWM")  # PA4
@@ -441,15 +446,23 @@ def build() -> Schematic:
         footprint_override="Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
         ref="J12",
     )
-    sch.net(amp, "1", "SPK_L+")
-    sch.net(amp, "3", "SPK_L-")
-    sch.net(speaker_conn, "1", "SPK_L+")
-    sch.net(speaker_conn, "2", "SPK_L-")
+    # The outputs switch 250000 times a second, and the speaker hangs on some 35cm of cable.
+    # From 20cm on the datasheet wants a bead and 220pF at each (figure 1), or the cable
+    # radiates. Which output goes to which pin does not matter with a single speaker.
+    for n, (out, bead, cap, x) in enumerate((("8", "FB1", "C38", 425), ("5", "FB2", "C39", 445))):
+        fb = sch.place("Device:FerriteBead", "FB", "600R 1.3A", x, 175, footprint_override="Inductor_SMD:L_0603_1608Metric", ref=bead)
+        c = sch.place("Device:C", "C", "220pF", x, 195, footprint_override="Capacitor_SMD:C_0603_1608Metric", ref=cap)
+        sch.net(amp, out, f"AMP_OUT{n + 1}")
+        sch.net(fb, "1", f"AMP_OUT{n + 1}")
+        sch.net(fb, "2", f"SPK_{n + 1}")
+        sch.net(c, "1", f"SPK_{n + 1}")
+        sch.power_pin(c, "2", "GND")
+        sch.net(speaker_conn, str(n + 1), f"SPK_{n + 1}")
 
     # ------------------------------------------------------------------ #
     # Supply capacitors. Each one belongs beside the pin named here; the
     # places are in build_pcb.py. Values are from the parts' datasheets where
-    # those give one (TPS61023, MCP73871, LDL1117, PAM8403), else the usual
+    # those give one (TPS61023, MCP73871, LDL1117, PAM8302A), else the usual
     # 100nF per supply pin and 10uF per rail.
     # ------------------------------------------------------------------ #
 
@@ -476,10 +489,7 @@ def build() -> Schematic:
         ("C24", "100nF", "+3V3_MCU", C0603),  # U7
         ("C25", "100nF", "+3V3_MCU", C0603),  # U8
         ("C26", "10uF", "+3V3_MCU", C0805),   # J5, the card draws in bursts
-        ("C27", "1uF", "+5V", C0603),         # U10 VDD
-        ("C28", "1uF", "+5V", C0603),         # U10 PVDD, pin 4
-        ("C29", "1uF", "+5V", C0603),         # U10 PVDD, pin 13
-        ("C30", "1uF", "AMP_VREF", C0603),    # U10 VREF
+        ("C28", "1uF", "+5V", C0603),         # U10 VDD
         ("C32", "22uF", "+5V", C0805),        # U10
         ("C33", "10uF", "+5V", C0805),        # J9, the display
         ("C34", "100nF", "NRST", C0603),      # U5 reset pin, against glitches
@@ -587,8 +597,7 @@ def build() -> Schematic:
         sch.no_connect(rtc, p)  # 32KHZ, ~INT/SQW, ~RST -- not used by firmware yet
     for p in ("12", "13", "6", "18", "19", "20", "21", "16"):
         sch.no_connect(esp, p)  # IO0, IO1, IO3 to IO7, IO10 -- spare GPIOs
-    for p in ("10", "14", "16"):
-        sch.no_connect(amp, p)  # INR/ROUT-/ROUT+ -- mono design, right channel unused
+    sch.no_connect(amp, "2")  # NC
     sch.no_connect(charger, "6")  # ~PG: its pull-up would feed VBUS; VBUS_SENSE tells the MCU
 
     return sch

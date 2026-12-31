@@ -1210,27 +1210,27 @@
  		)
  		(embedded_fonts no)
  	)
- (symbol "PAM8403D"
+ (symbol "PAM8302AAD"
  		(exclude_from_sim no)
  		(in_bom yes)
  		(on_board yes)
  		(property "Reference" "U"
- 			(at 1.27 16.51 0)
+ 			(at 7.62 11.43 0)
  			(effects
  				(font
  					(size 1.27 1.27)
  				)
  			)
  		)
- 		(property "Value" "PAM8403D"
- 			(at 6.096 14.224 0)
+ 		(property "Value" "PAM8302AAD"
+ 			(at 7.62 8.89 0)
  			(effects
  				(font
  					(size 1.27 1.27)
  				)
  			)
  		)
- 		(property "Footprint" "Package_SO:SOP-16_3.9x9.9mm_P1.27mm"
+ 		(property "Footprint" ""
  			(at 0 0 0)
  			(effects
  				(font
@@ -1239,8 +1239,8 @@
  				(hide yes)
  			)
  		)
- 		(property "Datasheet" "https://www.diodes.com/assets/Datasheets/products_inactive_data/PAM8403.pdf"
- 			(at -5.08 5.08 0)
+ 		(property "Datasheet" "https://www.diodes.com/assets/Datasheets/PAM8302A.pdf"
+ 			(at 0 0 0)
  			(effects
  				(font
  					(size 1.27 1.27)
@@ -1248,7 +1248,7 @@
  				(hide yes)
  			)
  		)
- 		(property "Description" "3W Filterless Class-D Stereo Audio Amplifier, SOP-16"
+ 		(property "Description" "2.5W Filterless Class-D Mono Audio Amplifier, SOIC-8"
  			(at 0 0 0)
  			(effects
  				(font
@@ -1266,7 +1266,7 @@
  				(hide yes)
  			)
  		)
- 		(property "ki_fp_filters" "SOP*3.9x9.9mm*P1.27mm*"
+ 		(property "ki_fp_filters" "MSOP*3x3mm*P0.65mm* SOIC*3.9x4.9mm*P1.27mm*"
  			(at 0 0 0)
  			(effects
  				(font
@@ -1275,10 +1275,10 @@
  				(hide yes)
  			)
  		)
- 		(symbol "PAM8403D_0_1"
+ 		(symbol "PAM8302AAD_0_1"
  			(rectangle
- 				(start -10.16 12.7)
- 				(end 10.16 -12.7)
+ 				(start -7.62 7.62)
+ 				(end 7.62 -7.62)
  				(stroke
  					(width 0.254)
  					(type default)
@@ -1288,18 +1288,18 @@
  				)
  			)
  		)
- 		(symbol "PAM8403D_1_1"
+ 		(symbol "PAM8302AAD_1_1"
  			(pin input line
- 				(at -12.7 10.16 0)
+ 				(at -10.16 5.08 0)
  				(length 2.54)
- 				(name "INL"
+ 				(name "IN+"
  					(effects
  						(font
  							(size 1.27 1.27)
  						)
  					)
  				)
- 				(number "7"
+ 				(number "3"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1308,16 +1308,16 @@
  				)
  			)
  			(pin input line
- 				(at -12.7 5.08 0)
+ 				(at -10.16 0 0)
  				(length 2.54)
- 				(name "VREF"
+ 				(name "IN-"
  					(effects
  						(font
  							(size 1.27 1.27)
  						)
  					)
  				)
- 				(number "8"
+ 				(number "4"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1326,52 +1326,16 @@
  				)
  			)
  			(pin input line
- 				(at -12.7 0 0)
+ 				(at -10.16 -5.08 0)
  				(length 2.54)
- 				(name "INR"
+ 				(name "~{SD}"
  					(effects
  						(font
  							(size 1.27 1.27)
  						)
  					)
  				)
- 				(number "10"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin input line
- 				(at -12.7 -5.08 0)
- 				(length 2.54)
- 				(name "~{SHDN}"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "12"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin input line
- 				(at -12.7 -7.62 0)
- 				(length 2.54)
- 				(name "~{MUTE}"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "5"
+ 				(number "1"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1380,7 +1344,7 @@
  				)
  			)
  			(pin power_in line
- 				(at -2.54 15.24 270)
+ 				(at 0 10.16 270)
  				(length 2.54)
  				(name "VDD"
  					(effects
@@ -1398,7 +1362,7 @@
  				)
  			)
  			(pin power_in line
- 				(at -2.54 -15.24 90)
+ 				(at 0 -10.16 90)
  				(length 2.54)
  				(name "GND"
  					(effects
@@ -1407,7 +1371,7 @@
  						)
  					)
  				)
- 				(number "11"
+ 				(number "7"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1415,66 +1379,11 @@
  					)
  				)
  			)
- 			(pin passive line
- 				(at 0 15.24 270)
+ 			(pin no_connect line
+ 				(at 7.62 -5.08 180)
  				(length 2.54)
  				(hide yes)
- 				(name "PVDD"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "13"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin power_in line
- 				(at 0 15.24 270)
- 				(length 2.54)
- 				(name "PVDD"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "4"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin passive line
- 				(at 0 -15.24 90)
- 				(length 2.54)
- 				(hide yes)
- 				(name "PGND"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "15"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin power_in line
- 				(at 0 -15.24 90)
- 				(length 2.54)
- 				(name "PGND"
+ 				(name "NC"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1489,18 +1398,17 @@
  					)
  				)
  			)
- 			(pin no_connect line
- 				(at 10.16 -10.16 180)
+ 			(pin output line
+ 				(at 10.16 5.08 180)
  				(length 2.54)
- 				(hide yes)
- 				(name "NC"
+ 				(name "OUT+"
  					(effects
  						(font
  							(size 1.27 1.27)
  						)
  					)
  				)
- 				(number "9"
+ 				(number "5"
  					(effects
  						(font
  							(size 1.27 1.27)
@@ -1509,70 +1417,16 @@
  				)
  			)
  			(pin output line
- 				(at 12.7 7.62 180)
+ 				(at 10.16 0 180)
  				(length 2.54)
- 				(name "LOUT+"
+ 				(name "OUT-"
  					(effects
  						(font
  							(size 1.27 1.27)
  						)
  					)
  				)
- 				(number "1"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin output line
- 				(at 12.7 5.08 180)
- 				(length 2.54)
- 				(name "LOUT-"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "3"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin output line
- 				(at 12.7 -5.08 180)
- 				(length 2.54)
- 				(name "ROUT-"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "14"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 			)
- 			(pin output line
- 				(at 12.7 -7.62 180)
- 				(length 2.54)
- 				(name "ROUT+"
- 					(effects
- 						(font
- 							(size 1.27 1.27)
- 						)
- 					)
- 				)
- 				(number "16"
+ 				(number "8"
  					(effects
  						(font
  							(size 1.27 1.27)

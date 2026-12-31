@@ -100,7 +100,7 @@ def main() -> None:
     parts.append(extract_real("Timer_RTC", "DS3231M"))
 
     parts.append(extract_real("Battery_Management", "MCP73871"))
-    parts.append(extract_real("Amplifier_Audio", "PAM8403D"))
+    parts.append(extract_real("Amplifier_Audio", "PAM8302AAD"))
 
     # --- Custom generic-rectangle symbols (NEEDS DATASHEET VERIFICATION) #
 
