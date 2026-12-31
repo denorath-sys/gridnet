@@ -1023,11 +1023,78 @@ static void update(unsigned cuts)
 	printf("  the power failed %u times in between\n", cuts);
 }
 
+/* The bootloader protects itself, with the power failing at any moment of it. */
+static void protect(unsigned cuts)
+{
+	const uint8_t *const options = chip.fmc.options;
+	unsigned locked = 0;
+
+	for (unsigned i = 0; i < cuts; i++) {
+		const uint8_t data[] = {(uint8_t)rnd(256), (uint8_t)rnd(256)};
+		unsigned long erases;
+		unsigned steps = rnd(3) ? rnd(9) : 0;
+		bool lost;
+
+		options_factory();
+		for (unsigned n = 0; n < 2; n++) {
+			chip.fmc.options[4 + 2 * n] = data[n];
+			chip.fmc.options[5 + 2 * n] = (uint8_t)~data[n];
+		}
+		if (i % 4 == 1) { /* half written: looks protected, but the chip does not take it */
+			chip.fmc.options[8] = 0xE0;
+			chip.fmc.options[9] = 0x1E;
+		}
+		if (i) { /* the first one gets through */
+			off_and_on();
+			assert(chip.fmc.wp == UINT32_MAX && !chip.fmc.locked);
+			do {
+				while (cycles >= chip.fmc.busy_until) {
+					assert(chip.in_boot);
+					run_until(cycles + 10);
+				}
+				if (steps) {
+					run_until(chip.fmc.busy_until);
+				}
+			} while (steps--);
+			run_until(cycles + rnd((uint32_t)(chip.fmc.busy_until - cycles)));
+		}
+		off_and_on();
+		lost = chip.fmc.locked;
+		locked += lost;
+		run(3000);
+		assert(!chip.in_boot);
+		if (!i) {
+			assert(options[4] == data[0] && options[6] == data[1]);
+		}
+
+		erases = chip.fmc.option_erases;
+		off_and_on();
+		assert(chip.fmc.wp == 0xFFFFFFE0 && chip.fmc.locked == lost && option_byte(1) == 0xFF);
+		run(1000);
+		assert(!chip.in_boot && chip.fmc.option_erases == erases);
+	}
+	printf("  the power failed %u times while the bootloader protected itself; %u times the chip was locked against JTAG after it\n",
+	       cuts - 1, locked);
+	assert(locked && locked < cuts - 1);
+
+	/* A locked chip still takes an update. */
+	static uint8_t newer[ROM_SIZE];
+	const uint32_t size = read_file(firmware, "newer.bin", newer, ROM_SIZE);
+
+	chip.fmc.options[0] = 0xBB;
+	chip.fmc.options[1] = 0x44;
+	card(newer, size);
+	off_and_on();
+	assert(chip.fmc.locked);
+	WAIT_FOR("Welcome.", 20000);
+	assert(installed(newer, size) && chip.fmc.locked && chip.fmc.wp == 0xFFFFFFE0);
+}
+
 int main(int argc, char **argv)
 {
 
 	if (argc < 3) {
-		fprintf(stderr, "run <directory> use [<directory>] | full <letters> | update <seed> <how many> | cuts <seed> <how many>\n");
+		fprintf(stderr, "run <directory> use [<directory>] | full <letters> | update <seed> <how many> | protect <seed> <how many> | cuts <seed> <how many>\n");
 		return 2;
 	}
 	firmware = argv[1];
@@ -1035,7 +1102,12 @@ int main(int argc, char **argv)
 	memset(flash.data, 0xFF, sizeof(flash.data));
 	chip.uart[0].out = radio_gets;
 	ds3231_forget();
+	options_factory();
 	power_up();
+	if (!strcmp(argv[2], "protect") && argc > 4) {
+		state = (uint32_t)atoi(argv[3]) * 7919 + 1;
+		protect((unsigned)atoi(argv[4]));
+	}
 	if (!strcmp(argv[2], "use")) {
 		shots = argc > 3 ? argv[3] : NULL;
 		use();

@@ -18,7 +18,7 @@ GRIDNET firmware runs on the GD32VF103 (RISC-V) processor using Zephyr RTOS. The
 
 ```
 Power on
-  → Bootloader (the first 20 KB of flash, never overwritten)
+  → Bootloader (the first 20 KB of flash, never overwritten, write protected)
       → Check microSD for gridnet.bin
           Newer + valid signature → install it → continue
           Invalid                 → say so for 5 s → continue
