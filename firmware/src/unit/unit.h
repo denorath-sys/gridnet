@@ -46,6 +46,11 @@ struct gn_unit_host {
 	/* Must the radio hear everything? Otherwise it may sleep, and wake up only for the beacons of
 	 * the network it has joined, if any. */
 	void (*listen)(void *ctx, bool always);
+	/* See struct gn_wireless_host. */
+	void (*keys_seek)(void *ctx);
+	void (*keys_choose)(void *ctx, const uint8_t id[GN_FOUND_ID]);
+	void (*keys_stop)(void *ctx);
+	void (*keys_forget)(void *ctx);
 	/* Reboot, once what was given to write() has gone out. */
 	void (*restart)(void *ctx);
 
@@ -81,6 +86,7 @@ struct gn_unit {
 			struct gn_inbox inbox;
 			struct gn_console console;
 			struct gn_tether tether;
+			struct gn_wireless wireless;
 			int64_t listen_until; /* somebody is pairing */
 			bool listening;
 		} terminal;
@@ -125,5 +131,11 @@ void gn_unit_found(struct gn_unit *u, const char *name, int8_t strength);
 void gn_unit_scanned(struct gn_unit *u, int64_t now);
 void gn_unit_joined(struct gn_unit *u, int64_t now);
 void gn_unit_lost(struct gn_unit *u, int64_t now);
+/* From Bluetooth: see wireless.h. */
+void gn_unit_keys_found(struct gn_unit *u, const uint8_t id[GN_FOUND_ID], int8_t strength);
+void gn_unit_keys_code(struct gn_unit *u, uint32_t code);
+void gn_unit_keys_step(struct gn_unit *u, enum gn_keys_step step);
+void gn_unit_keys_here(struct gn_unit *u, const struct gn_hid_map *map);
+void gn_unit_keys_report(struct gn_unit *u, uint8_t report, const uint8_t *data, size_t len, int64_t now);
 
 #endif

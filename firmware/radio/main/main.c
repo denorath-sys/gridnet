@@ -307,6 +307,31 @@ static void happened(const struct event *e)
 	case BYTES:
 		gn_unit_bytes(&unit, e->data, e->len, now());
 		break;
+	case KEYS_FOUND:
+		gn_unit_keys_found(&unit, e->data, e->strength);
+		break;
+	case KEYS_CODE:
+		{
+			uint32_t code;
+
+			memcpy(&code, e->data, sizeof(code));
+			gn_unit_keys_code(&unit, code);
+		}
+		break;
+	case KEYS_STEP:
+		gn_unit_keys_step(&unit, (enum gn_keys_step)e->data[0]);
+		break;
+	case KEYS_HERE:
+		{
+			struct gn_hid_map map;
+
+			memcpy(&map, e->data, sizeof(map));
+			gn_unit_keys_here(&unit, &map);
+		}
+		break;
+	case KEYS_REPORT:
+		gn_unit_keys_report(&unit, e->data[0], e->data + 1, e->len - 1u, now());
+		break;
 #else
 	case BYTES:
 		gn_unit_modem(&unit, e->data, e->len, now());
@@ -330,6 +355,12 @@ static void everything(void *arg)
 		.join = air_join,
 		.leave = air_leave,
 		.listen = air_listen,
+#ifndef CONFIG_GRIDNET_ADAPTER
+		.keys_seek = keys_seek,
+		.keys_choose = keys_choose,
+		.keys_stop = keys_stop,
+		.keys_forget = keys_forget,
+#endif
 		.restart = on_restart,
 		.serve = air_serve,
 		.light = on_light,
@@ -378,6 +409,9 @@ void app_main(void)
 	if (ROLE == GN_TERMINAL) {
 		begin_uart(CONSOLE, 115200, GPIO_NUM_21, GPIO_NUM_20);
 		begin_sleep(); /* the driver would forget what is set before */
+#ifndef CONFIG_GRIDNET_ADAPTER
+		keys_begin();
+#endif
 	} else {
 		begin_modem();
 	}

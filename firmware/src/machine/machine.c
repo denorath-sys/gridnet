@@ -23,6 +23,8 @@
 #define WATCHED 15000 /* since the last key: whoever writes sees the answer come */
 #define CALL_AGAIN 600000 /* for a conversation that has been waiting already */
 
+static void on_key(struct gn_machine *m, uint32_t key);
+
 /* ---------------------------------- time ---------------------------------- */
 
 static void ask_clock(struct gn_machine *m)
@@ -229,6 +231,15 @@ static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust t
 	gn_post_live(&m->post, src, type, trust, text, len);
 }
 
+static void on_other_key(void *ctx, uint32_t key, bool repeated)
+{
+	struct gn_machine *m = ctx;
+
+	if (!repeated || !m->ignore) {
+		on_key(m, key);
+	}
+}
+
 static void on_silent(void *ctx, bool silent)
 {
 	struct gn_machine *m = ctx;
@@ -300,7 +311,7 @@ static void on_trouble(void *ctx, bool trouble)
 
 static void begin(struct gn_machine *m, bool erase)
 {
-	const struct gn_screen_callbacks screen = {m, on_write, on_reply, on_news, on_live, on_silent, on_mismatch};
+	const struct gn_screen_callbacks screen = {m, on_write, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
 	const struct gn_post_callbacks post = {m, on_time, on_installed, on_changed, on_trouble};
 	const struct gn_ui_host ui = {m, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 

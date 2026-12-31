@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-enum view { HOME, TALK, PEOPLE, PERSON, SELF, PAIR, CONFLICT, APPS, APP };
+enum view { HOME, TALK, PEOPLE, PERSON, SELF, PAIR, CONFLICT, APPS, APP, WIRELESS };
 
 enum { BAR = 1, BODY = 2, INPUT = 4, FOOT = 8, ALL = 15 };
 
@@ -24,10 +24,14 @@ enum typing {
 	DELETE_APP,
 	REPLACE_APP,
 	OTHER_APP,
+	FORGET_KEYS,
 };
 
 /* What to ask the ESP32-C3, in this order. */
-enum { STOP = 1, SEEK = 2, CHOOSE = 4, ENTER = 8, SET_ADDRESS = 16, ACCEPT = 32, RIVAL = 64, PEER = 128, STATE = 256 };
+enum {
+	STOP = 1, SEEK = 2, CHOOSE = 4, ENTER = 8, SET_ADDRESS = 16, ACCEPT = 32, RIVAL = 64, PEER = 128, STATE = 256,
+	KEYS_STOP = 512, KEYS_FORGET = 1024, KEYS_SEEK = 2048, KEYS_CHOOSE = 4096, KEYS_STATE = 8192,
+};
 
 /* Rows. */
 enum { TITLE = 1, LIST = 3, LIST_ROWS = 17, PROMPT = 21, TYPED = 22, NOTICE = 23, KEYS = 24 };
@@ -515,6 +519,50 @@ static void draw_self(struct gn_ui *u)
 	empty(u, y);
 }
 
+static void draw_found(struct gn_ui *u, const char *what)
+{
+	for (unsigned i = 0; i < u->found_count; i++) {
+		const int s = u->found[i].strength;
+		const unsigned bars = s > -50 ? 5 : s > -60 ? 4 : s > -70 ? 3 : s > -80 ? 2 : 1;
+
+		puts_at(u, put_number(u, puts_at(u, 1, what), i + 1, 1) + 2, &"*****"[5 - bars]);
+		if (u->view == PAIR) {
+			puts_at(u, 20, u->found[i].owned ? "in use by somebody" : "new");
+		}
+		line(u, LIST + 3 + i, i == u->chosen ? GN_LOOK_INVERSE : GN_LOOK_NORMAL);
+	}
+	empty(u, LIST + 3u + u->found_count);
+}
+
+static void draw_wireless(struct gn_ui *u)
+{
+	static const char *const steps[][2] = {
+		[GN_KEYS_NONE] = {"There is none. It is not needed, but may be nicer to type on. Press S to look", "for one."},
+		[GN_KEYS_AWAY] = {"There is one, but it is not connected. Press any of its keys.", ""},
+		[GN_KEYS_HERE] = {"It is connected. Its letters are those of a Turkish Q keyboard.", ""},
+		[GN_KEYS_SEEKING] = {"Let the keyboard look for a computer; its manual says how. It appears here,",
+				     "the nearest first. Choose it. If it does not, it has no Bluetooth LE."},
+		[GN_KEYS_ASKING] = {"Asking it ...", ""},
+		[GN_KEYS_CODE] = {"Type this on the other keyboard, and then Enter there:", ""},
+		[GN_KEYS_REFUSED] = {"No answer, or not that code, or it does not take one. Then others could read",
+				     "what is typed, so it cannot be used. Press S to try again."},
+		[GN_KEYS_UNSUITABLE] = {"This is no keyboard that the Terminal understands. Press S to look again.", ""},
+		[GN_KEYS_UNSTORED] = {"That could not be stored. Press S to try again.", ""},
+	};
+	const unsigned step = u->step < sizeof(steps) / sizeof(steps[0]) ? u->step : 0;
+
+	say(u, TITLE, GN_LOOK_BRIGHT, "Bluetooth keyboard");
+	line(u, 2, GN_LOOK_NORMAL);
+	say(u, LIST, GN_LOOK_NORMAL, steps[step][0]);
+	say(u, LIST + 1, GN_LOOK_NORMAL, steps[step][1]);
+	line(u, LIST + 2, GN_LOOK_NORMAL);
+	draw_found(u, "Keyboard ");
+	if (step == GN_KEYS_CODE) {
+		put_number(u, 1, u->code, 6);
+		line(u, LIST + 3, GN_LOOK_BRIGHT);
+	}
+}
+
 static void draw_pair(struct gn_ui *u)
 {
 	static const char *const steps[][2] = {
@@ -538,15 +586,11 @@ static void draw_pair(struct gn_ui *u)
 	say(u, LIST, GN_LOOK_NORMAL, steps[step][0]);
 	say(u, LIST + 1, GN_LOOK_NORMAL, steps[step][1]);
 	line(u, LIST + 2, GN_LOOK_NORMAL);
-	for (unsigned i = 0; list && i < u->found_count; i++) {
-		const int s = u->found[i].strength;
-		const unsigned bars = s > -50 ? 5 : s > -60 ? 4 : s > -70 ? 3 : s > -80 ? 2 : 1;
-
-		puts_at(u, put_number(u, puts_at(u, 1, "Adapter "), i + 1, 1) + 2, &"*****"[5 - bars]);
-		puts_at(u, 20, u->found[i].owned ? "in use by somebody" : "new");
-		line(u, LIST + 3 + i, i == u->chosen ? GN_LOOK_INVERSE : GN_LOOK_NORMAL);
+	if (list) {
+		draw_found(u, "Adapter ");
+	} else {
+		empty(u, LIST + 3);
 	}
-	empty(u, LIST + 3 + (list ? u->found_count : 0u));
 }
 
 static void draw_conflict(struct gn_ui *u)
@@ -753,6 +797,7 @@ static void draw_input(struct gn_ui *u)
 		[DELETE_APP] = "Delete it, with all that it has stored? Y or N",
 		[REPLACE_APP] = "It is there already. Replace it? What it has stored stays. Y or N",
 		[OTHER_APP] = "Another one is running, and only one can. Stop that? Y or N",
+		[FORGET_KEYS] = "Forget this keyboard? Y or N",
 	};
 
 	if (u->view == TALK) {
@@ -798,10 +843,11 @@ static void draw_foot(struct gn_ui *u)
 		[TALK] = "Enter send   Up/Down older/newer   Tab about them   Esc back",
 		[PEOPLE] = "Enter write   A add   I about them   D delete   Esc back",
 		[PERSON] = "N name   W write   D delete   Esc back",
-		[SELF] = "A address  T clock  P pair  S sound  L day or night  + - brightness  Esc back",
+		[SELF] = "A address  T clock  P pair  B keyboard  S sound  L + - light  Esc back",
 		[PAIR] = "Enter choose   R start over   Esc back",
 		[CONFLICT] = "Y accept the other key   N keep the one so far   Esc later",
 		[APPS] = "Enter start   S stop   B may call all   C copy from card   D delete   Esc back",
+		[WIRELESS] = "S look for one   Enter choose   F forget it   Esc back",
 	};
 	const char *notice = u->notice;
 
@@ -1055,6 +1101,8 @@ static void answer(struct gn_ui *u, bool yes)
 	if (what == KEEP_OTHERS) {
 		u->take_over = !yes;
 		u->want |= CHOOSE;
+	} else if (what == FORGET_KEYS && yes) {
+		u->want |= KEYS_FORGET;
 	} else if (what == DELETE_APP && yes) {
 		gn_apps_delete(u->apps, &u->apps->list[u->app]);
 	} else if (what == REPLACE_APP && yes) {
@@ -1238,6 +1286,43 @@ static void key_self(struct gn_ui *u, uint32_t key)
 		u->step = GN_PAIR_IDLE;
 		u->want |= SEEK;
 		go(u, PAIR);
+	} else if (key == 'b') {
+		u->found_count = 0;
+		u->chosen = 0;
+		u->step = GN_KEYS_NONE;
+		u->want |= KEYS_STATE;
+		go(u, WIRELESS);
+	}
+}
+
+static bool choose(struct gn_ui *u, uint32_t key)
+{
+	if (key == GN_KEY_UP && u->chosen) {
+		u->chosen--;
+	} else if (key == GN_KEY_DOWN && u->chosen + 1 < u->found_count) {
+		u->chosen++;
+	} else {
+		return false;
+	}
+	u->draw |= BODY;
+	return true;
+}
+
+static void key_wireless(struct gn_ui *u, uint32_t key)
+{
+	if (key == GN_KEY_ESCAPE) {
+		u->want = (uint16_t)((u->want & ~(KEYS_SEEK | KEYS_CHOOSE | KEYS_STATE)) | KEYS_STOP);
+		go(u, SELF);
+	} else if (key == 's') {
+		u->found_count = 0;
+		u->chosen = 0;
+		u->want |= KEYS_SEEK;
+		u->draw |= BODY;
+	} else if (key == 'f' && (u->step == GN_KEYS_AWAY || u->step == GN_KEYS_HERE)) {
+		type(u, FORGET_KEYS);
+	} else if (!choose(u, key) && key == GN_KEY_ENTER && u->found_count) {
+		memcpy(u->key, u->found[u->chosen].id, 8);
+		u->want |= KEYS_CHOOSE;
 	}
 }
 
@@ -1253,15 +1338,7 @@ static void key_pair(struct gn_ui *u, uint32_t key)
 		u->chosen = 0;
 		u->want |= SEEK;
 		u->draw |= BODY;
-	} else if (!list || !u->found_count) {
-		return;
-	} else if (key == GN_KEY_UP && u->chosen) {
-		u->chosen--;
-		u->draw |= BODY;
-	} else if (key == GN_KEY_DOWN && u->chosen + 1 < u->found_count) {
-		u->chosen++;
-		u->draw |= BODY;
-	} else if (key == GN_KEY_ENTER) {
+	} else if (list && u->found_count && !choose(u, key) && key == GN_KEY_ENTER) {
 		memcpy(u->key, u->found[u->chosen].id, 8);
 		if (u->found[u->chosen].owned) {
 			type(u, KEEP_OTHERS);
@@ -1382,7 +1459,7 @@ void gn_ui_key(struct gn_ui *u, uint32_t key)
 	static void (*const views[])(struct gn_ui *, uint32_t) = {
 		[HOME] = key_home, [TALK] = key_talk, [PEOPLE] = key_people, [PERSON] = key_person,
 		[SELF] = key_self, [PAIR] = key_pair, [CONFLICT] = key_conflict,
-		[APPS] = key_apps,
+		[APPS] = key_apps, [WIRELESS] = key_wireless,
 	};
 	/* On a Turkish keyboard the key I gives a dotless i. */
 	const uint32_t small = key >= 'A' && key <= 'Z' ? key + 0x20 : key == 0x131 || key == 0x130 ? 'i' : key;
@@ -1462,6 +1539,28 @@ static void on_pairing(struct gn_ui *u, const struct gn_pairing_view *p)
 	u->draw |= BODY | FOOT;
 }
 
+static void on_keys(struct gn_ui *u, const struct gn_keys_view *k)
+{
+	const uint8_t was = u->chosen;
+
+	if (u->want & (KEYS_SEEK | KEYS_CHOOSE | KEYS_FORGET | KEYS_STOP) || u->view != WIRELESS) {
+		return;
+	}
+	memcpy(u->key, u->found[was].id, 8);
+	u->chosen = 0;
+	for (uint8_t i = 0; i < k->count; i++) {
+		if (was < u->found_count && was && !memcmp(u->key, k->found[i].id, 8)) {
+			u->chosen = i;
+		}
+		memcpy(u->found[i].id, k->found[i].id, 8);
+		u->found[i].strength = k->found[i].strength;
+	}
+	u->found_count = k->step == GN_KEYS_SEEKING ? k->count : 0;
+	u->step = (uint8_t)k->step;
+	u->code = k->code % 1000000;
+	u->draw |= BODY;
+}
+
 static void on_conflict(struct gn_ui *u, const struct gn_reply *r)
 {
 	if (r->status == GN_OK) {
@@ -1502,6 +1601,16 @@ void gn_ui_reply(struct gn_ui *u, const struct gn_reply *r)
 		if (r->status == GN_OK) {
 			on_pairing(u, &r->is.pairing);
 		}
+		break;
+	case GN_KEYS_STATE:
+		if (r->status == GN_OK) {
+			on_keys(u, &r->is.keys);
+		}
+		break;
+	case GN_KEYS_SEEK:
+	case GN_KEYS_CHOOSE:
+	case GN_KEYS_FORGET:
+		u->want |= u->view == WIRELESS ? KEYS_STATE : 0;
 		break;
 	case GN_PAIR_SEEK:
 	case GN_PAIR_CHOOSE:
@@ -1547,6 +1656,11 @@ void gn_ui_news(struct gn_ui *u, uint8_t news)
 	}
 	if (news & (GN_NEWS_PAIRING | GN_NEWS_STATUS) && u->view == PAIR) {
 		u->want |= STATE;
+	}
+	if (news & (GN_NEWS_KEYS | GN_NEWS_STATUS) && u->view == WIRELESS) {
+		u->want |= KEYS_STATE;
+	} else if (news & GN_NEWS_KEYS) {
+		u->want |= KEYS_STOP;
 	}
 }
 
@@ -1621,6 +1735,21 @@ static void ask(struct gn_ui *u, int64_t now)
 	case PEER:
 		gn_screen_peer(u->screen, u->view == SELF ? u->post->status.address : u->who, now);
 		break;
+	case KEYS_STOP:
+		gn_screen_ask(u->screen, GN_KEYS_STOP, now);
+		break;
+	case KEYS_FORGET:
+		gn_screen_ask(u->screen, GN_KEYS_FORGET, now);
+		break;
+	case KEYS_SEEK:
+		gn_screen_ask(u->screen, GN_KEYS_SEEK, now);
+		break;
+	case KEYS_CHOOSE:
+		gn_screen_choose_keys(u->screen, u->key, now);
+		break;
+	case KEYS_STATE:
+		gn_screen_ask(u->screen, GN_KEYS_STATE, now);
+		break;
 	default:
 		gn_screen_ask(u->screen, GN_PAIR_STATE, now);
 	}
@@ -1660,7 +1789,7 @@ void gn_ui_run(struct gn_ui *u, int64_t now)
 	static void (*const views[])(struct gn_ui *) = {
 		[HOME] = draw_home, [TALK] = draw_talk, [PEOPLE] = draw_people, [PERSON] = draw_person,
 		[SELF] = draw_self, [PAIR] = draw_pair, [CONFLICT] = draw_conflict,
-		[APPS] = draw_apps, [APP] = draw_app,
+		[APPS] = draw_apps, [APP] = draw_app, [WIRELESS] = draw_wireless,
 	};
 	const uint32_t minute = now_is(u) / 60;
 	const enum gn_apps_job job = u->apps->job;

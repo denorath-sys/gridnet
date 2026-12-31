@@ -2,7 +2,9 @@
 /* Espressif's QEMU has no radio. For ../emulator, what goes to it leaves through UART1 instead, to
  * a program on the PC that plays the air. The modem's UART is the other one there, and only its
  * pins are told of here. SLIP frames, which begin with a letter for what they
- * are. */
+ * are.
+ *
+ * For ../emulator/bluetooth.sh that UART belongs to NimBLE, and there is no other radio. */
 #include <string.h>
 
 #include "driver/uart.h"
@@ -13,6 +15,11 @@
 #include "air.h"
 
 #define AIR UART_NUM_1
+#ifdef CONFIG_BT_NIMBLE_ENABLED
+#define NO_AIR true
+#else
+#define NO_AIR false
+#endif
 
 enum { END = 0xC0, ESCAPE = 0xDB, ESCAPED_END = 0xDC, ESCAPED_ESCAPE = 0xDD };
 
@@ -35,6 +42,9 @@ static void put(const uint8_t *data, size_t len)
 
 static void frame(char what, const void *a, size_t a_len, const void *b, size_t b_len)
 {
+	if (NO_AIR) {
+		return;
+	}
 	out_len = 0;
 	put((const uint8_t *)&what, 1);
 	put(a, a_len);
@@ -141,6 +151,9 @@ void air_begin(bool adapter)
 {
 	const uart_config_t cfg = {.baud_rate = 921600, .data_bits = UART_DATA_8_BITS, .stop_bits = UART_STOP_BITS_1};
 
+	if (NO_AIR) {
+		return;
+	}
 	ESP_ERROR_CHECK(uart_driver_install(AIR, 4096, 4096, 0, NULL, ESP_INTR_FLAG_IRAM));
 	ESP_ERROR_CHECK(uart_param_config(AIR, &cfg));
 	xTaskCreate(listen_to_air, "air", 3072, NULL, 13, NULL);
@@ -150,14 +163,26 @@ void air_begin(bool adapter)
 	}
 }
 
-void air_mesh_send(void *ctx, const uint8_t *data, size_t len) { tell('M', data, len, NULL, 0); }
+void air_mesh_send(void *ctx, const uint8_t *data, size_t len)
+{
+	tell('M', data, len, NULL, 0);
+	if (NO_AIR) {
+		post(MESH_SENT, NULL, 0, NULL, 0, false);
+	}
+}
 void air_link_send(void *ctx, const uint8_t *mac, const uint8_t *data, size_t len)
 {
 	static const uint8_t to_adapter[6];
 
 	tell('L', mac ? mac : to_adapter, 6, data, len);
 }
-void air_scan(void *ctx) { tell('S', NULL, 0, NULL, 0); }
+void air_scan(void *ctx)
+{
+	tell('S', NULL, 0, NULL, 0);
+	if (NO_AIR) {
+		post(SCAN_DONE, NULL, 0, NULL, 0, false);
+	}
+}
 void air_join(void *ctx, const char *name, const char *passphrase)
 {
 	tell('J', name, strlen(name) + 1, passphrase, strlen(passphrase));
@@ -185,3 +210,18 @@ void air_light(void *ctx, bool on)
 
 	tell('I', &v, 1, NULL, 0);
 }
+
+#ifndef CONFIG_BT_NIMBLE_ENABLED
+void keys_begin(void) {}
+void keys_seek(void *ctx) {}
+void keys_choose(void *ctx, const uint8_t *id) {}
+void keys_stop(void *ctx) {}
+void keys_forget(void *ctx) {}
+#else
+/* NimBLE's own in v5.4.2, of which we only use the UART here, waits for its task for ever. */
+int __wrap_hal_uart_close(int port)
+{
+	vTaskDelete(xTaskGetHandle("hci_uart_rx_tas"));
+	return uart_driver_delete((uart_port_t)port);
+}
+#endif

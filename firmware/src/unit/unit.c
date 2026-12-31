@@ -134,6 +134,13 @@ static void on_leave(void *ctx) { U->host.leave(U->host.ctx); }
 static void on_send_link(void *ctx, const uint8_t *data, size_t len) { U->host.link_send(U->host.ctx, NULL, data, len); }
 static size_t on_links(void *ctx, struct gn_pairing_link links[GN_MAX_LINKS]) { return gn_storage_links(&U->storage, links); }
 
+static void on_keys_seek(void *ctx) { U->host.keys_seek(U->host.ctx); }
+static void on_keys_choose(void *ctx, const uint8_t *id) { U->host.keys_choose(U->host.ctx, id); }
+static void on_keys_stop(void *ctx) { U->host.keys_stop(U->host.ctx); }
+static void on_keys_forget(void *ctx) { U->host.keys_forget(U->host.ctx); }
+static void on_key(void *ctx, uint32_t key, bool repeated) { gn_console_key(&U->is.terminal.console, key, repeated); }
+static void on_keys_changed(void *ctx) { gn_console_keys_changed(&U->is.terminal.console); }
+
 /* -------------------------------- the Adapter ----------------------------- */
 
 static bool on_keep(void *ctx, const struct gn_pairing_link *own, struct gn_addr terminal, const uint8_t key[GN_KEY_SIZE])
@@ -296,9 +303,11 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 	}
 	if (role == GN_TERMINAL) {
 		const struct gn_console_config console = {
-			&u->node, &u->auth, &u->storage, &u->is.terminal.inbox, u, on_write, on_send_pairing,
+			&u->node, &u->auth, &u->storage, &u->is.terminal.inbox, &u->is.terminal.wireless, u, on_write, on_send_pairing,
 			on_random_bytes, on_paired, on_restart};
 		const struct gn_link_host link = {u, on_scan, on_join, on_leave, on_send_link, on_links};
+		const struct gn_wireless_host wireless = {u, on_keys_seek, on_keys_choose, on_keys_stop, on_keys_forget,
+							  on_key, on_keys_changed};
 		struct gn_inbox *in = &u->is.terminal.inbox;
 
 		in->storage = &u->storage;
@@ -307,6 +316,7 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 		in->ctx = &u->is.terminal.console;
 		gn_inbox_resume(in);
 		gn_console_init(&u->is.terminal.console, &console, now);
+		gn_wireless_init(&u->is.terminal.wireless, &wireless);
 		gn_tether_init(&u->is.terminal.tether, &link, now);
 		u->is.terminal.listening = true;
 		u->is.terminal.listen_until = now;
@@ -372,6 +382,7 @@ static void run_terminal(struct gn_unit *u)
 	const uint8_t step = u->is.terminal.console.step;
 	bool listen;
 
+	gn_wireless_run(&u->is.terminal.wireless, u->now);
 	gn_console_run(&u->is.terminal.console, u->now);
 	gn_tether_run(&u->is.terminal.tether, u->now);
 	switch_link(u, u->is.terminal.tether.up);
@@ -538,6 +549,7 @@ int64_t gn_unit_next(const struct gn_unit *u)
 	}
 	if (u->role == GN_TERMINAL) {
 		at = earlier(at, gn_console_next(&u->is.terminal.console));
+		at = earlier(at, gn_wireless_next(&u->is.terminal.wireless));
 		at = earlier(at, gn_tether_next(&u->is.terminal.tether));
 		if (u->is.terminal.listening && u->is.terminal.listen_until > u->now) {
 			at = earlier(at, u->is.terminal.listen_until);
@@ -658,4 +670,30 @@ void gn_unit_lost(struct gn_unit *u, int64_t now)
 {
 	u->now = now;
 	gn_tether_lost(&u->is.terminal.tether, now);
+}
+
+void gn_unit_keys_found(struct gn_unit *u, const uint8_t id[GN_FOUND_ID], int8_t strength)
+{
+	gn_wireless_found(&u->is.terminal.wireless, id, strength);
+}
+
+void gn_unit_keys_code(struct gn_unit *u, uint32_t code)
+{
+	gn_wireless_code(&u->is.terminal.wireless, code);
+}
+
+void gn_unit_keys_step(struct gn_unit *u, enum gn_keys_step step)
+{
+	gn_wireless_step(&u->is.terminal.wireless, step);
+}
+
+void gn_unit_keys_here(struct gn_unit *u, const struct gn_hid_map *map)
+{
+	gn_wireless_here(&u->is.terminal.wireless, map);
+}
+
+void gn_unit_keys_report(struct gn_unit *u, uint8_t report, const uint8_t *data, size_t len, int64_t now)
+{
+	u->now = now;
+	gn_wireless_report(&u->is.terminal.wireless, report, data, len, now);
 }

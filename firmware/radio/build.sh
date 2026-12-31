@@ -3,7 +3,8 @@
 # Builds the programs of the two ESP32-C3, for the Terminal and for the Adapter, and the bench
 # program for the first start of an Adapter (docs/bring-up.md). Needs git,
 # cmake, ninja and python3 with venv.
-#     firmware/radio/build.sh <directory for ESP-IDF, some 3 GB, and for the results> [emulated]
+#     firmware/radio/build.sh <directory for ESP-IDF, some 3 GB, and for the results> [emulated|bluetooth]
+# "emulated" are those for emulator/run.sh, and "bluetooth" the one for emulator/bluetooth.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
@@ -24,14 +25,19 @@ export IDF_COMPONENT_MANAGER=0 ESP_ROM_ELF_DIR=$w/tools # only for gdb, but it i
 }
 PATH=$w/tools/venv/bin:$(echo "$w"/tools/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin):$PATH
 
-build() { # <role> [emulated]
+build() { # <role> [emulated|bluetooth]
 	local out=$w/build_$1${2:+_$2} role=${1^^}
 	mkdir -p "$out"
 	cp "$here/sdkconfig.defaults" "$out/defaults"
 	echo "CONFIG_GRIDNET_$role=y" >> "$out/defaults"
 	# It runs on a battery, and QEMU cannot sleep.
-	[ "$1${2:-}" != terminal ] || cat "$here/sdkconfig.battery" >> "$out/defaults"
+	[ "$1${2:-}" != terminal ] || cat "$here/sdkconfig.bluetooth" "$here/sdkconfig.battery" >> "$out/defaults"
 	[ -z "${2:-}" ] || echo "CONFIG_GRIDNET_EMULATED=y" >> "$out/defaults"
+	# The real NimBLE, but its controller is at the other end of UART1.
+	[ "${2:-}" != bluetooth ] || {
+		cat "$here/sdkconfig.bluetooth"
+		echo "CONFIG_BT_CONTROLLER_DISABLED=y"
+	} >> "$out/defaults"
 	[ -f "$out/build.ninja" ] && cmp -s "$out/defaults" "$out/defaults.used" || {
 		rm -f "$out/sdkconfig"
 		cmake -GNinja -S "$here" -B "$out" -DIDF_TARGET=esp32c3 "-DSDKCONFIG=$out/sdkconfig" \
@@ -45,6 +51,7 @@ build() { # <role> [emulated]
 		@flash_args) > "$out.merge.log" 2>&1 || { cat "$out.merge.log" >&2; return 1; }
 	printf '%s: %s bytes of 1572864\n' "$w/$1${2:+_$2}.bin" "$(stat -c %s "$out/gridnet_radio.bin")"
 }
+[ "${2:-}" != bluetooth ] || { build terminal bluetooth; exit; }
 build terminal "${2:-}" & a=$!
 build adapter "${2:-}" & b=$!
 [ -n "${2:-}" ] || build bench & c=$!

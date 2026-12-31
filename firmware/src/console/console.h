@@ -14,15 +14,16 @@
 #include "../inbox/inbox.h"
 #include "../node/node.h"
 #include "../pairing/pairing.h"
+#include "found.h"
 #include "wire.h"
-
-#define GN_MAX_FOUND 8 /* Adapters in the list, strongest first */
+#include "wireless.h"
 
 struct gn_console_config {
 	struct gn_node *node;
 	struct gn_auth *auth;
 	struct gn_storage *storage;
 	struct gn_inbox *inbox;
+	struct gn_wireless *wireless;
 	void *ctx;
 	/* To the UART. May drop what it has no room for. */
 	void (*write)(void *ctx, const uint8_t *data, size_t len);
@@ -33,12 +34,6 @@ struct gn_console_config {
 	void (*paired)(void *ctx, const struct gn_pairing_link *link);
 	/* The address has changed. Reboot once the answer has gone out. */
 	void (*restart)(void *ctx);
-};
-
-struct gn_found {
-	uint8_t id[GN_PAIRING_ID_SIZE];
-	bool owned;
-	int8_t strength; /* dBm */
 };
 
 /* Private to console.c. */
@@ -58,8 +53,8 @@ struct gn_console {
 	uint8_t impostor[GN_KEY_SIZE];
 	uint8_t step; /* enum gn_pairing_step */
 	int8_t strength; /* of the pairing frame being dealt with */
-	uint8_t found_count;
-	struct gn_found found[GN_MAX_FOUND];
+	struct gn_found_list found;
+	bool keys_watched; /* somebody looks at how the pairing of a keyboard goes */
 	uint8_t last;     /* number of the request answered last; 0 if none */
 	uint8_t last_kind;
 	uint8_t answer_len;
@@ -81,6 +76,10 @@ int64_t gn_console_next(const struct gn_console *c);
 void gn_console_pairing(struct gn_console *c, const uint8_t *frame, size_t len, int8_t strength, int64_t now);
 /* An interface went up or down, or something else GN_STATUS tells. */
 void gn_console_changed(struct gn_console *c);
+
+/* struct gn_wireless_host */
+void gn_console_key(struct gn_console *c, uint32_t key, bool repeated);
+void gn_console_keys_changed(struct gn_console *c);
 
 /* Callbacks for the others. `console` is a struct gn_console. */
 

@@ -78,6 +78,16 @@ struct gn_pairing_view {
 	} found[GN_SCREEN_FOUND]; /* strongest first */
 };
 
+struct gn_keys_view {
+	enum gn_keys_step step;
+	uint32_t code; /* six digits, if GN_KEYS_CODE */
+	uint8_t count;
+	struct {
+		const uint8_t *id;
+		int8_t strength;
+	} found[GN_SCREEN_FOUND];
+};
+
 /* Pointers in it are valid during the callback. */
 struct gn_reply {
 	enum gn_wire_kind kind; /* of the request */
@@ -93,6 +103,7 @@ struct gn_reply {
 		struct gn_peer_view peer;
 		struct gn_conflict_view conflict;
 		struct gn_pairing_view pairing;
+		struct gn_keys_view keys;
 	} is;
 };
 
@@ -107,6 +118,8 @@ struct gn_screen_callbacks {
 	/* A game packet, or a broadcast there was no room for. */
 	void (*live)(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust trust, const uint8_t *text,
 		     size_t len);
+	/* On the Bluetooth keyboard: a character or an enum gn_key. `repeated`: it is still down. */
+	void (*key)(void *ctx, uint32_t key, bool repeated);
 	/* The other side does not answer, or does again. We go on trying. The
 	 * board can restart it: see "When the ESP32-C3 hangs" in docs/console.md. */
 	void (*silent)(void *ctx, bool silent);
@@ -137,7 +150,8 @@ bool gn_screen_busy(const struct gn_screen *s);
 /* These return false, and do nothing, if there is, or if the text is too long
  * for the frame. */
 
-/* GN_STATUS, GN_OUTCOME, GN_PAIR_SEEK, GN_PAIR_STOP or GN_PAIR_STATE */
+/* GN_STATUS, GN_OUTCOME, GN_PAIR_SEEK, GN_PAIR_STOP, GN_PAIR_STATE, or one of GN_KEYS_*
+ * but GN_KEYS_CHOOSE */
 bool gn_screen_ask(struct gn_screen *s, enum gn_wire_kind kind, int64_t now);
 /* The first message after number `after`. */
 bool gn_screen_fetch(struct gn_screen *s, uint32_t after, int64_t now);
@@ -155,6 +169,7 @@ bool gn_screen_conflict(struct gn_screen *s, uint8_t index, int64_t now);
 bool gn_screen_accept(struct gn_screen *s, struct gn_addr addr, const uint8_t key[GN_KEY_SIZE], int64_t now);
 bool gn_screen_set_address(struct gn_screen *s, struct gn_addr addr, int64_t now);
 bool gn_screen_choose(struct gn_screen *s, const uint8_t id[8], bool take_over, int64_t now);
+bool gn_screen_choose_keys(struct gn_screen *s, const uint8_t id[8], int64_t now);
 bool gn_screen_enter(struct gn_screen *s, const char code[4], int64_t now);
 
 #endif
