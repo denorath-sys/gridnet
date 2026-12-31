@@ -164,6 +164,11 @@ long long __divdi3(long long n, long long d)
 	return (n < 0) != (d < 0) ? -(long long)q : (long long)q;
 }
 
+char *strcpy(char *restrict to, const char *restrict from)
+{
+	return memcpy(to, from, strlen(from) + 1);
+}
+
 size_t strlen(const char *s)
 {
 	size_t n = 0;
@@ -180,6 +185,26 @@ int strcmp(const char *a, const char *b)
 		a++, b++;
 	}
 	return (unsigned char)*a - (unsigned char)*b;
+}
+
+int strncmp(const char *a, const char *b, size_t most)
+{
+	for (; most; most--, a++, b++) {
+		if (*a != *b || !*a) {
+			return (unsigned char)*a - (unsigned char)*b;
+		}
+	}
+	return 0;
+}
+
+char *strchr(const char *s, int c)
+{
+	for (; *s != (char)c; s++) {
+		if (!*s) {
+			return NULL;
+		}
+	}
+	return (char *)s;
 }
 
 size_t strcspn(const char *s, const char *any)

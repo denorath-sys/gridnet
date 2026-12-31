@@ -542,7 +542,7 @@ static void draw_pair(struct gn_ui *u)
 		const int s = u->found[i].strength;
 		const unsigned bars = s > -50 ? 5 : s > -60 ? 4 : s > -70 ? 3 : s > -80 ? 2 : 1;
 
-		puts_at(u, put_number(u, puts_at(u, 1, "Adapter "), i + 1, 1) + 2, "*****" + 5 - bars);
+		puts_at(u, put_number(u, puts_at(u, 1, "Adapter "), i + 1, 1) + 2, &"*****"[5 - bars]);
 		puts_at(u, 20, u->found[i].owned ? "in use by somebody" : "new");
 		line(u, LIST + 3 + i, i == u->chosen ? GN_LOOK_INVERSE : GN_LOOK_NORMAL);
 	}
