@@ -22,6 +22,7 @@
 #include "../plc/plc.h"
 #include "air.h"
 #include "link.h"
+#include "rhythm.h"
 
 enum gn_role { GN_TERMINAL, GN_ADAPTER };
 
@@ -42,8 +43,8 @@ struct gn_unit_host {
 	void (*scan)(void *ctx);
 	void (*join)(void *ctx, const char *name, const char *passphrase);
 	void (*leave)(void *ctx);
-	/* Must the radio hear everything? Otherwise it may sleep between the beacons of the network
-	 * it has joined. */
+	/* Must the radio hear everything? Otherwise it may sleep, and wake up only for the beacons of
+	 * the network it has joined, if any. */
 	void (*listen)(void *ctx, bool always);
 	/* Reboot, once what was given to write() has gone out. */
 	void (*restart)(void *ctx);
@@ -72,6 +73,7 @@ struct gn_unit {
 	struct gn_auth auth;
 	struct gn_node node;
 	struct gn_air mesh;
+	struct gn_rhythm rhythm; /* when the mesh listens */
 	uint32_t received, refused; /* frames from the mesh, and those that are nothing of ours */
 	uint8_t packet[GN_PACKET_MAX];
 	union {

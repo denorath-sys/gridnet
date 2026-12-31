@@ -153,6 +153,9 @@ never hears either. The simulator lost twenty node pairs out of 380 this way,
 permanently, on a segment with bad attenuation. Neighbours are forgotten after
 1000 s: three announcements missed, with each stretched as far as it can go.
 
+On the mesh, all packets wait for the moment when everybody listens, up to 2 s ([`channels.md`](channels.md) C6). The frame that
+says the time there is no substitute for a beacon: it is not signed and does not say whose it is.
+
 Discovery of a *new* node does not wait 300 s. The threat model already has
 a joining node broadcast `IDENT` immediately, which is an unrelayed packet
 and therefore triggers passive discovery at once. Beacons maintain liveness;

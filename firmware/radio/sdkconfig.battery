@@ -1,5 +1,6 @@
 # Only for the Terminal: the chip sleeps whenever it has nothing to do. See begin_sleep() in main/main.c.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
-# Without an Adapter it listens to the mesh, and must not turn its radio off.
-CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n
+# Also without an Adapter: between the windows of the mesh (docs/channels.md C6) nobody sends, and
+# air_listen() says when to be awake.
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=y

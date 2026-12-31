@@ -951,7 +951,7 @@ static void ordinary_life(void)
 	without = all_arrive(200000);
 	assert(without < 15000);
 	for (unsigned i = 0; i < HOMES; i++) {
-		assert(device[i].always);
+		assert(device[i].unit.rhythm.on);
 	}
 	for (unsigned i = HOMES; i < UNITS; i++) {
 		device[i].mains = true;

@@ -1,6 +1,6 @@
 # GRIDNET — The Two Channels
 
-**REV 0.5**
+**REV 0.6**
 
 [`protocol.md`](protocol.md) ranks the channels: powerline first, Wi-Fi mesh
 second, the mesh used when "line damaged or PLC failed". The README frames
@@ -12,6 +12,8 @@ powerline; it is the only thing that joins anything the powerline cannot.
 
 This document works out what each channel actually reaches, and what the
 routing layer should do with two interfaces instead of a ranked pair.
+
+REV 0.6 adds C6, a common clock, so that Terminals can sleep in an outage.
 
 C3 to C5 are implemented in [`tools/protocol-sim`](../tools/protocol-sim/) and in
 C in [`firmware/src`](../firmware/src/), which has not run on hardware. Running them showed that "a path that stops working simply
@@ -232,10 +234,47 @@ With 60 flats it was 180 of 180, and in seven hours the radio channel was in use
 for one minute.
 
 **What it costs.** A Terminal that is switched off receives nothing: the sender
-keeps the message and tries for seven days. With the link down the radio has to
-listen all the time, so standby drops from twelve days to two
-([`firmware-arch.md`](firmware-arch.md), "Power Budget"). And the mesh in an
-outage is as dense as there are Terminals switched on.
+keeps the message and tries for seven days. Until C6 the radio had to listen all
+the time with the link down, and the battery was empty after two days. And the
+mesh in an outage is as dense as there are Terminals switched on.
+
+### C6 — The mesh listens together (REV 0.6)
+
+No access point holds a frame back on the mesh, so whoever sleeps misses it. Therefore **all sleep and
+wake up at the same time** ([`rhythm.c`](../firmware/src/unit/rhythm.h)). Every 2 s all listen for 100 ms, and 30 ms
+before and after, because clocks differ. Packets go out only then, also those of Adapters, which listen all the time.
+
+**The common clock.** A frame says the time: `GNT1`, one byte for how many hops are to stay awake (see below), and 8 bytes
+of milliseconds, big-endian. That is not a packet of [`protocol.md`](protocol.md) and nobody passes it on.
+
+- **Whoever hears a clock that is ahead sets its own to it.** So all follow the one that has run longest, without choosing anybody. A clock starts with 0 when the node starts.
+- **In each window one of those in earshot says the time**, at a random moment. The others then keep quiet.
+- **Two groups that wake at different times** find each other because everybody listens for a whole 2 s every two minutes. Whoever changes its clock also says the new time three times at the old moment, for those left behind.
+- **Whoever has just been switched on** listens for 2.5 s before it sends anything.
+- **Whoever hears nobody** listens for longer in each window, up to 100 ms before and after.
+
+**A message does not wait 2 s at each hop.** Who has one to send, or three packets of any kind, or one that found no
+room, sets the byte to 6. Whoever hears that listens until the end of the next window and says it again with one less. So the way is
+awake before the message comes, and the rest of the mesh sleeps on.
+
+**What strangers can do with it.** The frame is not signed: a signature would be five times as long as the frame, sent
+every 2 s, and would not say whether the time is right. See [`threat-model.md`](threat-model.md).
+
+**Pairing** does not wait for windows: both listen all the time then.
+
+**In [`stress_rhythm.c`](../firmware/tests/stress_rhythm.c)**, the firmware for 36 flats as in C5, with clocks
+that are wrong by up to 0.1 %, collisions, and 5 % of receptions lost:
+
+| | Listening always | C6 |
+|---|---|---|
+| The radio listens | 100 % of the time | 10 % |
+| A single message to anybody, there and back, half of them within | 1 to 1.5 s | 2 to 3.5 s |
+| 144 messages at once: 95 % there and confirmed after | 45 to 70 s | 50 to 100 s |
+| The same with 15 % lost | about 100 s | 70 to 130 s |
+| Two houses with different clocks have one | – | 1 to 80 s after they can hear each other |
+
+A few of many messages sent at once collide each time and wait for a later repetition, some for minutes. That is so
+without C6 as well.
 
 ## What this does not settle
 
@@ -257,4 +296,4 @@ within it. Everything beyond that is radio.
 
 ---
 
-Last updated: 2026 — REV 0.5
+Last updated: 2026 — REV 0.6
