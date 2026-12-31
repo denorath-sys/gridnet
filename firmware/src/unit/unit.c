@@ -241,6 +241,7 @@ static bool start(struct gn_unit *u)
 		.settled = on_settled,
 	};
 	gn_air_clear(&u->mesh);
+	gn_rhythm_switch(&u->rhythm, false, u->now);
 	if (u->role == GN_ADAPTER) {
 		gn_air_clear(&u->is.adapter.waiting);
 		u->is.adapter.offered = false;
@@ -289,6 +290,7 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 	u->role = role;
 	u->now = now;
 	u->hour_at = now + HOUR;
+	gn_rhythm_init(&u->rhythm, on_random, u, now);
 	if (!gn_storage_mount(&u->storage, &host->flash) || !start(u)) {
 		return false;
 	}
@@ -352,6 +354,19 @@ static void switch_link(struct gn_unit *u, bool up)
 	}
 }
 
+/* Says the time if it is due, and finds out whether to listen. */
+static void run_rhythm(struct gn_unit *u)
+{
+	uint8_t frame[GN_CLOCK_SIZE];
+
+	gn_rhythm_switch(&u->rhythm, u->running && (u->role == GN_TERMINAL ? !u->linked : u->is.adapter.supply != GN_ON_CAPACITOR),
+			 u->now);
+	if (gn_rhythm_run(&u->rhythm, gn_air_demand(&u->mesh), frame, u->now)) {
+		gn_air_taken(&u->mesh, u->now);
+		u->host.mesh_send(u->host.ctx, frame, sizeof(frame));
+	}
+}
+
 static void run_terminal(struct gn_unit *u)
 {
 	const uint8_t step = u->is.terminal.console.step;
@@ -360,10 +375,11 @@ static void run_terminal(struct gn_unit *u)
 	gn_console_run(&u->is.terminal.console, u->now);
 	gn_tether_run(&u->is.terminal.tether, u->now);
 	switch_link(u, u->is.terminal.tether.up);
+	run_rhythm(u);
 	if (step == GN_PAIR_SEEKING || step == GN_PAIR_ASKING || step == GN_PAIR_CODE || step == GN_PAIR_CHECKING) {
 		u->is.terminal.listen_until = u->now + PAIRING_TIME;
 	}
-	listen = !u->linked || u->now < u->is.terminal.listen_until;
+	listen = u->rhythm.awake || u->now < u->is.terminal.listen_until;
 	if (listen != u->is.terminal.listening) {
 		u->is.terminal.listening = listen;
 		u->host.listen(u->host.ctx, listen);
@@ -440,6 +456,7 @@ static void show_light(struct gn_unit *u, bool lit)
 static void run_adapter(struct gn_unit *u)
 {
 	look_at_mains(u);
+	run_rhythm(u);
 	if (u->is.adapter.supply == GN_ON_CAPACITOR) {
 		say_farewell(u);
 		show_light(u, false);
@@ -489,8 +506,9 @@ void gn_unit_run(struct gn_unit *u, int64_t now)
 	}
 	if (u->running) {
 		gn_node_run(&u->node, now);
-		frame = gn_air_next(&u->mesh, &u->node, GN_MESH, now, &len);
+		frame = gn_rhythm_may_send(&u->rhythm, now) ? gn_air_next(&u->mesh, &u->node, GN_MESH, now, &len) : NULL;
 		if (frame) {
+			gn_rhythm_sent(&u->rhythm, now);
 			u->host.mesh_send(u->host.ctx, frame, len);
 		}
 	}
@@ -509,12 +527,19 @@ int64_t gn_unit_next(const struct gn_unit *u)
 	int64_t at = u->hour_at;
 
 	if (u->running) {
-		at = earlier(at, earlier(gn_node_next(&u->node), gn_air_due(&u->mesh)));
+		const int64_t due = gn_air_due(&u->mesh);
+		const enum gn_demand waiting = due <= u->now ? gn_air_demand(&u->mesh) : GN_NO_DEMAND;
+		const int64_t window = gn_rhythm_next(&u->rhythm, waiting);
+
+		at = earlier(at, earlier(gn_node_next(&u->node), window));
+		if (due > u->now) {
+			at = earlier(at, due);
+		}
 	}
 	if (u->role == GN_TERMINAL) {
 		at = earlier(at, gn_console_next(&u->is.terminal.console));
 		at = earlier(at, gn_tether_next(&u->is.terminal.tether));
-		if (u->linked && u->is.terminal.listening) {
+		if (u->is.terminal.listening && u->is.terminal.listen_until > u->now) {
 			at = earlier(at, u->is.terminal.listen_until);
 		}
 	} else {
@@ -542,7 +567,11 @@ void gn_unit_mesh(struct gn_unit *u, const uint8_t *data, size_t len, int8_t str
 {
 	u->now = now;
 	u->received++;
+	if (gn_rhythm_hear(&u->rhythm, data, len, now)) {
+		return;
+	}
 	if (len < 4 || memcmp(data, GN_PAIRING_MAGIC, 4) != 0) {
+		gn_rhythm_stray(&u->rhythm, now);
 		receive(u, GN_MESH, data, len);
 	} else if (u->role == GN_TERMINAL) {
 		gn_console_pairing(&u->is.terminal.console, data, len, strength, now);

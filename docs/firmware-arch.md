@@ -382,10 +382,10 @@ current as if both were at the same voltage, and came out a third too long.
 - Active use: ~12 hours.
 - Active use at full brightness, by day: ~9 hours. The display then takes up to 280mA in all instead of 180mA ([`hardware/bom.md`](../hardware/bom.md)), which makes 455mA.
 - Standby (screen off): ~307 hours (~12.8 days).
-- **Standby in an outage: ~48 hours (2 days).** Without an access point nobody
-  holds a frame back until the radio wakes, so the ESP32-C3 has to listen all the
-  time: about 84 mA instead of 8, 90 mA in all. Terminals that sleep and wake
-  together would do better, and need a common clock first.
+- **Standby in an outage: ~11 days.** The Terminals of the mesh sleep and wake up together
+  ([`channels.md`](channels.md) C6). The ESP32-C3 listens 10 % of the time at 84 mA, and looks for its
+  Adapter every 10 s: about 10 mA instead of 8, 16 mA in all. The more is written, the less it sleeps. Before,
+  it had to listen all the time, which took 90 mA in all and emptied the battery in two days.
 
 **Charging** takes some 8 hours, also with the screen on: `U1` gives the battery 1A (`R3` = 1kΩ) and
 feeds the Terminal from the cable at the same time, which is 1.4A in all, or 1.5A at full brightness. A source that
@@ -409,7 +409,7 @@ shift once there is hardware to measure.
   Asleep at 108 MHz it takes 10.8 mA (data sheet). For 8 MHz the data sheet has no figure; the 3 mA are a guess.
   On the emulated board it spends 98.6% of the time like this. Whatever there is to do is done at 108 MHz.
 - **The ESP32-C3 sleeps with its radio** while the Terminal is linked to an Adapter, and wakes up every third beacon, some three times a second
-  (`begin_sleep()` in [`main.c`](../firmware/radio/main/main.c)). On the mesh it stays awake.
+  (`begin_sleep()` in [`main.c`](../firmware/radio/main/main.c)). On the mesh it wakes up every 2 s for 160 ms ([`rhythm.c`](../firmware/src/unit/rhythm.h)).
 - **So the UART between them needs waking up** ([`console.md`](console.md#waking-the-esp32-c3)).
 - **With the cable in, the ESP32-C3 stays awake**, or a computer would not find it at the USB connector.
 

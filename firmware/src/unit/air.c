@@ -6,6 +6,7 @@
 #include "../protocol/crc16.h"
 
 #define PATIENCE 1000 /* ms for one frame */
+#define MANY 3 /* more than one window can be relied on for */
 
 size_t gn_air_unwrap(const uint8_t *frame, size_t len, uint8_t *out)
 {
@@ -21,6 +22,15 @@ size_t gn_air_unwrap(const uint8_t *frame, size_t len, uint8_t *out)
 	return len + GN_CRC_SIZE;
 }
 
+/* What people wait for, not what the nodes tell each other all the time. */
+static bool is_urgent(const uint8_t *packet, size_t len)
+{
+	struct gn_packet p;
+
+	return gn_packet_decode(&p, packet, len) == 0 && p.type != GN_BEACON && p.type != GN_ROUTE && p.type != GN_IDENT &&
+	       p.type != GN_IDENT_REQ;
+}
+
 bool gn_air_add(struct gn_air *a, const uint8_t *packet, size_t len, struct gn_claim claim)
 {
 	const unsigned at = ((unsigned)a->from + a->count) % GN_AIR_WAITING;
@@ -30,6 +40,7 @@ bool gn_air_add(struct gn_air *a, const uint8_t *packet, size_t len, struct gn_c
 		return false;
 	}
 	a->waiting[at].claim = claim;
+	a->waiting[at].urgent = is_urgent(packet, len);
 	a->waiting[at].len = (uint8_t)(len - GN_CRC_SIZE);
 	memcpy(a->waiting[at].data, packet, len - GN_CRC_SIZE);
 	a->count++;
@@ -74,6 +85,22 @@ const uint8_t *gn_air_next(struct gn_air *a, const struct gn_node *node, enum gn
 void gn_air_sent(struct gn_air *a)
 {
 	a->sending = false;
+}
+
+void gn_air_taken(struct gn_air *a, int64_t now)
+{
+	a->sending = true;
+	a->since = now;
+}
+
+enum gn_demand gn_air_demand(const struct gn_air *a)
+{
+	bool urgent = a->count >= MANY;
+
+	for (unsigned i = 0; i < a->count; i++) {
+		urgent = urgent || a->waiting[(a->from + i) % GN_AIR_WAITING].urgent;
+	}
+	return urgent ? GN_URGENT : a->count ? GN_ROUTINE : GN_NO_DEMAND;
 }
 
 void gn_air_clear(struct gn_air *a)

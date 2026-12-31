@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.9**
+**REV 0.10**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -19,6 +19,7 @@ delivered, and D9 limits how many are taken.
 REV 0.7 adds to D9 how many messages may wait to be read.
 REV 0.8 puts the user's key in the Terminal instead of the Adapter (D5).
 REV 0.9 adds how the two are paired (D11).
+REV 0.10 adds what an unsigned common clock of the mesh costs.
 
 ## Scope
 
@@ -498,6 +499,14 @@ other's keys directly, but distant nodes learn them through relays. One that is
 there from the start can hand each side its own key and read along. Comparing
 fingerprints in person is the only defence.
 
+**The common clock of the mesh is not signed** ([`channels.md`](channels.md) C6, REV 0.10). Somebody near can say a wrong
+time and so keep neighbours from waking up together. That is no worse than jamming, which nothing here prevents, and lasts no
+longer: two minutes after it ends they find each other again. They can also keep neighbours awake. But a node lets others do
+so for a tenth of the time at most, and ten minutes at once. In the test its radio then listens 16 % of
+the time instead of 10, which costs days of standby and not the battery. Once the ten minutes are used up, messages
+get no further than a hop or so in each window until some have been saved up again. The time also shows that somebody is there, every 2 s, and roughly how
+long the oldest node has been running. Without it a beacon showed the first every five minutes.
+
 **Encryption hides the text and nothing else.** Everyone on the segment sees who
 writes to whom, when, and how much, and `BROADCAST`, `GAME_*` and all routing
 are in the clear.
@@ -533,4 +542,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.9
+Last updated: 2026 — REV 0.10

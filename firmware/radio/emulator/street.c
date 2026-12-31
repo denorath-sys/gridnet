@@ -44,6 +44,7 @@ static struct unit {
 	size_t len;
 	bool escaped;
 	bool light;
+	bool sleeps; /* a Terminal, whose radio does not listen to the mesh */
 	int joined;
 	char name[33], passphrase[65]; /* of its network */
 	struct gn_screen screen;
@@ -59,7 +60,7 @@ static struct unit {
 } unit[UNITS];
 
 static const char *qemu, *dir;
-static unsigned on_mesh, on_links, on_line, collisions;
+static unsigned missed, on_mesh, on_links, on_line, collisions;
 static bool apart; /* no radio reaches from one home to the other */
 static uint16_t least_stack[2] = {UINT16_MAX, UINT16_MAX};
 
@@ -173,6 +174,7 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		assert((f[0] == 't') == (u->me < HOMES));
 		u->starts++;
 		u->joined = -1;
+		u->sleeps = false;
 		network_ends(u->me);
 		u->name[0] = 0;
 		do {
@@ -189,7 +191,9 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		for (int i = 0; i < UNITS; i++) {
 			const int8_t strength = i % HOMES == u->me % HOMES ? -40 : -65;
 
-			if (i != u->me && (!apart || i % HOMES == u->me % HOMES)) {
+			if (i != u->me && unit[i].sleeps) {
+				missed++;
+			} else if (i != u->me && (!apart || i % HOMES == u->me % HOMES)) {
 				tell(i, 'm', &strength, 1, f + 1, len - 1);
 			}
 		}
@@ -234,6 +238,8 @@ static void from_air(struct unit *u, const uint8_t *f, size_t len)
 		u->passphrase[32] = 0;
 		break;
 	case 'P':
+		assert(len == 2 && u->me < HOMES);
+		u->sleeps = !f[1];
 		break;
 	case 'H':
 		memcpy(&left, f + 1, 2);
@@ -700,7 +706,8 @@ int main(int argc, char **argv)
 	for (int i = 0; i < UNITS; i++) {
 		say("%s %d has started %u times", i < HOMES ? "terminal" : "adapter", i % HOMES, unit[i].starts);
 	}
-	say("%u frames on the mesh, %u on links, %u on the powerline with %u collisions", on_mesh, on_links, on_line, collisions);
+	say("%u frames on the mesh, of which %u met a radio asleep, %u on links, %u on the powerline with %u collisions", on_mesh, missed,
+	    on_links, on_line, collisions);
 	say("of their stacks, %u and %u bytes were never used", least_stack[1], least_stack[0]);
 	assert(least_stack[0] > 2048 && least_stack[1] > 2048);
 	stop_all();

@@ -159,7 +159,8 @@ fails and the flash refuses to be written. Only a complete genuine firmware may 
 `src/unit` is a street of four homes with a Terminal and an Adapter each, with stand-ins for Wi-Fi, the powerline and its modems. They are paired by
 reading the light, lose the mains and get it back, share an Adapter and take it from each other. Then power
 fails anywhere, also while flash is being written, Terminals are carried around, and the Wi-Fi driver forgets to answer.
-Every message must arrive once.
+Every message must arrive once. `stress_rhythm` is a mesh of 36 Terminals whose radios sleep and whose clocks are wrong: they must
+listen together and rarely, find each other again, and not be kept awake by somebody who lies.
 
 `src/plc` talks to an ST7580 that follows ST's manual UM0932 ([`tests/modem.h`](tests/modem.h)): it loses its settings, restarts,
 hangs, gets hot, dies and comes back, and bytes on the wires get lost. Up to eight share a line. Whatever happens, nothing may go out louder

@@ -209,8 +209,9 @@ void air_join(void *ctx, const char *name, const char *passphrase)
 	}
 }
 
-/* With an Adapter the radio wakes up for its beacons only, and the whole chip sleeps with it. The
- * mesh has no beacons, so there it has to listen all the time. */
+/* With an Adapter the radio wakes up for its beacons only, and the whole chip sleeps with it. On the
+ * mesh gn_rhythm says when to listen. Unless told otherwise, ESP-NOW keeps the radio on all the time,
+ * also with an Adapter; sending does not need it. */
 void air_listen(void *ctx, bool always)
 {
 #ifdef CONFIG_PM_ENABLE
@@ -226,6 +227,7 @@ void air_listen(void *ctx, bool always)
 	}
 #endif
 	esp_wifi_set_ps(always ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+	ESP_ERROR_CHECK(esp_now_set_wake_window(always ? UINT16_MAX : 0));
 }
 
 void air_serve(void *ctx, const char *name, const char *passphrase)
