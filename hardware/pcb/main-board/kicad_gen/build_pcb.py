@@ -53,7 +53,7 @@ BOARD_H = 80.0
 #   is low, and up to 1.8A come from the cable. All that flows in POWER_TRACKS
 #   below, 1.2mm wide and more, which the router does not touch. The class
 #   Power_Batt is only for what branches off to a resistor or a capacitor.
-# - +5V rail and VBUS. The 455mA of the system plus the PAM8403's ~500mA peak
+# - +5V rail and VBUS. The 455mA of the system plus the amplifier's ~500mA peak
 #   into 1W/8ohm, so ~1A design maximum; 0.4mm carries 1.23A. VBUS from the
 #   socket to the charger is in POWER_TRACKS, too.
 #
@@ -87,6 +87,17 @@ NETCLASSES: Dict[str, Tuple[float, List[str]]] = {
 # printing it.
 REFERENCE_OFFSETS: Dict[str, Tuple[float, float]] = {
     "C6": (0.0, -2.86),  # above the part: it is turned round, and R15 is below
+}
+
+# Where a designator has to stand (mm on the board). In these rows of parts the nearest free
+# place would be beside the wrong one.
+REFERENCE_PLACES: Dict[str, Tuple[float, float]] = {
+    "C31": (66.9, 9.9),
+    "C30": (66.9, 11.8),
+    "C3": (67.0, 13.7),
+    "R24": (72.9, 4.0),
+    "R16": (72.7, 8.1),
+    "R39": (76.2, 11.4),
 }
 
 # Ground pour / stitching geometry
@@ -665,9 +676,21 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
 
     # --- Memory + wireless + audio (right column, x=64-96) ---
     "Q1": (68.42, 7.22, 0, "BSS138"),        # keyboard-backlight FET
-    "U10": (75.65, 7.22, 0, "PAM8403D"),     # PAM8403D amp
-    "R13": (82.43, 7.22, 0, "1k"),           # audio PWM-to-analog filter resistor
-    "C3": (86.94, 7.22, 0, "100nF"),         # audio PWM-to-analog filter cap
+    # The amplifier: inputs on its left, outputs on its right, towards the speaker.
+    "U10": (78.5, 7.5, 0, "PAM8302AAD"),
+    "C28": (83.3, 7.5, 90, "1uF"),           # U10 VDD
+    "C32": (78.5, 2.6, 0, "22uF"),           # U10
+    "C31": (70.0, 9.8, 0, "100nF"),          # audio into R16
+    "R16": (73.2, 9.8, 0, "51k"),            # U10 IN+, sets the gain
+    "C30": (70.0, 11.4, 180, "100nF"),       # ground into R39
+    "R39": (73.2, 11.4, 0, "51k"),           # U10 IN-, like R16
+    "R13": (74.5, 13.2, 180, "1k"),          # audio PWM-to-analog filter resistor
+    "C3": (70.0, 13.2, 180, "100nF"),        # audio PWM-to-analog filter cap
+    "R24": (72.9, 5.6, 180, "100k"),         # U10 shutdown pull-down
+    "FB1": (85.8, 5.6, 0, "600R 1.3A"),      # to the speaker
+    "FB2": (85.8, 9.4, 0, "600R 1.3A"),
+    "C38": (88.2, 4.0, 90, "220pF"),
+    "C39": (88.2, 11.0, 270, "220pF"),
     "J12": (90.8, 7.22, 0, "SPEAKER_1W_8OHM"),  # speaker header
     "U9": (69.14, 22.73, 0, "ESP32-C3-MINI-1U"),  # ESP32-C3-MINI-1U module
     "R11": (81.91, 22.73, 0, "10k"),         # EN pull-up
@@ -702,14 +725,7 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "C24": (88, 38, 90, "100nF"),             # U7
     "C25": (54.6, 50.5, 270, "100nF"),        # U8
     "C26": (16.0, 59.5, 0, "10uF"),       # J5
-    "C27": (70, 10, 180, "1uF"),              # U10 VDD
-    "C28": (70, 4.5, 180, "1uF"),             # U10 PVDD, pin 4
-    "C29": (81.25, 5.5, 0, "1uF"),            # U10 PVDD, pin 13
-    "C30": (73.25, 14.25, 270, "1uF"),        # U10 VREF
-    "C31": (66.75, 11.75, 180, "100nF"),      # audio into R16
-    "C32": (80.75, 10, 270, "22uF"),          # U10
     "C33": (17.25, 76.5, 180, "10uF"),        # J9
-    "R16": (70, 11.75, 180, "100k"),          # U10 INL, sets the gain
 
     # --- Levels at start-up, reset filter, USB protection ---
     "C34": (40.5, 43.25, 180, "100nF"),       # U5 reset pin
@@ -726,7 +742,6 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "R38": (27.4, 25.6, 0, "200k"),
     "R22": (16.0, 62.5, 0, "10k"),           # J5 chip select pull-up
     "R23": (67.5, 3.75, 90, "100k"),          # Q1 gate pull-down
-    "R24": (80.5, 3, 90, "100k"),             # U10 shutdown pull-down
     "U11": (24.5, 30.6, 0, "USBLC6-2SC6"),    # USB static protection, beside J1
 
     # --- Top-edge headers (display / keyboard controller / kbd backlight) ---
@@ -770,6 +785,17 @@ POWER_TRACKS = [
     ("GND", F, 0.6, [(14.05, 9.2), (14.05, 10.5)]),
     ("GND", F, 0.6, [(20.55, 2.2), (20.55, 4.4)]),
     ("GND", F, 0.6, [(20.55, 3.3), (21.7, 3.3)]),
+    # the amplifier to the speaker, 250kHz pulses, and its inputs away from them
+    ("/AMP_OUT1", F, 0.4, [(80.98, 5.6), (85.0, 5.6)]),
+    ("/AMP_OUT2", F, 0.4, [(80.98, 9.4), (85.0, 9.4)]),
+    ("/SPK_1", F, 0.4, [(86.6, 5.6), (88.2, 5.6), (90.0, 5.95), (90.8, 5.95)]),
+    ("/SPK_1", F, 0.4, [(88.2, 5.6), (88.2, 4.78)]),
+    ("/SPK_2", F, 0.4, [(86.6, 9.4), (88.2, 9.4), (89.6, 8.48), (90.8, 8.48)]),
+    ("/SPK_2", F, 0.4, [(88.2, 9.4), (88.2, 10.22)]),
+    ("/AMP_IN_C", F, 0.2, [(70.78, 9.8), (72.4, 9.8)]),
+    ("/AMP_REF_C", F, 0.2, [(70.78, 11.4), (72.4, 11.4)]),
+    ("/AMP_IN+", F, 0.2, [(76.02, 8.13), (74.9, 8.13), (74.0, 9.03), (74.0, 9.8)]),
+    ("/AMP_IN-", F, 0.2, [(76.02, 9.4), (76.02, 10.6), (75.22, 11.4), (74.0, 11.4)]),
     # the cell, through its socket and past the inductor
     ("/VBATT", F, 0.25, [(18.44, 20.5), (20.0, 20.5)]),
     ("/VBATT", F, 0.25, [(18.44, 21.0), (19.4, 21.0), (19.8, 20.6)]),
@@ -926,6 +952,9 @@ def main() -> None:
             text = fp.Reference()
             pos = text.GetPosition()
             text.SetPosition(pcbnew.VECTOR2I(pos.x + mm(dx), pos.y + mm(dy)))
+        if ref in REFERENCE_PLACES:
+            fp.Reference().SetTextAngleDegrees(0)
+            fp.Reference().SetPosition(pcbnew.VECTOR2I_MM(*REFERENCE_PLACES[ref]))
         board.Add(fp)
         for pad in fp.Pads():
             key = (ref, pad.GetNumber())

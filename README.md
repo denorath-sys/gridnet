@@ -105,7 +105,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4 GHz mesh, Bluetooth 5.0 LE. It also holds the private key and does the routing |
 | **Display** | 5.0" IPS, 800×480, 450 cd/m², RA8875 controller. Amber on black by night, black on white by day |
 | **Keyboard** | 64 mechanical keys (Kailh low profile), amber light, read by a CH32V203K8T6 |
-| **Sound** | 28 mm speaker, PAM8403 |
+| **Sound** | 28 mm speaker, PAM8302A |
 | **Storage** | 8 MB of flash, microSD |
 | **Battery** | A pack of 6600 mAh with its own protection. Estimated: 12 hours with the screen on, 12 days on standby at an Adapter, two days when it also has to keep the mesh alive |
 | **Charging** | USB-C, some 8 hours, also while it is in use, with a charger that gives 1.5 A or more |

@@ -1,13 +1,16 @@
 # GRIDNET — Bill of Materials (BOM)
 
-**REV 0.14 — Prototype (Single Unit, Retail Pricing)**
-*(revision fourteen, following 0.13)*
+**REV 0.15 — Prototype (Single Unit, Retail Pricing)**
+*(revision fifteen, following 0.14)*
 
 > **For ordering, use the `parts.csv` in each board's directory and not this file**
 > ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
 > [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
 > `production.py` checks them against the board. The prices here are for an idea of the cost.
 > What is hard to get is in [`docs/bring-up.md`](../docs/bring-up.md).
+>
+> **REV 0.15 note:** another audio amplifier, one that is recommended for new designs, with a filter
+> for the speaker's cable ([why](pcb/main-board/README.md#the-amplifier)). The cost stays the same.
 >
 > **REV 0.14 note:** another charger, another 5V converter and other regulators on the Main Board. It
 > charges twice as fast and no longer switches itself off in standby
@@ -146,14 +149,14 @@ checked against the schematic directly.
 | 7 | Charger | MCP73871-2CCI/ML | Charges the cell with 1A and feeds the Terminal from the cable meanwhile | 1 | $2.16 | $2.16 |
 | 8 | Boost converter | TPS61023DRLR | 5V from the cell, always on | 1 | $0.30 | $0.30 |
 | 9 | LDO | LDL1117S33R | 3.3V, takes 0.25mA for itself | 2 | $0.60 | $1.20 |
-| 10 | Amplifier | PAM8403 | 3W class-D audio amplifier | 1 | $0.40 | $0.40 |
+| 10 | Amplifier | PAM8302A | 2.5W class-D audio amplifier, mono, with the beads `FB1` and `FB2` | 1 | $0.40 | $0.40 |
 | 11 | microSD socket | — | SPI, push-push type | 1 | $0.50 | $0.50 |
 | 12 | USB-C connector | — | Power input, DFU firmware update | 1 | $0.40 | $0.40 |
 | 13 | SMA jack, bulkhead | — | Antenna port through the enclosure wall. Not a PCB part: an edge-mount SMA soldered to the board cannot be fed by a pigtail, because its centre pin is a board pad. REV 0.5 specified the edge-mount version and it was placed on the PCB as J8; see [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | 1 | $0.80 | $0.80 |
 | 14 | Antenna pigtail | MHF III (W.FL / AMC) plug to SMA | ~100mm, from item 2's on-module jack to item 13. Not U.FL: datasheet section 10.2 specifies the third-generation connector (2.05×1.7×1.40mm, compatible with Hirose W.FL, I-PEX MHF III, Amphenol AMC), and a U.FL/MHF I plug does not mate with it | 1 | $0.60 | $0.60 |
 | 15 | 2.4GHz antenna | — | SMA male, ≤2.33 dBi, 50Ω. The gain ceiling is not a preference: 2.33 dBi is the antenna Espressif certified the module with, and exceeding it puts the product outside the module's existing test reports (datasheet section 10.2). Missing from REV 0.5 entirely — the BOM had the connector and the cable but no antenna | 1 | $1.20 | $1.20 |
 | 16 | Crystal | 8MHz HC49/SMD, load capacitance 20pF, + 2×30pF | GD32VF103 HSE clock reference | 1 | $0.15 | $0.15 |
-| 17 | Passive components | — | Resistors, capacitors, inductors. 37 capacitors (`C1`–`C37`), 38 resistors (`R1`–`R38`), 1 inductor, 1 diode, 2 lights. The table of the supply capacitors is in [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
+| 17 | Passive components | — | Resistors, capacitors, inductors. 37 capacitors (up to `C39`; there is no `C27` and `C29`), 39 resistors (`R1`–`R39`), 1 inductor, 1 diode, 2 lights. The table of the supply capacitors is in [`hardware/pcb/main-board/README.md`](pcb/main-board/README.md) | — | $1.50 | $1.50 |
 | 18 | USB protection | USBLC6-2SC6 | `U11` — static discharge on the USB data lines, SOT-23-6 | 1 | $0.15 | $0.15 |
 | | | | | | **Board 2 Total** | **~$20.96** |
 

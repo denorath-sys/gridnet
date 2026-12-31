@@ -1,5 +1,5 @@
 GRIDNET — Main Board KiCad Schematic
-REV 1.4 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
+REV 1.5 (matches hardware/bom.md's Board 2 — Main Board bill of materials)
 
 What this is
 ------------
@@ -17,6 +17,10 @@ Alongside it, `main-board.kicad_pcb` has every part placed within the
 layers (F.Cu/B.Cu) with sized power traces, and **poured with ground on
 both layers**. `kicad-cli pcb drc` comes back completely clean: 0
 violations of any severity, 0 unconnected items.
+
+REV 1.5 has another audio amplifier, because the maker no longer recommends
+the old one, and a filter against radio noise from the speaker's cable. See
+"The amplifier". Only the corner around it was laid out again.
 
 REV 1.4 has another power supply: it charges with 1A instead of 0.5A, also
 while the Terminal is in use, and no longer switches itself off in standby.
@@ -186,7 +190,29 @@ Read for this: IP5306 V1.10, PAM8403 DS36439 Rev. 2-3, MCP73831 DS20001984G,
 AMS1117 (Advanced Monolithic Systems).
 
 The two tables are as they were in REV 1.0. `U1` to `U4` and most of what is
-around them have changed since: see the next section.
+around them have changed since: see the next section. So has `U10`: see "The amplifier".
+
+The amplifier
+-------------
+
+(REV 1.5.) `U10` was a PAM8403, which its maker marks "not recommended for new
+design". The one it names instead, the PAM8406, is stereo too, and this device
+has one speaker. The PAM8302A is mono, from the same maker, in production, has 8
+pins instead of 16, and needs fewer parts.
+
+| Part | Value | Why |
+|---|---|---|
+| `R16`, `R39` | 51k | Gain 150k / (51k + 10k in the chip) = 2.5. The MCU's full 3.3V swing gives 1W in 8Ω, which is what the speaker takes. Without them it would be 15 |
+| `C31` | 100nF | The signal. With 61k it passes what is above 26Hz |
+| `C30` | 100nF | The input that is not used, to ground through the same values: noise of the supply and the ground reaches both inputs and cancels |
+| `C28`, `C32` | 1uF, 22uF | Supply. Datasheet: 1uF close to the pin and 10uF or more |
+| `FB1`, `FB2`, `C38`, `C39` | 600Ω at 100MHz, 220pF | The outputs switch 250000 times a second. The cable to the speaker is about 35cm long, and from 20cm on the datasheet asks for this filter (Figure 1). The board had none |
+| `R24` | 100k | Keeps the amplifier off until the program wants it, as before |
+
+The program is the same: the pin that switches it on works the same way round,
+and the capacitors settle in half the time.
+
+Read for this: PAM8302A DS41333 Rev. 6-2.
 
 The charger and the 5V
 ----------------------
@@ -521,7 +547,7 @@ Sizing is IPC-2221's external-layer curve at 1oz copper and a 10°C rise:
 | Class | Nets | Width | Why |
 |---|---|---|---|
 | `Power_Batt` | `/VBATT`, `/VSYS`, `/BOOST_SW` | 0.3mm | Only what branches off to measure or to switch. The current itself flows in `POWER_TRACKS`: up to 1.8A, 1.2mm and more |
-| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 455mA system with the display at full brightness, plus the PAM8403's ~500mA peak into 1W/8Ω ≈ 1A design maximum. From the socket to `U1`, `VBUS` is in `POWER_TRACKS`, too |
+| `Power_5V` | `+5V`, `VBUS` | 0.4mm | 455mA system with the display at full brightness, plus the amplifier's ~500mA peak into 1W/8Ω ≈ 1A design maximum. From the socket to `U1`, `VBUS` is in `POWER_TRACKS`, too |
 | `Power_3V3` | `/+3V3_MCU`, `/+3V3_RF` | 0.3mm | The widest that still leaves an LQFP-48 pad with 0.2mm clearance |
 | (default) | `GND`, signals | 0.2mm | see below |
 
@@ -601,7 +627,7 @@ these carry the same confidence as any normal KiCad design:
 - `Timer_RTC:DS3231M`, substituted for the BOM's `DS3231SN` — see
   "Design assumptions" below
 - `Battery_Management:MCP73871`
-- `Amplifier_Audio:PAM8403D`
+- `Amplifier_Audio:PAM8302AAD`
 - `Transistor_FET:BSS138`. It was a 2N7002 at first, which may need 2.5V at
   the gate only to begin to conduct, and `PB5` gives 3.3V. The BSS138 begins
   at 1.5V at most, in the same package with the same pins
@@ -766,10 +792,8 @@ spell out)
   docs/firmware-arch.md) has to come through the ESP32-C3 module instead.
   This is a design assumption, not a documented requirement — confirm it
   matches the intended firmware update path before relying on it.
-- **Mono audio.** PAM8403D is a stereo amplifier, but hardware/bom.md
-  specs one 1W/8Ω speaker. INL gets the
-  filtered PWM node, and only the left channel output (LOUT+/LOUT-) is
-  wired to the speaker connector; the right channel is `no_connect`.
+- **Mono audio.** One 1W/8Ω speaker, as in hardware/bom.md, on an
+  amplifier with one channel.
 - **CC1/CC2 strapped 5.1k to GND.** Fixed "UFP sink" strapping so any
   USB-C charger or host offers 5V — this board doesn't negotiate USB-PD.
 - **BOOT0 has both a pull-down (default: boot from Flash) and a 2-pin
@@ -795,8 +819,8 @@ Net plan (high level)
   INT).
 - **USART2:** MCU <-> keyboard-controller header.
 - **Outputs:** KBD_BACKLIGHT_PWM (via BSS138 low-side switch, drives
-  external LED array) and AUDIO_PWM (via an RC filter into PAM8403D's
-  audio input).
+  external LED array) and AUDIO_PWM (via an RC filter into the
+  amplifier).
 - Every otherwise-unused MCU/ESP32/RTC/microSD/amplifier pin is explicitly
   marked `no_connect` (not left dangling) — see the bottom of
   `kicad_gen/build_schematic.py` for the full list and why each one is
@@ -826,11 +850,12 @@ IP5306 inductor addition, the real ESP32-C3-MINI-1U footprint, and
 grounding its remaining GND pads above, and removing the antenna
 connectors, and adding the reset line): **499 violations, 0 errors.**
 REV 1.0 adds 29 parts and their share of the first two kinds: 678. REV 1.1
-adds 9 more: 738. REV 1.2, with two more 5V symbols: 741. REV 1.4: now **873**.
+adds 9 more: 738. REV 1.2, with two more 5V symbols: 741. REV 1.4: 873.
+REV 1.5: now **872**.
 All remaining warnings are benign / expected in a headless-generated
 schematic without a full project sym-lib-table registered:
 
-- `endpoint_off_grid` (623) — cosmetic, wire/pin endpoints not snapped to
+- `endpoint_off_grid` (624) — cosmetic, wire/pin endpoints not snapped to
   KiCad's visual grid
 - `lib_symbol_issues` (245) — artifact of validating without this
   environment's full symbol-library table registered
@@ -873,8 +898,14 @@ Current DRC result (routed and poured board): **0 violations, 0
 unconnected items** — clean at every severity, including the
 `drill_out_of_range` warnings that dogged earlier revisions (those
 traced to the WROOM-02U placeholder footprint's 0.2mm holes and went
-away with the real footprint). 86 footprints, 90 nets, 1138 tracks, 273
-vias, both GND pours filled (F.Cu 6280mm², B.Cu 6923mm²).
+away with the real footprint). 111 footprints with the four
+mounting holes, 1296 tracks, 303 vias, both GND pours filled (F.Cu 5988mm²,
+B.Cu 6520mm²).
+
+REV 1.5 is the REV 1.4 board with one corner changed, by `J12`. Every track and
+via elsewhere and every part but the audio ones was compared and is unchanged,
+as are the 394 pins against the netlist. The scripts here would route the whole
+board again, so their result would differ from this file.
 
 REV 1.3 is a full `route.sh` run again. Several attempts
 left a connection open; the one here came back clean.
@@ -1052,8 +1083,8 @@ What's not done yet
 - **The power supply of REV 1.4 has only been calculated.** What to measure on
   the first board is in [`docs/bring-up.md`](../../../docs/bring-up.md): the charging current, how warm
   `U1` gets in the closed case, and that it switches off and stays off.
-- **The PAM8403 is "not recommended for new design"**; its maker names the
-  PAM8406. Still easy to buy, but worth a look before a production run.
+- **The amplifier of REV 1.5 has only been calculated.** Listen for a click
+  when it switches on, and measure the radio noise with the real cable.
 
 REV 0.8 closed the item that used to head this list — RF layout around
 the antenna path — by establishing that there is no RF net on this board
