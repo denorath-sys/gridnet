@@ -32,7 +32,7 @@ This needs `gcc-riscv64-unknown-elf`, `picolibc-riscv64-unknown-elf`, `cmake`, `
 fit beside the bootloader, which it builds as well. The results:
 
 - **`gridnet.bin`**, signed, for the microSD card of a Terminal that has this bootloader.
-- **`terminal.bin`**, bootloader and firmware, for a new board: by JTAG to 0x08000000.
+- **`terminal.bin`**, bootloader and firmware, for a new board: by JTAG to 0x08000000. A board that has started once is [write protected](../bootloader/#write-protection).
 
 The version is in [`release.txt`](release.txt). It has to grow, or the bootloader does not install it. About the key
 that signs it, see [`../bootloader`](../bootloader/#keys).
@@ -50,6 +50,7 @@ chip and the RAM chip. The SD card, the display, the clock, the ESP32-C3 and the
 - **`use`** listens to the loudspeaker as well (`shots/message.wav`). It pairs, writes, copies an application from the card and runs it, takes the power from the display, lets it go dark and wakes it, empties the battery, switches off with the button, loses contact to the flash chip, and lets the program hang.
 - **`full`** gets letters from 80 people, as many as there are boxes for, and starts again with them.
 - **`update`** gives the bootloader newer, older, damaged and strange firmware, cuts the power 12 times while it installs, pulls out the card, and starts with an empty chip.
+- **`protect`** lets the bootloader protect itself on new chips and cuts the power 29 times in the middle of it. The chip must start every time, be protected after the next start, and never be told to erase itself.
 - **`cuts`** cuts the power 20 times at any moment, also while flash is being written. Every message must be there afterwards, and only once. Four of these run.
 
 What it measured. The times hold as far as the emulator's idea of the chips does:

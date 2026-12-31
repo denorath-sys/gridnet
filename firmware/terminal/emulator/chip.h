@@ -44,6 +44,12 @@ static struct {
 		uint32_t ctl, addr, stat, at, size;
 		uint8_t before[1024];
 		uint8_t keys; /* 2: open */
+		uint8_t option_keys; /* 2: open */
+		uint8_t options[16];
+		uint8_t *changing;
+		uint32_t wp; /* since the last start, like the next */
+		bool locked; /* against JTAG */
+		unsigned long option_erases;
 		uint64_t busy_until;
 		unsigned long erases, words;
 	} fmc;
@@ -197,8 +203,62 @@ static void needs_clock(unsigned bus, unsigned bit)
 #define ROM_AT 0x08000000u
 #define BOOT_SIZE 0x5000u
 
+static void options_change(uint32_t at, uint32_t size, uint64_t takes)
+{
+	if (!(chip.rcu[0] & 1)) {
+		fail("the flash needs the 8 MHz oscillator");
+	}
+	chip.fmc.changing = chip.fmc.options + at;
+	chip.fmc.size = size;
+	memcpy(chip.fmc.before, chip.fmc.options + at, size);
+	chip.fmc.busy_until = cycles + takes;
+}
+
+static uint8_t option_byte(unsigned i)
+{
+	const uint8_t *const p = chip.fmc.options + 2 * i;
+
+	return (p[0] ^ p[1]) == 0xFF ? p[0] : 0xFF;
+}
+
+static void options_load(void)
+{
+	chip.fmc.locked = option_byte(0) != 0xA5;
+	chip.fmc.wp = (uint32_t)option_byte(7) << 24 | (uint32_t)option_byte(6) << 16 | (uint32_t)option_byte(5) << 8 |
+		      option_byte(4);
+}
+
+static void options_factory(void)
+{
+	for (unsigned i = 0; i < 8; i++) {
+		chip.fmc.options[2 * i] = i ? 0xFF : 0xA5;
+		chip.fmc.options[2 * i + 1] = i ? 0 : 0x5A;
+	}
+}
+
+static void option_program(uint32_t at, unsigned size, uint32_t v)
+{
+	uint8_t *const p = chip.fmc.options + at;
+
+	if (chip.fmc.keys != 2 || chip.fmc.option_keys != 2 || !(chip.fmc.ctl & 0x10) || size != 2) {
+		fail("writes %u option bytes to %u without having asked", size, at);
+	}
+	if (p[0] != 0xFF || p[1] != 0xFF) {
+		fail("option byte %u is written without having been erased", at);
+	}
+	if (!at && chip.fmc.locked && (v & 0xFF) == 0xA5) {
+		fail("taking the lock away makes the chip erase everything");
+	}
+	options_change(at, 2, 4050 + rnd(5200));
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)~v;
+}
+
 static void fmc_changes(uint32_t at, uint32_t size, uint64_t takes)
 {
+	if (!(chip.fmc.wp >> ((at - ROM_AT) / 4096 & 31) & 1)) {
+		fail("%08x in flash is protected", at);
+	}
 	if (at - ROM_AT < BOOT_SIZE || at - ROM_AT >= ROM_SIZE) {
 		fail("%08x in flash is changed", at);
 	}
@@ -206,6 +266,7 @@ static void fmc_changes(uint32_t at, uint32_t size, uint64_t takes)
 		fail("the flash needs the 8 MHz oscillator");
 	}
 	chip.fmc.at = at - ROM_AT;
+	chip.fmc.changing = chip.rom + chip.fmc.at;
 	chip.fmc.size = size;
 	memcpy(chip.fmc.before, chip.rom + chip.fmc.at, size);
 	chip.fmc.busy_until = cycles + takes;
@@ -237,6 +298,17 @@ static uint32_t fmc_access(uint32_t at, bool write, uint32_t v)
 		}
 		chip.fmc.keys++;
 		return 0;
+	case 0x08:
+		if (!write || chip.fmc.keys != 2 || chip.fmc.option_keys > 1 ||
+		    v != (chip.fmc.option_keys == 0 ? 0x45670123 : 0xCDEF89AB)) {
+			fail("the option bytes get a wrong key");
+		}
+		chip.fmc.option_keys++;
+		return 0;
+	case 0x1C:
+		return (uint32_t)chip.fmc.locked << 1;
+	case 0x20:
+		return chip.fmc.wp;
 	case 0x0C:
 		if (write) {
 			chip.fmc.stat &= ~v;
@@ -244,11 +316,22 @@ static uint32_t fmc_access(uint32_t at, bool write, uint32_t v)
 		return chip.fmc.stat | (cycles < chip.fmc.busy_until);
 	case 0x10:
 		if (write) {
-			if (chip.fmc.keys != 2 || v & ~0xC3u || (v & 3) == 3) {
+			if (chip.fmc.keys != 2 || v & ~0x2F3u || (v & 0x33 & ((v & 0x33) - 1)) ||
+			    (v & 0x200 && chip.fmc.option_keys != 2) || cycles < chip.fmc.busy_until) {
 				fail("FMC_CTL gets %08x", v);
 			}
-			chip.fmc.ctl = v & 3;
-			if (v & 0x40) {
+			chip.fmc.ctl = v & 0x33;
+			if (!(v & 0x200)) {
+				chip.fmc.option_keys = 0;
+			}
+			if (v & 0x40 && v & 0x20) {
+				if (chip.fmc.option_keys != 2) {
+					fail("the option bytes are erased without having asked");
+				}
+				options_change(0, 16, 45 * MS + rnd(20 * MS));
+				memset(chip.fmc.options, 0xFF, 16);
+				chip.fmc.option_erases++;
+			} else if (v & 0x40) {
 				if (!(v & 2)) {
 					fail("the flash is told to start with nothing");
 				}
@@ -258,7 +341,7 @@ static uint32_t fmc_access(uint32_t at, bool write, uint32_t v)
 			}
 			chip.fmc.keys = v & 0x80 ? 0 : 2;
 		}
-		return chip.fmc.ctl | (chip.fmc.keys != 2 ? 0x80 : 0);
+		return chip.fmc.ctl | (chip.fmc.option_keys == 2 ? 0x200 : 0) | (chip.fmc.keys != 2 ? 0x80 : 0);
 	case 0x14:
 		if (write) {
 			chip.fmc.addr = v;
@@ -915,6 +998,8 @@ static uint32_t load(uint32_t at, unsigned size)
 		memcpy(&v, chip.ram + (at - RAM_AT), size);
 	} else if (at - 0x08000000u < ROM_SIZE) {
 		memcpy(&v, chip.rom + (at - 0x08000000u), size);
+	} else if (at - 0x1FFFF800u < 16) {
+		memcpy(&v, chip.fmc.options + (at - 0x1FFFF800u), size);
 	} else {
 		v = device(at, size, false, 0);
 	}
@@ -930,6 +1015,8 @@ static void store(uint32_t at, unsigned size, uint32_t v)
 		memcpy(chip.ram + (at - RAM_AT), &v, size);
 	} else if (at - ROM_AT < ROM_SIZE) {
 		fmc_program(at, size, v);
+	} else if (at - 0x1FFFF800u < 16) {
+		option_program(at - 0x1FFFF800u, size, v);
 	} else {
 		device(at, size, true, v);
 	}
@@ -1393,7 +1480,8 @@ static void reset(void)
 	memset(chip.x, 0, sizeof(chip.x));
 	chip.pc = 0;
 	chip.in_boot = true;
-	chip.fmc.ctl = chip.fmc.keys = 0;
+	chip.fmc.ctl = chip.fmc.keys = chip.fmc.option_keys = 0;
+	options_load();
 	chip.mstatus = 0x1800;
 	chip.mcause = chip.mil = chip.mth = chip.cfg = 0;
 	chip.mtimecmp = UINT64_MAX;
@@ -1430,7 +1518,7 @@ static void power_up(void)
 	if (cycles < chip.fmc.busy_until) { /* what it was doing is half done */
 		for (uint32_t i = 0; i < chip.fmc.size; i++) {
 			const uint8_t mask = (uint8_t)rnd(256);
-			uint8_t *p = &chip.rom[chip.fmc.at + i];
+			uint8_t *p = &chip.fmc.changing[i];
 
 			*p = (uint8_t)((*p & mask) | (chip.fmc.before[i] & ~mask));
 		}

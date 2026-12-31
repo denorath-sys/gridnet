@@ -101,7 +101,7 @@ bench supply is at `J2`:* the charger would push current into it.
 |---|---|---|
 | 1 | 3.8 V at `J2`, limit 100 mA. Plus at pin 1, marked `+`. **Check twice**: battery cables are sold both ways round | Next to nothing |
 | 2 | Press `SW1` for a moment, limit 500 mA. **It stays on by itself**, also without firmware; to switch such a board off, switch the supply off | 5 V (4.9 to 5.2) at `J9` pin 1. 3.3 V (3.2 to 3.4) at `J4` pin 1 and `C15` |
-| 3 | JTAG at `J4` (3V3, TMS, TCK, TDI, TDO, NRST, GND). Read the chip's number, then write [`terminal.bin`](../firmware/terminal/) to 0x08000000 | |
+| 3 | JTAG at `J4` (3V3, TMS, TCK, TDI, TDO, NRST, GND). Read the chip's number, then write [`terminal.bin`](../firmware/terminal/) to 0x08000000. Then let it start **twice, without taking the supply away in the first second**: it [write-protects its bootloader](../firmware/bootloader/#write-protection) | JTAG reads 0xFFFFFFE0 at 0x40022020 after the second start |
 | 4 | Supply off, USB-C into `J1`: write `terminal.bin` of the [ESP32-C3](../firmware/radio/) to address 0 with esptool | It finds an ESP32-C3 |
 | 5 | Supply off. The display at `J9` with **`J8` on the module open** (5 V), then keyboard at `J10` and `J11` | The first screen |
 | 6 | Supply gone for good. The battery pack: **measure its plug first**, plus to the pin marked `+`. Then USB | The amber light, and some 1 A into the pack. The green one when it is full |

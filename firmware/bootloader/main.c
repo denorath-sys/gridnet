@@ -11,6 +11,10 @@
 
 #define FIRMWARE 0x08005000u
 #define END 0x08020000u
+#define OPTIONS ((volatile uint16_t *)0x1FFFF800u)
+#define OPTION_COUNT 8
+#define OPTION_WP 4 /* the first of the four that protect 4 KB with each bit: 0 protects */
+#define OWN_WP ((1u << (FIRMWARE - 0x08000000u) / 4096) - 1)
 
 #define FLASH_CS BIT(0) /* port A */
 #define RAM_CS BIT(1)
@@ -172,6 +176,54 @@ static void on_program(void *ctx, uint32_t at, const uint8_t data[GN_BOOT_PAGE])
 	FMC_CTL |= FMC_CTL_LK;
 }
 
+/* As the chip takes them when it starts: with a wrong complement it is 0xFF. */
+static uint16_t option(unsigned i)
+{
+	const uint16_t v = OPTIONS[i];
+
+	return (v & 0xFF) == (~v >> 8 & 0xFF) ? v & 0xFF : 0xFF;
+}
+
+static void option_put(unsigned i, uint16_t v)
+{
+	OPTIONS[i] = v; /* the chip adds the complement */
+	flash_ready();
+}
+
+/* From the next start on, the chip refuses to erase or write this program, whatever the firmware
+ * does by mistake. The option bytes can only be erased all together, and without the first of them
+ * the chip locks itself against JTAG. So that one is written first. If the power fails before, all
+ * goes on working, but it stays locked: taking that back would make the chip erase everything. */
+static void protect(void)
+{
+	uint16_t v[OPTION_COUNT];
+
+	if (!(option(OPTION_WP) & OWN_WP)) {
+		return;
+	}
+	for (unsigned i = 0; i < OPTION_COUNT; i++) {
+		v[i] = option(i);
+	}
+	v[0] = FMC_OBSTAT & FMC_OBSTAT_SPC ? FMC_USPC : FMC_NSPC;
+	v[OPTION_WP] &= (uint16_t)~OWN_WP;
+
+	flash_open();
+	FMC_OBKEY = UNLOCK_KEY0;
+	FMC_OBKEY = UNLOCK_KEY1;
+	while (!(FMC_CTL & FMC_CTL_OBWEN)) {
+	}
+	FMC_CTL |= FMC_CTL_OBER;
+	FMC_CTL |= FMC_CTL_START;
+	flash_ready();
+	FMC_CTL &= ~FMC_CTL_OBER;
+	FMC_CTL |= FMC_CTL_OBPG;
+	for (unsigned i = 0; i < OPTION_COUNT; i++) {
+		option_put(i, v[i]);
+	}
+	FMC_CTL &= ~(FMC_CTL_OBPG | FMC_CTL_OBWEN);
+	FMC_CTL |= FMC_CTL_LK;
+}
+
 /* -------------------------------- everything ------------------------------ */
 
 static void begin(void)
@@ -221,6 +273,7 @@ uint32_t boot(void)
 	uint32_t start;
 
 	begin();
+	protect();
 	start = gn_boot(&host);
 	end();
 	return start;

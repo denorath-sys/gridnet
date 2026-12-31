@@ -31,6 +31,7 @@ start() { # <name> <arguments>
 start use use "$w/shots"
 start full full 3
 start update update 1 12 "$w/shots"
+start protect protect 1 30
 for seed in 1 2 3 4; do start "cuts$seed" cuts "$seed" 20; done
 failed=0
 for job in "${jobs[@]}"; do
