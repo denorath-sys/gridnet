@@ -157,7 +157,7 @@ What the case has to be ([the drawing](../hardware/case/adapter/) follows this):
 
 - Insulating and flame retardant (UL 94 V-0), and closed so that it takes a tool to open.
 - **No openings**, also not for the three lights: they shine through a thin or clear part of the wall.
-- Room for the heat: up to some 4 W while sending, 0.5 W at rest. The varistor is rated for 85 °C around it. To be measured.
+- Room for the heat: up to some 6 W while sending without a pause, 1.3 W at rest ([why](plc-adapter-power.md#energy-budget)). The varistor is rated for 85 °C around it. To be measured.
 - `J2` and `J4` are inside, for the bench. **Never use them while the plug is in a wall socket.**
 
 Up to REV 0.9 a USB-C cable led from the isolated side to the Terminal, and people would have touched it while the Adapter was in the wall
@@ -175,24 +175,27 @@ In the order in which the mains meets it (`hardware/pcb/plc-board`):
 |---|---|---|
 | **Fuse** `F1`, T1AH 250 V | First, before everything else | Slow, 1 A, ceramic: it can break 1500 A. A glass fuse of this size breaks 35 A and does not belong in a wall socket. In a holder with a cover |
 | **Varistor** `RV1`, TMOV20RP275E | Across the mains, behind the fuse | Takes surges. When it overheats, a cutoff inside opens it for good; if it becomes a short circuit, the fuse goes |
-| **Bleeders** `R22` and `R9`, 1 MΩ, 1600 V each | Across the mains | Empty `C17` when the plug is pulled, because its pins can be touched: below 60 V within 0.15 s, and within 0.3 s if one of the two is broken |
-| **X1 capacitor** `C17`, 150 nF | In series with the transformer | Keeps the 230 V away from the transformer |
+| **Bleeders** `R22` and `R9`, 1 MΩ, 1600 V each | Across the mains | Empty `C17` and `C36` when the plug is pulled, because its pins can be touched: below 60 V within 0.25 s, and within 0.5 s if one of the two is broken |
+| **X1 capacitor** `C17`, 150 nF, [Vishay F339X1 480VAC](https://www.vishay.com/docs/28186/f339x1480vac.pdf) | In series with the transformer | Keeps the 230 V away from the transformer. Its maker names "in series with the mains" as what it is for; most X1 and X2 capacitors are not |
 | **TVS** `D1`, P6KE15CA | Behind `C17`, across the transformer | Takes what a surge pushes through `C17`. There are only some volts of signal here |
+| **Choke** `L4`, 2 × 100 mH, and **X2 capacitor** `C36`, 100 nF | Between the mains and the HLK-5M05 | Keep the noise of the supply off the mains, and the supply from swallowing the signal |
 | `D9`, `D10`, `D11` | On the isolated side | Keep what still gets through within what the ST7580 stands |
 
-This is what the data sheet of the HLK-5M05 and ST's application note AN4068 ask for. **Nothing shows when `RV1` has cut itself off:**
+The fuse, the varistor and the filter are what the data sheet of the HLK-5M05 asks for, the coupling and its clamps what ST's application note AN4068
+does. The filter was missing up to REV 1.3, though this page said otherwise, and `C17` was a type its maker forbids in this place. **Nothing shows when `RV1` has cut itself off:**
 the Adapter goes on working, without protection from surges.
 
 ### Distances on the board
 
-Copper to copper, measured on all four layers of REV 1.2. The figures asked for come from a reviewer of the published schematic (IEC 60664-1,
+Copper to copper, measured on all four layers of REV 1.4. The figures asked for come from a reviewer of the published schematic (IEC 60664-1,
 pollution degree 2, material group IIIb, overvoltage category II). We have not read the standard.
 
 | | On the board | Asked for |
 |---|---|---|
 | Line to neutral, before the fuse | 5.08 mm | 2.5 mm |
-| Line before the fuse to line behind it | 2.51 mm | 2.5 mm |
-| Line to neutral, behind the fuse | 2.50 mm | 2 mm |
+| Line before the fuse to line behind it | 2.92 mm | 2.5 mm |
+| Line to neutral, behind the fuse | 2.60 mm | 2 mm |
+| Behind `C17` to neutral, where only `D1`'s 15 V can be | 2.50 mm | 2 mm |
 | Mains side to low voltage | 7.96 mm | 5 mm, reinforced |
 
 ### When a part fails
@@ -206,7 +209,8 @@ One fault at a time, by thought and calculation only; nothing has been tested, a
 | The HLK-5M05 breaks down between its sides | As with `T1` | Stays inside the case |
 | `C17` becomes a short circuit | `D1` conducts the mains, the fuse goes | `D1` has to fail as a short. To be confirmed |
 | `D1` becomes a short circuit | `C17` limits the current to 11 mA. No signal | Harmless |
-| `R22` or `R9` breaks | The other one empties `C17` alone, in 0.3 s | Closed in REV 1.2 |
+| `R22` or `R9` breaks | The other one empties `C17` and `C36` alone, in 0.5 s | Closed in REV 1.2 |
+| `C36` or the choke becomes a short circuit | The fuse goes, or the noise comes back | Harmless |
 | `R12` breaks, or `R13` becomes a short circuit | `U5` drives the 12.6 V supply up; calculated, it would pass 45 V. `D12` and `Q1` switch `U5` off between 14.3 and 16.3 V, again and again. `U4` works up to 18 V, `C9` and `C10` stand 25 V | Closed in REV 1.2 |
 | `Q1` or `D12` fails | As a short circuit: `U5` stays off, no signal. Open: nothing happens until `R12` or `R13` fails too | Harmless alone. **Nothing shows it**; [`bring-up.md`](bring-up.md) tests it once |
 | The HLK-5M05 gives more than 5 V | `U6` takes the current that comes through `R11` and holds `C7` at 5.26 V, at most 5.38 V; it stands 5.4 V. From 6.4 V on `D13` conducts too, heats up and becomes a short circuit, and the HLK-5M05 limits its own current | Closed in REV 1.2, if `D13` fails as a short. To be confirmed |

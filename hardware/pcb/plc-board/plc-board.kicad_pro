@@ -382,6 +382,14 @@
       },
       {
         "netclass": "Mains",
+        "pattern": "/AC_L_F"
+      },
+      {
+        "netclass": "Mains",
+        "pattern": "/AC_N_F"
+      },
+      {
+        "netclass": "Mains",
         "pattern": "/PLC_LINE"
       },
       {

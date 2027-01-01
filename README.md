@@ -112,13 +112,13 @@ against data sheets, not an engineer. Nobody with a qualification in electronics
 | Part | Status |
 |---|---|
 | Main Board | 🔄 Drawn and routed, **not reviewed**. KiCad's design rules pass. Waits for a human look at the autorouted copper |
-| Adapter's board | ⚠️ Drawn and routed, **not reviewed, with known faults**: the chosen capacitor `C17` is not allowed in series with the mains by its maker, and the filter that the supply module's data sheet shows is missing ([details](hardware/pcb/plc-board/README.md)). After that it waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances |
+| Adapter's board | 🔄 Drawn and routed, **not reviewed**. The two faults found in January 2027 are repaired in [REV 1.4](hardware/pcb/plc-board/README.md). It waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances |
 | Keyboard board | 🔄 Drawn and routed, **not reviewed**. KiCad's design rules pass |
 | Protocol | 🔄 Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
 | Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi, Bluetooth keyboards and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
 | Cases | 🔄 Drawn for a 3D printer and checked by a program: the [Terminal's](hardware/case/terminal/) and the [Adapter's](hardware/case/adapter/). None printed yet |
-| Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First the known faults have to go and somebody has to review the boards |
+| Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First somebody has to review the boards |
 | Transmit level | 🔄 Set to about 0.76 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
 | Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. For the radio, a few development boards in a real building could tell before anything is ordered |
 
@@ -152,7 +152,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**What it costs.** [`hardware/bom.md`](hardware/bom.md) adds up to about $234 for the parts of one Terminal and one Adapter, and that is too low:
+**What it costs.** [`hardware/bom.md`](hardware/bom.md) adds up to about $236 for the parts of one Terminal and one Adapter, and that is too low:
 some prices there are old, and soldering, shipping, tax and minimum quantities are missing. For the first two Terminals and two
 Adapters together we estimate **about $1,200 before tax** (January 2027), without instruments.
 

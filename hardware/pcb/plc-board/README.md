@@ -1,13 +1,8 @@
 GRIDNET — PLC/Power Board KiCad Schematic + PCB
-REV 1.3 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
+REV 1.4 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
-> **Do not order or build this board.** It is connected to 230 V, which can kill. No qualified person has reviewed it, and these
-> faults are known and not yet repaired (found in a review in January 2027):
->
-> - **`C17` must not be used the way it is.** The data sheet of the chosen part (Faratronic C44) says "Not for use in series with the mains",
->   and here it is in series with the coupling transformer. Another type has to be chosen.
-> - **The HLK-5M05 has no input filter.** Its data sheet shows an X capacitor and a common-mode choke in front of it.
+> **Do not order or build this board.** It is connected to 230 V, which can kill, and no qualified person has reviewed it.
 
 The schematic in pictures
 -------------------------
@@ -24,6 +19,25 @@ The copper: [top](pictures/copper-1-top.png), [inner 1, ground](pictures/copper-
 
 `kicad_gen/build_schematic.py` says what is connected to what, and `kicad_gen/layout.py` how it is drawn.
 The drawing is refused if the two disagree. The small diamonds are KiCad's `PWR_FLAG`: "this net has a supply".
+
+What changed in REV 1.4
+------------------------
+
+**The faults that a review in January 2027 found are repaired.** No board has been made, and no qualified person has looked at this one either.
+
+| What was wrong | Effect | Now |
+|---|---|---|
+| `C17`, Faratronic C44. Its data sheet: "Not for use in series with the mains" | It may lose capacitance over the years or fail, in the place that holds 230 V back | Vishay [F339X1 480VAC](https://www.vishay.com/docs/28186/f339x1480vac.pdf), whose data sheet names this use. Larger: 26.5 × 7 mm, 22.5 mm between the pins |
+| Nothing between the mains and the HLK-5M05, though its data sheet calls the filter indispensable | The supply's noise goes onto the wires the board listens to | `L4`, a choke of 2 × 100 mH, and `C36`, 100 nF X2. [Why this choke](../../../docs/plc-coupling.md#the-supply-must-not-swallow-the-signal) |
+| The 12.6 V converter spread over the board: 28 mm from `D8` to `C9`, 19 mm from `U5` to `C8` | Its maker wants them "close"; it may ring, disturb the receiver or break `U5` | `C8`, `C9`, `D8` and `L1` stand around `U5`, joined by short tracks of 0.6 to 1 mm |
+| 29 mm² of copper on the underside to cool `U4`, cut in three by tracks | AN4068 wants it "as large as possible" | 285 mm² in one piece, kept free of tracks. `C26` and `D10` are joined to it, so the amplifier's current has a short way back |
+| The 5 V from the HLK-5M05 on 0.4 mm | 0.1 Ω before a regulator that has little to spare | 1 mm, but for 5 mm beside `C7` |
+
+- **All tracks on 230 V are laid by hand** in `build_pcb.py`, 1 mm wide. The autorouter had missed the 2.5 mm between two of them by a hair.
+- **`C17` and `RV1`, `U1`, `D2` to `D4` have moved.** The size of the board and its holes have not. The [case](../../case/adapter/) follows.
+- **`check_netlist.py` refuses** the choke with one winding turned round, `C36` or `U1` in front of it.
+- **Routed again from the start.** KiCad finds no violation, nothing unconnected and no difference to the drawing. The barrier is 7.96 mm as before. 108 parts, 78 nets.
+- **Still not good:** the crystal's `/ST_XIN` is 18 mm long and `/ST_PA_OUT` 50 mm. Whoever reviews the copper should look there.
 
 What changed in REV 1.3
 ------------------------
@@ -50,7 +64,7 @@ What changed in REV 1.2
 
 | New | What it does |
 |---|---|
-| `R9`, a second 1 MΩ 1600 V beside `R22` | Either of them alone empties `C17` in 0.3 s |
+| `R9`, a second 1 MΩ 1600 V beside `R22` | Either of them alone empties `C17` in 0.3 s (0.5 s with `C36`, since REV 1.4) |
 | `D12` BZT52C15, `Q1`, `R31`, `R37`, `R10` | Switch `U5` off when "+12V" passes 14.3 to 16.3 V. They share no part with `R12` and `R13`, which set the 12.6 V. Calculated without them: over 45 V |
 | `U6` TL431B, `R38`, `R39` | Keep `C7` at 5.26 V, at most 5.38 V. It stands 5.4 V |
 | `D13` SMAJ5.0A | Conducts from 6.4 V on, across the output of the HLK-5M05 |
@@ -774,9 +788,10 @@ each reflects a real judgment call:
 Net plan (high level)
 ----------------------
 
+- **Mains filter:** `L4` and `C36` between `AC_L`/`AC_N` and `U1`.
 - **Mains protection:** `J1` → `F1` → `AC_L`. Behind the fuse the varistor `RV1` and
   the bleeders `R22` and `R9` across `AC_L`/`AC_N`. `D1` is behind `C17`.
-- **Power:** `AC_L`/`AC_N` → HLK-5M05 → `+5V` (isolated secondary,
+- **Power:** `AC_L`/`AC_N` → `L4` → HLK-5M05 → `+5V` (isolated secondary,
   becomes this board's logic ground reference) → AMS1117-3.3 → `+3V3`
   for the ESP32.
 - **ST7580 UART:** `TXD`/`RXD` ↔ ESP32 `IO4`/`IO5` (a secondary UART on
@@ -822,7 +837,7 @@ What's not done yet
   inside the pin ring dissipates as well as the datasheet's "ground
   dissipating area on the bottom side" is not established — that area's
   size is not given — and wants a thermal check on the prototype under
-  sustained transmit.
+  sustained transmit. Since REV 1.4 it is 285 mm² on B.Cu.
 - **The escape rule against the fab's numbers.** 0.15mm/0.15mm inside
   `U4_ESCAPE` is well inside JLCPCB's standard four-layer process (0.09mm),
   but confirm it against whichever house actually builds the board.

@@ -58,6 +58,6 @@ Tried with a part too high, a window too thin, a hole in the lid, a slot in the 
 
 ## Open
 
-- **Heat.** By estimate the air inside gets some 25 °C warmer than the room when the Adapter sends without a pause (4 W), and 5 °C at rest. To be measured.
+- **Heat.** By estimate the air inside gets some 40 °C warmer than the room when the Adapter sends without a pause at the modem's ceiling (6.5 W), and 8 °C at rest (1.3 W). The varistor is rated for 85 °C around it. To be measured. Earlier versions of this page counted with 4 W and 0.5 W, which was too little.
 - **Heights** of `J1` with its plug and of the fuse holder with its cover are partly guesses. Print the base first and try the board in it.
 - **A moulded box would be better than a printed one**, because it has no layers. Hammond's [1591U](https://uk.rs-online.com/web/p/general-purpose-enclosures/4936010) (120 × 120 × 59 mm, ABS, V-0) might do for a prototype. We have not found its inner dimensions, and it would need posts and a hole for the gland.

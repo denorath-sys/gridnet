@@ -21,6 +21,13 @@ plain (non-U) variant has an on-module PCB antenna; the -1U has an
 on-module W.FL/MHF III jack instead. Neither has an RF pad -- the pad
 count and layout are the same for both.
 
+`L_CommonMode_TDK_B82731M.kicad_mod`
+-----------------------------------
+
+Drawn here, from the dimensions in [TDK's data sheet](https://www.tdk-electronics.tdk.com/inf/30/db/ind_2008/b82731m_h.pdf): body at most 21 x 15 mm and 20.5 mm high, pins 0.6 mm square,
+12.5 mm apart across the windings and 10 mm along them, holes 1.1 mm. Windings 1-4 and 2-3. **Lay a real part on a paper print
+at 1:1 before ordering.**
+
 `RV_Littelfuse_TMOV20RP275E.kicad_mod`
 --------------------------------------
 

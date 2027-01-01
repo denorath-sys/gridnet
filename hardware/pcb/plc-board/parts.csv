@@ -9,7 +9,7 @@ C12,1nF C0G,Samsung CL10C102JB8NNNC,C163508,LCSC,C0G and nothing else: it is par
 C13 C14,68pF C0G,Samsung CL10C680JB8NNNC,C28262,LCSC,C0G and nothing else
 C15,12nF,CCTC TCC0603X7R123K500CT (50V),C376809,LCSC,
 C16,10uF/50V X5R,Fenghua 1210B106K500NT (X7R),C116808,LCSC,X7R is as good or better
-C17,150nF X1,Faratronic C44R1154K6SC000 (330VAC),C5121883,LCSC,Safety part: X1 with approvals. Low stock
+C17,150nF X1,Vishay F339X141548KIP2T0 (480VAC),,Mouser,"Safety part: X1, and its maker allows it in series with the mains. Most X1 and X2 parts are not for that. F339X141548, K or M, I, any ending, fits"
 C18,1uF,Samsung CL10B105KA8NNNC (25V X7R),C29936,LCSC,
 C19,22uF 10V tantalum,Kyocera AVX TAJB226K010RNJ,C7198,LCSC,Tantalum: the regulator needs its resistance. The stripe is plus
 C24,10nF,Fenghua 0603B103K500NT (X7R),C57112,LCSC,
@@ -35,7 +35,9 @@ J2,ESP32_UART0_PROGRAMMING,pin header 1x6 2.54mm,,anywhere,
 J4,BENCH_5V,pin header 1x2 2.54mm,,anywhere,Inside the case. For tests on 5 V only
 L1,22uH,Cenker CKCS6028-22uH/M (1.8A),C354622,LCSC,
 L2,150uH,TDK NLCV32T-151K-EFD (6.1 ohm),C295220,LCSC,Not NLV32T: that one has 15 ohm
+C36,100nF X2,Hongzhi MPX104K8BA3A00R0 (310VAC),C333830,LCSC,Safety part: X2 with approvals
 L3,12uH,Wuerth 7447779112 (2.4A 58 mohm),,Mouser,
+L4,2x100mH,TDK B82731M2351A030 (0.35A),C3211548,LCSC,"Its stray inductance of 1 mH counts, so no ring core. B82731M2501A030, 2x47mH, fits as well"
 R1,1k,any 0.25W axial resistor,,anywhere,
 R2 R3,330R,any 0.25W axial resistor,,anywhere,
 Q1,MMBT3904,JSCJ MMBT3904 (SOT-23),C20526,LCSC,
