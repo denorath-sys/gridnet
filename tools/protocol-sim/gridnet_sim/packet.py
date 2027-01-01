@@ -114,6 +114,11 @@ class Packet:
             return len(self.payload) == 4 + TAG_SIZE
         return self.type in SEALED_TYPES
 
+    @property
+    def is_presence(self) -> bool:
+        """A call to everybody that says nothing: only that its sender is there."""
+        return self.type == MessageType.BROADCAST and len(self.payload) == KEY_SIZE
+
     def offered_key(self) -> Optional[bytes]:
         """The public key a packet brings along: IDENT is nothing else, and a
         BROADCAST carries one in front of its text because an emergency is a

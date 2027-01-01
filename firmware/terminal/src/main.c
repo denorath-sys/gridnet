@@ -47,13 +47,23 @@ static struct queue keyboard = {0, 0, sizeof(keyboard_data), keyboard_data};
 static void on_uart(const struct device *uart, void *to)
 {
 	struct queue *q = to;
+	const uintptr_t status = uart == RADIO ? DT_REG_ADDR(DT_NODELABEL(usart0)) : DT_REG_ADDR(DT_NODELABEL(usart2));
+	bool nothing = true;
 	uint8_t byte;
 
 	while (uart_fifo_read(uart, &byte, 1) == 1) {
+		nothing = false;
 		if ((uint16_t)(q->head - q->tail) < q->size) { /* else it is lost, and asked for again */
 			q->data[q->head & (q->size - 1)] = byte;
 			q->head++;
 		}
+	}
+	/* A byte that was lost leaves a mark, which calls us again and again if it came after the status was read
+	 * and before the data. Reading both once more takes it away. Not each time: at 8 MHz there are only 700
+	 * cycles until the next byte. Zephyr's uart_err_check() takes the numbers of the bits for masks here and
+	 * never sees it. */
+	if (nothing && sys_read32(status) & BIT(3)) {
+		(void)sys_read32(status + 4);
 	}
 	k_sem_give(&arrived);
 }

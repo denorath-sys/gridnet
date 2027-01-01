@@ -154,6 +154,14 @@ static bool installed(void *ctx, const struct gn_app_name *app)
 	return gn_apps_installed(&apps, app);
 }
 
+static bool on_named(void *ctx, struct gn_addr who)
+{
+	uint8_t name[GN_NAME_MAX];
+
+	(void)ctx;
+	return gn_contacts_name(&contacts, who, name) > 0;
+}
+
 static bool ram_read(void *ctx, uint32_t addr, uint8_t *data)
 {
 	(void)ctx;
@@ -228,7 +236,7 @@ static void on_trouble(void *ctx, bool trouble)
 static void boot(void)
 {
 	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
-	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_changed, on_trouble};
+	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_named, on_changed, on_trouble};
 	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 	const struct gn_apps_host apps_host = {NULL, ram_read, ram_write, on_card};
 	const struct gn_fs fs = disk_fs(&disk);
@@ -926,7 +934,15 @@ static void many(void)
 	MUST_SEE("RADIO DOES NOT ANSWER");
 	esp.deaf = false;
 	run(2000);
-	MUST_SEE("RADIO 6");
+	MUST_SEE("01.03.07.12   ADAPTER OK"); /* the radio rests, and that is no fault */
+	esp.alone = true;
+	esp.news |= GN_NEWS_STATUS;
+	run(2000);
+	MUST_SEE("RADIO 6   ADAPTER OFF");
+	esp.alone = false;
+	esp.news |= GN_NEWS_STATUS;
+	run(2000);
+	MUST_SEE("01.03.07.12   ADAPTER OK");
 	press(GN_KEY_ESCAPE);
 	disk.broken = true;
 	arrives(ayse, GN_MSG, GN_TRUST_PINNED, true, 0, "still there?");

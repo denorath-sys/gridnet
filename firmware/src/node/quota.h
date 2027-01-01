@@ -9,11 +9,12 @@
 
 /* What everybody who has no account of their own shares. */
 enum gn_account {
-	GN_ACCOUNT_UNSIGNED,            /* + interface */
-	GN_ACCOUNT_STRANGERS = GN_INTERFACES,               /* + interface */
-	GN_ACCOUNT_STRANGERS_BROADCAST = 2 * GN_INTERFACES, /* + interface */
-	GN_ACCOUNT_IDENT = 3 * GN_INTERFACES,               /* + interface */
-	GN_ACCOUNT_IDENT_REMOTE = 4 * GN_INTERFACES,
+	GN_ACCOUNT_UNSIGNED, /* + interface + GN_INTERFACES * the one it came by */
+	GN_ACCOUNT_STRANGERS = GN_INTERFACES * GN_INTERFACES, /* + interface */
+	GN_ACCOUNT_STRANGERS_BROADCAST = GN_ACCOUNT_STRANGERS + GN_INTERFACES, /* + interface */
+	GN_ACCOUNT_IDENT = GN_ACCOUNT_STRANGERS_BROADCAST + GN_INTERFACES, /* + interface */
+	GN_ACCOUNT_IDENT_REMOTE = GN_ACCOUNT_IDENT + GN_INTERFACES,
+	GN_ACCOUNT_STRANGERS_FROM_AIR, /* to the powerline */
 	GN_ACCOUNT_IDENT_REQUESTS,
 	GN_ACCOUNT_REFUSALS,
 	GN_ACCOUNTS,
@@ -34,9 +35,11 @@ struct gn_quotas {
 /* `airtime` microseconds for repeating what `whose` signed. */
 bool gn_quota_acquaintance(struct gn_quotas *q, struct gn_addr whose, enum gn_interface iface, bool broadcast,
 			   uint32_t airtime, int64_t now);
-/* The same for unsigned packets and strangers. */
-bool gn_quota_unsigned(struct gn_quotas *q, enum gn_interface iface, uint32_t airtime, int64_t now);
-bool gn_quota_strangers(struct gn_quotas *q, enum gn_interface iface, bool broadcast, uint32_t airtime, int64_t now);
+/* The same for unsigned packets and strangers that came in by `from`. */
+bool gn_quota_unsigned(struct gn_quotas *q, enum gn_interface from, enum gn_interface iface, uint32_t airtime,
+		       int64_t now);
+bool gn_quota_strangers(struct gn_quotas *q, enum gn_interface from, enum gn_interface iface, bool broadcast,
+			uint32_t airtime, int64_t now);
 
 /* One packet about ourselves. */
 bool gn_quota_ident(struct gn_quotas *q, enum gn_interface iface, int64_t now);

@@ -139,7 +139,8 @@ class TestForgery(AuthCase):
         self.wait(20)
         self.assertEqual(self.a.inbox, [])
         self.assertEqual(self.a.auth.conflicts[self.b.address], ed25519.public_key(EVIL))
-        self.assertEqual(len(self.heard(MessageType.BROADCAST)), 0)  # and nobody carried it further
+        # It is carried further all the same: she may have a new Terminal, and we are not the one to know.
+        self.assertGreater(len(self.heard(MessageType.BROADCAST)), 0)
 
     def test_altered_emergency_is_not_repeated(self):
         self.b.broadcast(b"all clear")

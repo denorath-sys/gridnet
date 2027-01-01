@@ -139,7 +139,7 @@ static void on_mail(struct gn_post *p, const struct gn_mail *m, int64_t now)
 	struct gn_letter l = {.who = m->src, .time = time > age ? time - age : 0, .id = m->id, .seq = m->seq,
 			      .type = m->type, .trust = (uint8_t)m->trust, .len = m->len};
 
-	if (stored(p, gn_archive_receive(p->archive, &l, m->known, m->text, p->cb.installed, p->cb.ctx), now)) {
+	if (stored(p, gn_archive_receive(p->archive, &l, m->known || p->cb.named(p->cb.ctx, m->src), m->text, p->cb.installed, p->cb.ctx), now)) {
 		p->mail_id = m->id;
 		if (l.box != GN_NO_BOX) {
 			p->cb.changed(p->cb.ctx, l.box);
@@ -247,7 +247,7 @@ void gn_post_live(struct gn_post *p, struct gn_addr src, uint8_t type, enum gn_t
 			      .len = (uint8_t)(len < 255 ? len : 255)};
 
 	/* We are not told whether the ESP32-C3 knows them. Nothing can be done if this fails. */
-	if (type == GN_BROADCAST && gn_archive_receive(p->archive, &l, false, text, p->cb.installed, p->cb.ctx) &&
+	if (type == GN_BROADCAST && gn_archive_receive(p->archive, &l, p->cb.named(p->cb.ctx, src), text, p->cb.installed, p->cb.ctx) &&
 	    l.box != GN_NO_BOX) {
 		p->cb.changed(p->cb.ctx, l.box);
 	}

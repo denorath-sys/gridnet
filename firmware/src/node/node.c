@@ -13,7 +13,10 @@
 #define QUICK_RETRIES 4
 #define WAKE_WINDOW SECONDS(5)
 #define OUTBOX_EXPIRY SECONDS(7 * 24 * 3600)
-#define SAVE_INTERVAL SECONDS(6 * 3600)
+#define SAVE_INTERVAL SECONDS(3600)
+#define SAVE_FIRST SECONDS(60) /* after a reboot */
+/* By a reboot, on average. Without it, messages never expire if the power never lasts an hour. */
+#define AGE_LOST (SAVE_INTERVAL / 2)
 #define SEQ_RESERVE 1000
 
 #define FLOOD_WINDOW 500
@@ -567,10 +570,14 @@ int gn_node_send(struct gn_node *n, struct gn_addr dst, enum gn_type type, const
 
 bool gn_node_resume(struct gn_node *n, const struct gn_message *msg, int64_t now)
 {
+	struct gn_outgoing *m;
+
 	if (n->outbox_count == GN_MAX_OUTBOX) {
 		return false;
 	}
-	add_outgoing(n, msg, now)->retry_at = now + draw(n, RETRY_INTERVAL);
+	m = add_outgoing(n, msg, now);
+	m->added_at -= AGE_LOST;
+	m->retry_at = now + draw(n, RETRY_INTERVAL);
 	return true;
 }
 
@@ -684,20 +691,26 @@ static void on_ack(struct gn_node *n, const struct gn_packet *pkt, enum gn_trust
 
 /* ------------------------------ for others -------------------------------- */
 
+/* A call to everybody that says nothing: only that its sender is there. */
+static bool is_presence(const struct gn_packet *pkt)
+{
+	return pkt->type == GN_BROADCAST && pkt->payload_len == GN_KEY_SIZE;
+}
+
 /* May the sender of a packet still spend our airtime on `i`? */
-static bool will_carry(struct gn_node *n, struct gn_addr src, enum gn_trust trust, bool broadcast, size_t len, int i,
-		       int64_t now)
+static bool will_carry(struct gn_node *n, struct gn_addr src, enum gn_trust trust, bool call, size_t len, int from,
+		       int i, int64_t now)
 {
 	const uint32_t airtime = n->cfg.cb.airtime(n->cfg.cb.ctx, (enum gn_interface)i, len);
 	const enum gn_interface iface = (enum gn_interface)i;
 
 	if (trust == GN_TRUST_UNSIGNED) {
-		return gn_quota_unsigned(&n->quotas, iface, airtime, now);
+		return gn_quota_unsigned(&n->quotas, (enum gn_interface)from, iface, airtime, now);
 	}
 	if (trust != GN_TRUST_UNKNOWN && n->cfg.cb.is_acquaintance(n->cfg.cb.ctx, src)) {
-		return gn_quota_acquaintance(&n->quotas, src, iface, broadcast, airtime, now);
+		return gn_quota_acquaintance(&n->quotas, src, iface, call, airtime, now);
 	}
-	return gn_quota_strangers(&n->quotas, iface, broadcast, airtime, now);
+	return gn_quota_strangers(&n->quotas, (enum gn_interface)from, iface, call, airtime, now);
 }
 
 static int64_t latest(const struct gn_relay *r)
@@ -713,11 +726,12 @@ static int64_t latest(const struct gn_relay *r)
 }
 
 /* A place for a packet to be repeated. If there is none, somebody else will
- * repeat a flood; an emergency takes the place of the one that has longest to
- * wait. */
-static struct gn_relay *relay_slot(struct gn_node *n, bool broadcast)
+ * repeat a flood (0). An emergency (1) takes its place, and one of an
+ * acquaintance (2) that of a stranger's: of those that matter least, the one
+ * that has longest to wait. */
+static struct gn_relay *relay_slot(struct gn_node *n, uint8_t rank)
 {
-	struct gn_relay *victim = NULL;
+	struct gn_relay *least = NULL;
 
 	for (size_t k = 0; k < GN_MAX_RELAYS; k++) {
 		struct gn_relay *r = &n->relays[k];
@@ -725,11 +739,11 @@ static struct gn_relay *relay_slot(struct gn_node *n, bool broadcast)
 		if (latest(r) < 0) {
 			return r;
 		}
-		if (broadcast && !r->broadcast && (!victim || latest(r) > latest(victim))) {
-			victim = r;
+		if (!least || r->rank < least->rank || (r->rank == least->rank && latest(r) > latest(least))) {
+			least = r;
 		}
 	}
-	return victim;
+	return least->rank < rank ? least : NULL;
 }
 
 /* Repeat a packet on every interface, each after a random part of `window`. A
@@ -741,11 +755,15 @@ static void relay_later(struct gn_node *n, const struct gn_packet *pkt, uint64_t
 	const bool broadcast = pkt->type == GN_BROADCAST;
 	const int except = broadcast || came_by == GN_MESH ? -1 : came_by;
 	struct gn_relay *r;
+	uint8_t rank = 0;
 
 	if ((n->up & ~(except < 0 ? 0 : 1 << except)) == 0) {
 		return;
 	}
-	r = relay_slot(n, broadcast);
+	if (broadcast && !is_presence(pkt)) {
+		rank = trust != GN_TRUST_UNKNOWN && n->cfg.cb.is_acquaintance(n->cfg.cb.ctx, pkt->src) ? 2 : 1;
+	}
+	r = relay_slot(n, rank);
 	if (!r) {
 		return;
 	}
@@ -753,7 +771,8 @@ static void relay_later(struct gn_node *n, const struct gn_packet *pkt, uint64_t
 	r->trust = trust;
 	r->src = pkt->src;
 	r->broadcast = broadcast;
-	r->came_by = (int8_t)came_by;
+	r->rank = rank;
+	r->came_by = (uint8_t)came_by;
 	r->len = (uint8_t)len;
 	memcpy(r->data, data, len);
 	for (int i = 0; i < GN_INTERFACES; i++) {
@@ -773,7 +792,7 @@ static void repeat(struct gn_node *n, struct gn_relay *r, int i, int64_t now)
 	}
 	r->due[i] = GN_NEVER;
 	if (on(n, i) && gn_node_still_wanted(n, iface, claim, now) &&
-	    will_carry(n, r->src, r->trust, r->broadcast, r->len, i, now)) {
+	    will_carry(n, r->src, r->trust, r->rank > 0, r->len, r->came_by, i, now)) {
 		gn_packet_relay(r->data, r->len,
 				r->broadcast ? gn_router_digest(&n->router, iface, now) : everyone);
 		n->cfg.cb.transmit(n->cfg.cb.ctx, iface, r->data, r->len, claim);
@@ -794,7 +813,7 @@ static void forward(struct gn_node *n, const struct gn_packet *pkt, uint64_t nam
 		relay_later(n, pkt, name, trust, data, len, i, FLOOD_WINDOW, now);
 		return;
 	}
-	if (will_carry(n, pkt->src, trust, false, len, path.iface, now)) {
+	if (will_carry(n, pkt->src, trust, false, len, i, path.iface, now)) {
 		was_on_air(recall(n, name), path.iface, now);
 		gn_packet_relay(data, len, path.next_hop);
 		n->cfg.cb.transmit(n->cfg.cb.ctx, path.iface, data, len, claim);
@@ -823,10 +842,12 @@ static void on_broadcast(struct gn_node *n, const struct gn_packet *pkt, uint64_
 	count_copy(n, r, pkt, i, now);
 	text.payload += GN_KEY_SIZE;
 	text.payload_len = (uint8_t)(text.payload_len - GN_KEY_SIZE);
-	n->cfg.cb.deliver(n->cfg.cb.ctx, &text, trust);
+	if (trust != GN_TRUST_UNKNOWN && text.payload_len) {
+		n->cfg.cb.deliver(n->cfg.cb.ctx, &text, trust);
+	}
 	/* On every interface, the one it came from included: someone who hears us
 	 * may be deaf to whoever we heard. */
-	relay_later(n, pkt, name, trust, data, len, -1, BROADCAST_WINDOW, now);
+	relay_later(n, pkt, name, trust, data, len, i, BROADCAST_WINDOW, now);
 }
 
 /* A packet for us alone. */
@@ -921,6 +942,12 @@ static void handle(struct gn_node *n, uint8_t *data, size_t len, int i, bool jus
 	}
 	if (just_met) {
 		trust = GN_TRUST_FIRST_CONTACT; /* judged by a key that arrived after it did */
+	}
+	if (trust == GN_TRUST_UNKNOWN && to_all && pkt.type == GN_BROADCAST) {
+		/* It comes with its key, which is not the one we know for this address. Our user decides
+		 * whom to believe, but not for others. */
+		on_broadcast(n, &pkt, name, trust, data, len, i, now);
+		return;
 	}
 	if (trust == GN_TRUST_UNKNOWN && (to_all || to_us || !pkt.relayed)) {
 		ask_for_key(n, &pkt, i, false, now);
@@ -1078,7 +1105,7 @@ void gn_node_init(struct gn_node *n, const struct gn_node_config *cfg, int64_t n
 	n->now = now;
 	n->seq = n->seq_reserved = cfg->seq;
 	n->introduced = cfg->introduced;
-	n->save_at = now + SAVE_INTERVAL;
+	n->save_at = now + SAVE_FIRST;
 	for (int i = 0; i < GN_INTERFACES; i++) {
 		n->ident_at[i] = now - IDENT_MIN_INTERVAL;
 		for (size_t k = 0; k < GN_MAX_RELAYS; k++) {

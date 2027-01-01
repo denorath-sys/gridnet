@@ -26,6 +26,7 @@
 #define GN_SEED_SIZE 32
 
 #define GN_MAX_PEERS 256
+#define GN_MAX_PEERS_FOR_PRESENCE 192 /* the rest is for those who have something to say */
 #define GN_MAX_DELIVERED_NUMBERS 1024 /* of all senders together */
 #define GN_MAX_CONFLICTS 8
 #define GN_MAX_PAIR_KEYS 8

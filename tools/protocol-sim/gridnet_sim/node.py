@@ -13,7 +13,18 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from . import quota
 from .address import BROADCAST, Address
-from .auth import ACQUAINTANCE_TICK, SAVE_INTERVAL, SEQ_RESERVE, Authenticator, Freshness, Store, StoredMessage, Trust
+from .auth import (
+    ACQUAINTANCE_TICK,
+    AGE_LOST,
+    SAVE_FIRST,
+    SAVE_INTERVAL,
+    SEQ_RESERVE,
+    Authenticator,
+    Freshness,
+    Store,
+    StoredMessage,
+    Trust,
+)
 from .inbox import Inbox
 from .medium import Medium
 from .packet import KEY_SIZE, MAX_PAYLOAD, MAX_SIGNED_PAYLOAD, SEALED_TYPES, TAG_SIZE, MessageType, Packet, PacketError
@@ -94,7 +105,8 @@ class Relay:
     packet: Packet
     trust: Trust
     due: Dict[str, float]  # medium name -> when to repeat it there
-    arrived_via: Optional[Medium] = None  # of a flood
+    arrived_via: Medium
+    rank: int
 
 
 @dataclass(eq=False)
@@ -181,7 +193,7 @@ class Node:
         self._last_ident: Dict[str, float] = {}  # by medium name
         self._last_ident_to: Dict[Address, float] = Recall(MAX_NOTED)
         self._compared: Dict[Address, float] = Recall(MAX_NOTED)
-        self.sim.schedule(SAVE_INTERVAL, self._save)
+        self.sim.schedule(SAVE_FIRST, self._save)
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
         for medium in (self.plc_medium, self.wifi_medium, self.link_medium):
@@ -189,7 +201,8 @@ class Node:
                 self._attach(medium)
         for stored in self.store.outbox.values():
             entry = OutboxEntry(
-                packet=stored.packet, added_at=sim.now - stored.age, expire_at=sim.now - stored.age + OUTBOX_EXPIRY,
+                packet=stored.packet, added_at=sim.now - stored.age - AGE_LOST,
+                expire_at=sim.now - stored.age - AGE_LOST + OUTBOX_EXPIRY,
                 signed=stored.signed,
             )
             self.outbox.append(entry)
@@ -215,13 +228,17 @@ class Node:
         self.waiting.hours += 1
         self.sim.schedule(ACQUAINTANCE_TICK, self._tick)
 
-    def _will_carry(self, pkt: Packet, frame: bytes, medium: Medium, trust: Trust) -> bool:
+    def _will_carry(self, pkt: Packet, frame: bytes, medium: Medium, trust: Trust, came_by: Medium) -> bool:
         """May the sender of `pkt` still spend our airtime on `medium`?"""
-        broadcast = pkt.type == MessageType.BROADCAST
+        broadcast = pkt.type == MessageType.BROADCAST and not pkt.is_presence
+        from_air = came_by is self.wifi_medium and medium is self.plc_medium
         if trust is Trust.UNSIGNED:
-            who, allowance = "unsigned", quota.RELAY_UNSIGNED
+            who = f"unsigned from {came_by.name}"
+            allowance = quota.RELAY_FROM_AIR if from_air else quota.RELAY_UNSIGNED
         elif trust is not Trust.UNKNOWN and self.auth.is_acquaintance(pkt.src):
             who, allowance = pkt.src, quota.BROADCAST_KNOWN if broadcast else quota.RELAY_KNOWN
+        elif from_air and not broadcast:
+            who, allowance = "strangers from the air", quota.RELAY_FROM_AIR
         else:
             who, allowance = "strangers", quota.BROADCAST_STRANGERS if broadcast else quota.RELAY_STRANGERS
         account = (broadcast, medium.name, who)
@@ -256,7 +273,11 @@ class Node:
 
     def broadcast(self, payload: bytes) -> Packet:
         """Emergency broadcast. Nobody acknowledges one, so it is not kept and
-        not retried: getting it across is up to those who hear it."""
+        not retried: getting it across is up to those who hear it.
+
+        Without a text it only says that we are here (docs/threat-model.md D9).
+        Every Terminal does so every few hours, and is an acquaintance of all
+        others long before it has to call for help."""
         pkt = self.auth.sign(Packet(
             src=self.address, dst=BROADCAST, seq=self._next_seq(), type=MessageType.BROADCAST,
             payload=self.auth.public_key + payload,
@@ -481,6 +502,13 @@ class Node:
         if just_met:
             trust = Trust.FIRST_CONTACT  # judged by a key that arrived after it did
         for_us = pkt.dst in (self.address, BROADCAST)
+        if trust is Trust.UNKNOWN and pkt.type == MessageType.BROADCAST and pkt.dst == BROADCAST:
+            # It comes with its key, which is not the one we know for this
+            # address. Our user decides whom to believe, but not for others.
+            recent.broadcast = True
+            self._count_broadcast_copy(pkt, medium)
+            self._relay_later(pkt, trust, self._media(), BROADCAST_WINDOW, medium)
+            return
         if trust is Trust.UNKNOWN and (for_us or not pkt.relayed):
             self._ask_for_key(pkt.src, pkt.relayed, medium)
             if for_us:
@@ -589,10 +617,11 @@ class Node:
         self._count_broadcast_copy(pkt, medium)
         text = replace(pkt, payload=pkt.payload[KEY_SIZE:])
         self.sim.log(f"{self.address}: received {text} ({trust.value})")
-        self.keep(text, trust)
+        if not pkt.is_presence:
+            self.keep(text, trust)
         # On every interface, the one it came from included: someone who hears
         # us may be deaf to whoever we heard.
-        self._relay_later(pkt, trust, self._media(), BROADCAST_WINDOW)
+        self._relay_later(pkt, trust, self._media(), BROADCAST_WINDOW, medium)
 
     # ------------------------------------------------------------------ #
     # Learning keys (docs/threat-model.md D4)
@@ -693,7 +722,7 @@ class Node:
             self._relay_flood(pkt, arrived_via, trust)
             return
         frame = pkt.as_relayed(path.next_hop).encode()
-        if not self._will_carry(pkt, frame, path.medium, trust):
+        if not self._will_carry(pkt, frame, path.medium, trust, arrived_via):
             return
         self.sim.log(f"{self.address}: forwarding {pkt} to {path.next_hop} on {path.medium.name}")
         self._recall(pkt.fingerprint()).on_air[path.medium.name] = self.sim.now
@@ -706,17 +735,20 @@ class Node:
         if media:
             self._relay_later(pkt, trust, media, FLOOD_RELAY_WINDOW, arrived_via)
 
-    def _relay_later(self, pkt: Packet, trust: Trust, media: List[Medium], window: float,
-                     arrived_via: Optional[Medium] = None) -> None:
+    def _relay_later(self, pkt: Packet, trust: Trust, media: List[Medium], window: float, arrived_via: Medium) -> None:
+        rank = 0
+        if pkt.type == MessageType.BROADCAST and not pkt.is_presence:
+            rank = 2 if trust is not Trust.UNKNOWN and self.auth.is_acquaintance(pkt.src) else 1
         if len(self._relays) >= MAX_RELAYS:
-            # Somebody else will repeat a flood. An emergency takes the place
-            # of the one that has longest to wait.
-            floods = [r for r in self._relays if r.packet.type != MessageType.BROADCAST]
-            if pkt.type != MessageType.BROADCAST or not floods:
+            # Somebody else will repeat a flood. An emergency takes its place,
+            # and one of an acquaintance that of a stranger's: of those that
+            # matter least, the one that has longest to wait.
+            least = min(self._relays, key=lambda r: (r.rank, -max(r.due.values())))
+            if rank <= least.rank:
                 self.sim.log(f"{self.address}: not repeating {pkt}: too many are waiting")
                 return
-            self._relays.remove(max(floods, key=lambda r: max(r.due.values())))
-        relay = Relay(pkt, trust, {}, arrived_via)
+            self._relays.remove(least)
+        relay = Relay(pkt, trust, {}, arrived_via, rank)
         self._relays.append(relay)
         for medium in media:
             delay = self.router.random_delay(window)
@@ -746,5 +778,5 @@ class Node:
                 return True
             return self.sim.now - recent.on_air.get(medium.name, float("-inf")) >= DEDUP_WINDOW
 
-        if still_wanted() and self._will_carry(pkt, frame, medium, relay.trust):
+        if still_wanted() and self._will_carry(pkt, frame, medium, relay.trust, relay.arrived_via):
             medium.transmit(self.sim, self.id, frame, still_wanted=still_wanted)

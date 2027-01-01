@@ -473,6 +473,37 @@ static void slow(void)
 	assert(a->heard + b->heard + collisions >= a->finished + b->finished);
 }
 
+/* A damaged packet, whose contents are a stranger's choice, holds what would be a reason to begin again.
+ * What follows in the same piece must not go anywhere. */
+static void reset_within(void)
+{
+	const uint8_t sent_too_loud[] = {2, 3, 0x25, 0x7C, 0, 0, 0xA4, 0};
+	struct station *s = &station[0];
+	uint8_t wire[500] = {2, 255, 0x26, 0, 20, 0, 0};
+	unsigned sum = 0;
+
+	begin(1);
+	run(now + 5000);
+	put(s, 7, 100);
+	while (!s->plc.sending) {
+		run(now + 1);
+	}
+	memcpy(wire + 40, sent_too_loud, sizeof(sent_too_loud));
+	for (unsigned i = 1; i < 258; i++) {
+		sum += wire[i];
+	}
+	wire[258] = (uint8_t)sum;
+	wire[259] = (uint8_t)(sum >> 8);
+	wire[200] ^= 0x10;
+	memcpy(wire + 260, wire, 240);
+	wire[260] = 3;
+	gn_plc_bytes(&s->plc, wire, 250, now);
+	gn_plc_bytes(&s->plc, wire + 250, 250, now);
+	assert(s->plc.state == GN_PLC_RESET && s->plc.len <= sizeof(s->plc.rx));
+	run(now + 20000);
+	assert(ready(s));
+}
+
 /* Everything on the wires is broken now and then, and the modem hangs, forgets, and restarts. */
 static void chaos(unsigned rounds)
 {
@@ -487,7 +518,7 @@ static void chaos(unsigned rounds)
 	line_garbles = 20;
 	for (unsigned i = 0; i < rounds; i++) {
 		struct station *s = &station[rnd(stations)];
-		uint8_t noise[40];
+		uint8_t noise[300];
 
 		if (s->count < 30) {
 			put(s, (uint8_t)i, 2 + rnd(250));
@@ -499,7 +530,7 @@ static void chaos(unsigned rounds)
 			for (size_t k = 0; k < sizeof(noise); k++) {
 				noise[k] = (uint8_t)(rnd(3) ? rnd(256) : 2 + rnd(5));
 			}
-			gn_plc_bytes(&s->plc, noise, 1 + rnd(40), now);
+			gn_plc_bytes(&s->plc, noise, 1 + rnd(rnd(4) ? 40 : sizeof(noise)), now);
 		}
 		if (rnd(5) == 0 && s->busy_until < now) {
 			s->busy_until = now + rnd(400);
@@ -794,6 +825,7 @@ int main(int argc, char **argv)
 	crowd(2, 100, 80);
 	crowd(8, 100, 45);
 	crowd(8, 251, 45);
+	reset_within();
 	chaos(argc > 2 ? (unsigned)atoi(argv[2]) : 3000);
 	return 0;
 }

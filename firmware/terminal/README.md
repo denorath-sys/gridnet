@@ -6,7 +6,7 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 
 | | |
 |---|---|
-| Flash | 94.5 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 13.5 KB are left |
+| Flash | 95.1 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 12.9 KB are left |
 | RAM | 18.3 KB of 32, with all stacks |
 
 | File | |

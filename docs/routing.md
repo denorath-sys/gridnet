@@ -367,6 +367,11 @@ only one other can hear.
 nobody tells it later. A broadcast is also not repeated once its
 sender's allowance is used up ([`threat-model.md`](threat-model.md) D9).
 
+**Every Terminal sends one without a text about every three hours**, so that it is known
+before it has to call for help (D9). On the powerline each copy takes some 0.2 s. With 60 Terminals on one
+segment and the usual three or four copies that is 0.5% of the channel, and 7% in the worst case, when no
+two nodes hear the same and everyone repeats.
+
 ### R10 — A flood crosses the mesh hop by hop (new in REV 0.7)
 
 R7 finds a way through one station in the middle. Two in a row it does not:

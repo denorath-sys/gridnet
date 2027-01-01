@@ -24,6 +24,8 @@ struct gn_post_callbacks {
 	/* Seconds since whenever, 0 if the clock has not been set. */
 	uint32_t (*time)(void *ctx);
 	bool (*installed)(void *ctx, const struct gn_app_name *app);
+	/* Is it in the address book? Then it is no stranger, even if the radio part has hardly heard of it. */
+	bool (*named)(void *ctx, struct gn_addr who);
 	/* A letter has come to this box, or one in it has changed. GN_NO_BOX: in any, or
 	 * `status` has. */
 	void (*changed)(void *ctx, uint8_t box);

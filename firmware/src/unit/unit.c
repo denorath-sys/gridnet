@@ -7,6 +7,12 @@
 
 /* ms */
 #define HOUR (3600 * 1000)
+/* A Terminal says that it is here, so that the others know it before it has to call for help
+ * (docs/threat-model.md D9). */
+#define SHOW_FIRST 60000
+#define SHOW_AGAIN (3 * HOUR)
+#define SHOW_SPREAD 600000 /* not all at once when the power comes back */
+#define SHOW_SELDOM 4	   /* without an Adapter only one in so many: it wakes up all neighbours, and they live on batteries */
 #define LIGHT_STEP 50
 #define PLC_COST 4 /* docs/channels.md C4 */
 #define MAINS_GONE 100	 /* a shorter gap does not matter */
@@ -297,6 +303,8 @@ bool gn_unit_init(struct gn_unit *u, enum gn_role role, bool powered, const stru
 	u->role = role;
 	u->now = now;
 	u->hour_at = now + HOUR;
+	u->shows = 0;
+	u->show_at = now + SHOW_FIRST + on_random(u, SHOW_SPREAD);
 	gn_rhythm_init(&u->rhythm, on_random, u, now);
 	if (!gn_storage_mount(&u->storage, &host->flash) || !start(u)) {
 		return false;
@@ -516,6 +524,12 @@ void gn_unit_run(struct gn_unit *u, int64_t now)
 		run_adapter(u);
 	}
 	if (u->running) {
+		if (u->role == GN_TERMINAL && now >= u->show_at) {
+			u->show_at = now + SHOW_AGAIN + on_random(u, SHOW_SPREAD);
+			if (u->shows++ % SHOW_SELDOM == 0 || u->linked) {
+				gn_node_broadcast(&u->node, NULL, 0, now);
+			}
+		}
 		gn_node_run(&u->node, now);
 		frame = gn_rhythm_may_send(&u->rhythm, now) ? gn_air_next(&u->mesh, &u->node, GN_MESH, now, &len) : NULL;
 		if (frame) {
@@ -548,6 +562,7 @@ int64_t gn_unit_next(const struct gn_unit *u)
 		}
 	}
 	if (u->role == GN_TERMINAL) {
+		at = u->running ? earlier(at, u->show_at) : at;
 		at = earlier(at, gn_console_next(&u->is.terminal.console));
 		at = earlier(at, gn_wireless_next(&u->is.terminal.wireless));
 		at = earlier(at, gn_tether_next(&u->is.terminal.tether));

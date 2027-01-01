@@ -1523,6 +1523,45 @@ static void air_alone(void)
 	assert(gn_air_due(&a) == GN_NEVER && !gn_air_next(&a, &device[0].unit.node, GN_MESH, 9000, &len));
 }
 
+static unsigned hours_known(unsigned i, unsigned k)
+{
+	const struct gn_auth *a = &device[i].unit.auth;
+
+	for (size_t j = 0; j < GN_MAX_PEERS; j++) {
+		if (a->peer[j].flags && !memcmp(a->peer[j].rec.addr.b, address_of(k).b, 4)) {
+			return a->peer[j].rec.hours;
+		}
+	}
+	return 0;
+}
+
+/* Nobody writes to anybody, but the Terminals say that they are there, which counts towards being an
+ * acquaintance. */
+static void they_show_themselves(void)
+{
+	unsigned before[UNITS][HOMES];
+
+	by_hand_now();
+	for (unsigned i = 0; i < UNITS; i++) {
+		for (unsigned k = 0; k < HOMES; k++) {
+			before[i][k] = hours_known(i, k);
+		}
+	}
+	for (unsigned i = 0; i < HOMES; i++) {
+		assert(!status(i)->mail);
+	}
+	run(now + 8 * (int64_t)3600000);
+	for (unsigned i = 0; i < UNITS; i++) {
+		for (unsigned k = 0; k < HOMES; k++) {
+			assert(i == k || before[i][k] >= 22 || hours_known(i, k) >= before[i][k] + 2);
+			assert(before[i][k] >= 20 || hours_known(i, k) <= before[i][k] + 4);
+		}
+	}
+	for (unsigned i = 0; i < HOMES; i++) { /* nobody is shown that */
+		assert(!status(i)->mail);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	link_alone();
@@ -1536,6 +1575,7 @@ int main(int argc, char **argv)
 	powerline();
 	others();
 	chaos(argc > 2 ? (unsigned)atoi(argv[2]) : 400);
+	they_show_themselves();
 	to_an_adapter();
 	printf("unit: %u messages, %u losses of power while writing, %u frames on the mesh, %u on links, "
 	       "%u on the powerline with %u collisions, %.1f hours\n", next_what - 1,

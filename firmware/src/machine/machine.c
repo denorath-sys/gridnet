@@ -22,6 +22,10 @@
 #define RING_AGAIN 10000
 #define WATCHED 15000 /* since the last key: whoever writes sees the answer come */
 #define CALL_AGAIN 600000 /* for a conversation that has been waiting already */
+/* For all strangers together, and while nobody touches a key each time twice as long: anybody could
+ * empty the battery otherwise. But one of them may need help. */
+#define STRANGER_AGAIN 600000
+#define STRANGER_LONGEST (16 * STRANGER_AGAIN)
 
 static void on_key(struct gn_machine *m, uint32_t key);
 
@@ -146,6 +150,10 @@ static void make_light(struct gn_machine *m)
 static void touched(struct gn_machine *m)
 {
 	m->touched_at = m->now;
+	m->stranger_wait = STRANGER_AGAIN;
+	if (m->stranger_at > m->now + STRANGER_AGAIN) {
+		m->stranger_at = m->now + STRANGER_AGAIN;
+	}
 	make_light(m);
 	if (m->works) {
 		gn_ui_back(&m->ui);
@@ -168,17 +176,23 @@ static void look_for_somebody(struct gn_machine *m)
 	}
 }
 
-/* From somebody the user knows; otherwise anybody could empty the battery. */
 static void look_at_letter(struct gn_machine *m, uint8_t box)
 {
 	const struct gn_box *b = &m->archive.box[box];
 	const bool is_new = b->unread && b->last == m->archive.number && b->last != m->letters;
 
 	m->letters = m->archive.number;
-	if (is_new && !b->stranger && (box == GN_BOX_CALLS || box >= GN_BOX_PEOPLE) &&
-	    (b->unread == 1 || m->now >= m->call_at)) {
+	if (!is_new || (box >= GN_BOX_APPS && box < GN_BOX_PEOPLE)) {
+		return;
+	}
+	if (b->stranger ? m->now >= m->stranger_at : b->unread == 1 || m->now >= m->call_at) {
 		m->until = m->now + STAY_FOR_LETTER;
-		m->call_at = m->now + CALL_AGAIN;
+		if (b->stranger) {
+			m->stranger_at = m->now + m->stranger_wait;
+			m->stranger_wait = m->stranger_wait < STRANGER_LONGEST ? 2 * m->stranger_wait : STRANGER_LONGEST;
+		} else {
+			m->call_at = m->now + CALL_AGAIN;
+		}
 		if (m->now >= m->ring_at) {
 			m->ring_at = m->now + RING_AGAIN;
 			gn_ui_ring(&m->ui, box, !m->dark && m->now - m->touched_at < WATCHED);
@@ -292,6 +306,14 @@ static bool on_installed(void *ctx, const struct gn_app_name *app)
 	return gn_apps_installed(&m->apps, app);
 }
 
+static bool on_named(void *ctx, struct gn_addr who)
+{
+	const struct gn_machine *m = ctx;
+	uint8_t name[GN_NAME_MAX];
+
+	return gn_contacts_name(&m->contacts, who, name) > 0;
+}
+
 static void on_changed(void *ctx, uint8_t box)
 {
 	struct gn_machine *m = ctx;
@@ -312,7 +334,7 @@ static void on_trouble(void *ctx, bool trouble)
 static void begin(struct gn_machine *m, bool erase)
 {
 	const struct gn_screen_callbacks screen = {m, on_write, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
-	const struct gn_post_callbacks post = {m, on_time, on_installed, on_changed, on_trouble};
+	const struct gn_post_callbacks post = {m, on_time, on_installed, on_named, on_changed, on_trouble};
 	const struct gn_ui_host ui = {m, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 
 	/* As long as the first line of draw_trouble(), and in its place. */
@@ -328,6 +350,7 @@ static void begin(struct gn_machine *m, bool erase)
 		return;
 	}
 	m->letters = m->archive.number;
+	m->stranger_wait = STRANGER_AGAIN;
 	gn_screen_init(&m->screen, &screen, m->now);
 	gn_post_init(&m->post, &m->archive, &m->screen, &post);
 	gn_apps_init(&m->apps, &m->host->apps, &m->archive, &m->post);

@@ -401,6 +401,16 @@ static const uint8_t *offered_key(const struct gn_packet *pkt)
 												      : NULL;
 }
 
+static size_t peers(const struct gn_auth *a)
+{
+	size_t count = 0;
+
+	for (size_t i = 0; i < GN_MAX_PEERS; i++) {
+		count += a->peer[i].flags & USED;
+	}
+	return count;
+}
+
 enum gn_trust gn_auth_judge(void *auth, const struct gn_packet *pkt)
 {
 	struct gn_auth *a = auth;
@@ -446,7 +456,13 @@ enum gn_trust gn_auth_judge(void *auth, const struct gn_packet *pkt)
 	if (!verify(key, pkt)) {
 		return refused;
 	}
+	if (pkt->type == GN_BROADCAST && same(pkt->dst, everyone)) {
+		refused = GN_TRUST_UNKNOWN; /* that goes for a call to everybody too, once we know that it has an author */
+	}
 	if (!p) {
+		if (pkt->type == GN_BROADCAST && pkt->payload_len == GN_KEY_SIZE && peers(a) >= GN_MAX_PEERS_FOR_PRESENCE) {
+			return refused;
+		}
 		return pin(a, pkt->src, key) ? GN_TRUST_FIRST_CONTACT : GN_TRUST_DROP;
 	}
 	if (memcmp(key, p->rec.key, GN_KEY_SIZE) != 0) {

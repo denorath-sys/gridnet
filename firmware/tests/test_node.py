@@ -29,9 +29,10 @@ ME = Address(1, 1, 1, 1)
 NODE_IN_MS = {
     node: ("DEDUP_WINDOW", "OUTBOX_RETRY_INTERVAL", "OUTBOX_RETRY_MAX", "OUTBOX_WAKE_WINDOW", "OUTBOX_EXPIRY",
            "FLOOD_RELAY_WINDOW", "BROADCAST_WINDOW", "IDENT_REQ_DELAY", "IDENT_REQ_RETRY", "IDENT_MIN_INTERVAL",
-           "COMPARE_INTERVAL", "HOLD_TIME", "SAVE_INTERVAL", "ACQUAINTANCE_TICK"),
+           "COMPARE_INTERVAL", "HOLD_TIME", "SAVE_INTERVAL", "SAVE_FIRST", "AGE_LOST",
+           "ACQUAINTANCE_TICK"),
 }
-IN_AIRTIME = ("RELAY_KNOWN", "RELAY_STRANGERS", "RELAY_UNSIGNED", "BROADCAST_KNOWN", "BROADCAST_STRANGERS")
+IN_AIRTIME = ("RELAY_KNOWN", "RELAY_STRANGERS", "RELAY_UNSIGNED", "RELAY_FROM_AIR", "BROADCAST_KNOWN", "BROADCAST_STRANGERS")
 IN_PACKETS = ("IDENT_ANSWERS", "IDENT_ANSWERS_REMOTE", "IDENT_REQUESTS", "REFUSALS")
 
 
@@ -254,7 +255,7 @@ class TestTogether(NodeCase):
                 pkt = s.packet(BROADCAST, MessageType.ROUTE, routing.pack_route_entries(entries), signed=True)
             elif action < 0.30:
                 next_hop = r.choice([BROADCAST, pair.py.router.audible_digest(channel)])
-                pkt = s.packet(BROADCAST, MessageType.BROADCAST, s.auth.public_key + r.randbytes(r.randint(0, 134)), signed=True)
+                pkt = s.packet(BROADCAST, MessageType.BROADCAST, s.auth.public_key + r.randbytes(r.choice([0, r.randint(0, 134)])), signed=True)
                 pkt = Packet(**{**pkt.__dict__, "next_hop": next_hop})
             elif action < 0.40:
                 pkt = s.packet(ME, r.choice([MessageType.MSG, MessageType.APP_DATA]), r.randbytes(r.randint(0, 150)),
@@ -352,7 +353,7 @@ class TestReboot(NodeCase):
         pair.wait(5 * 24 * 3600 * 1000)
         clock = pair.clock
         store = copy.deepcopy(pair.c.store)
-        self.assertEqual([round(m.age / 3600) for m in store.outbox.values()], [120] * 3)
+        self.assertEqual([round(m.age / 3600) for m in store.outbox.values()], [119] * 3)  # as of the last hour
         sent = []
         again = CNode(ME, store, lambda: clock.now, lambda limit: limit // 2,
                       lambda medium, frame, wanted: sent.append(Packet.decode(frame)),
@@ -361,8 +362,8 @@ class TestReboot(NodeCase):
         again.resume()
         self.assertEqual(again.outbox(), pair.c.outbox())
         settled = again.settled
-        for hours, left in ((47, 3), (3, 0)):
-            end = clock.now + hours * 3600 * 1000
+        for minutes, left in ((48 * 60, 3), (45, 0)):  # half an hour is added for what nobody has counted
+            end = clock.now + minutes * 60 * 1000
             while again.next_due() <= end:
                 clock.now = again.next_due()
                 again.run()

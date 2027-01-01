@@ -62,6 +62,7 @@ struct gn_machine {
 	bool ignore; /* a key that is held down: it only made light */
 	uint8_t level;
 	int64_t touched_at, until, call_at, ring_at;
+	int64_t stranger_at, stranger_wait; /* when one may make light and sound again */
 	uint32_t letters; /* the number of the newest that is known here */
 
 	bool leaving; /* it switches off */
