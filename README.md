@@ -83,9 +83,8 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 | Adapter's board | ✅ Schematic and four-layer layout done, no design rule errors. Repaired in December 2026: the earlier drawing had no fuse and could not have worked. Waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances checked against the standard |
 | Keyboard board | ✅ Drawn and routed, KiCad's design rules pass. None made yet |
 | Protocol | ✅ Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
-| Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
+| Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi, Bluetooth keyboards and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
-| Firmware: still missing | 📋 Bluetooth |
 | Cases | 🔄 Drawn for a 3D printer and checked by a program: the [Terminal's](hardware/case/terminal/) and the [Adapter's](hardware/case/adapter/). None printed yet |
 | Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First somebody has to review the boards |
 | Transmit level | 🔄 Set to about 0.76 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
@@ -102,7 +101,7 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | | |
 |---|---|
 | **Processor** | GD32VF103CBT6 — RISC-V, 108 MHz, 32 KB RAM, 128 KB flash |
-| **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4 GHz mesh, Bluetooth 5.0 LE. It also holds the private key and does the routing |
+| **Wireless** | ESP32-C3-MINI-1U — Wi-Fi 2.4 GHz mesh, Bluetooth 5.0 LE for a keyboard. It also holds the private key and does the routing |
 | **Display** | 5.0" IPS, 800×480, 450 cd/m², RA8875 controller. Amber on black by night, black on white by day |
 | **Keyboard** | 64 mechanical keys (Kailh low profile), amber light, read by a CH32V203K8T6 |
 | **Sound** | 28 mm speaker, PAM8302A |

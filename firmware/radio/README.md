@@ -3,16 +3,17 @@
 The program for the ESP32-C3 in the Terminal (`U2` on the Main Board) and for the one in the PLC Adapter: one source, two
 programs. It joins what is in [`../src`](../src/) with Espressif's ESP-IDF v5.4.2.
 
-**It has never run on real hardware, and its Wi-Fi driver has not run at all.** Everything else runs, as it goes into the
+**It has never run on real hardware, its Wi-Fi driver has not run at all, and no real Bluetooth keyboard has been near it.** Everything else runs, as it goes into the
 chip, on Espressif's QEMU. That has no radio, so there [`air_emulated.c`](main/air_emulated.c) takes the place of
 [`air_wifi.c`](main/air_wifi.c).
 
 | | Terminal | Adapter |
 |---|---|---|
-| Flash | 632 KB of 1536 | 617 KB of 1536 |
-| RAM before Wi-Fi starts | 174 KB of 314 | 168 KB of 314 |
+| Flash | 819 KB of 1536 | 617 KB of 1536 |
+| RAM before Wi-Fi starts | 198 KB of 314 | 168 KB of 314 |
 
-How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usually some 50 KB.
+How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usually some 50 KB. Bluetooth takes
+more once it is on, and that has to be measured too.
 
 | File | |
 |---|---|
@@ -22,10 +23,23 @@ How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usual
 | [`../src/plc/plc.c`](../src/plc/plc.h) | The powerline modem of the Adapter |
 | [`main/main.c`](main/main.c) | Flash, UART, the modem's pins, light, watchdog, and the one task that does everything |
 | [`main/air_wifi.c`](main/air_wifi.c) | ESP-NOW and Wi-Fi |
+| [`main/keys_ble.c`](main/keys_ble.c) | The Bluetooth keyboard of the Terminal, with NimBLE |
 | [`main/bench.c`](main/bench.c) | The bench program, instead of all the above but the driver of the modem |
 | [`partitions.csv`](partitions.csv) | The flash: two places for the program, 256 KB for the node's storage |
 
-Bluetooth is missing.
+### Bluetooth
+
+[`docs/keyboard.md`](../../docs/keyboard.md) says what the user sees of it.
+
+- **It is off, controller and all, unless a keyboard is paired** or the user is looking for one.
+- **While the keyboard is away** the chip listens for it for 30 ms in every second. Connected, they meet every 30 to 50 ms; the chip refuses to do so more often.
+- **Each connection has to get somewhere in time**: 10 s until it is encrypted or the code is on the screen, 60 s to type it, 20 s to tell what keys there are. NimBLE v5.4.2 refuses the older pairing without telling the program, which would otherwise have waited for ever.
+- **A try that failed is repeated** after 2 s, then 4, up to two minutes.
+
+**Not known without a board:** how Wi-Fi, ESP-NOW and Bluetooth get along with one antenna. Espressif calls it supported while the chip is
+linked to an access point, as it is to the Adapter. Without an Adapter the radio sleeps and wakes up in the
+mesh's common rhythm, and for that Espressif advises against anything but the default settings next to Bluetooth, unless it has been measured.
+So a keyboard may cost messages there, or the other way round. What it takes from the battery is not known either.
 
 ## Building
 
@@ -53,7 +67,25 @@ the Adapters, lose mains and write without, plug them in again, write with the h
 Every letter must be there afterwards, once, and its sender must know. It takes four minutes, because the clocks of
 the chips are real ones.
 
-What it measured, with an air that loses nothing:
+### Bluetooth keyboards
+
+```bash
+firmware/radio/emulator/bluetooth.sh /tmp/gridnet-radio
+```
+
+The Terminal's program with the real NimBLE, and [`bluetooth.py`](emulator/bluetooth.py), which plays the controller, the keyboards and the
+main processor, with [Bumble](https://github.com/google/bumble). It takes a minute. Run `run.sh` once before, which fetches QEMU. What it tries:
+
+- Pairing with the six digits, typing, going away with a key down and coming back, and a power cut in between.
+- Refusing wrong digits, a keyboard that takes none, one that only knows the older pairing, and somebody with the address of ours but not its keys.
+- Not listing mice and keyboards that call for somebody else; finding out a mouse that says it is a keyboard.
+- Another keyboard in place of the first, forgetting, a controller that stops answering, and switching Bluetooth on and off 30 times in a row.
+
+It knows nothing of radio waves, timing, power, or Wi-Fi on the same antenna.
+
+## What the four chips measured
+
+With an air that loses nothing:
 
 | | |
 |---|---|

@@ -862,6 +862,12 @@ static void bluetooth(void)
 	assert(k->step == GN_KEYS_REFUSED && !k->code);
 	gn_unit_keys_code(u, 1); /* too late */
 	assert(keys_state()->step == GN_KEYS_REFUSED);
+	/* Leaving switches Bluetooth off after a failure too, and what comes late changes nothing. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK && keys_do == 'x');
+	gn_unit_keys_found(u, near, -40);
+	gn_unit_keys_step(u, GN_KEYS_UNSUITABLE);
+	k = keys_state();
+	assert(k->step == GN_KEYS_NONE && !k->count);
 	/* Again, and the user gives up; and again, and nobody does anything. */
 	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK);
 	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK && keys_do == 'x');
@@ -906,6 +912,12 @@ static void bluetooth(void)
 	gn_unit_keys_report(u, 0, (const uint8_t[]){0, 0, 4}, 3, now);
 	run(now + 100);
 	assert(!typed_count);
+	/* It comes back while the user looks for another one. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK);
+	gn_unit_keys_here(u, &map);
+	assert(keys_state()->step == GN_KEYS_SEEKING);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK);
+	assert(keys_state()->step == GN_KEYS_HERE);
 	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_FORGET, now))->status == GN_OK && keys_do == 'f');
 	assert(keys_state()->step == GN_KEYS_NONE);
 	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK);

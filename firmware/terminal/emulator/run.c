@@ -667,7 +667,7 @@ static void use(void)
 	radio_key('n', false);
 	radio_key(GN_KEY_ESCAPE, false);
 	radio_key(GN_KEY_ESCAPE, false);
-	WAIT_FOR("Press N to write", 1000);
+	WAIT_FOR("N write  E to all", 1000);
 	board.button = true;
 	run(150);
 	board.button = false;
@@ -681,7 +681,7 @@ static void use(void)
 	}
 	costs("a dark display, until it is light again", (unsigned)((cycles - from) / MS));
 	run(300);
-	WAIT_FOR("Press N to write", 1000); /* that key did nothing else */
+	WAIT_FOR("N write  E to all", 1000); /* that key did nothing else */
 	board.button = true;
 	run(150);
 	board.button = false;

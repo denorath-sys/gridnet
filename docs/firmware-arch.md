@@ -68,7 +68,7 @@ takes 18.3 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 92.7 KB of flash and 18.3 KB of RAM. That leaves 15.3 KB of flash beside
+**The rest fits the GD32VF103:** 94.5 KB of flash and 18.3 KB of RAM. That leaves 13.5 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -326,7 +326,7 @@ chip after 15 s, and nothing is lost but time.
 | Node | Routing, forwarding, keys, messages: the same code in the Terminal and in the Adapter |
 | Wi-Fi mesh | ESP-NOW. In the Adapter always; in the Terminal while it has no link to its Adapter ([`channels.md`](channels.md) C5) |
 | Wi-Fi link | The Adapter is the access point, the Terminal its client ([`pairing.md`](pairing.md)) |
-| Bluetooth 5.0 LE | HID profile — wireless keyboard and mouse support (does not exist yet) |
+| Bluetooth 5.0 LE | A wireless keyboard for the Terminal ([`keyboard.md`](keyboard.md)). Off while there is none. No mouse: nothing on the screens could be clicked |
 | Main processor | Answers its questions over the UART ([`console.md`](console.md)) |
 
 ## Hardware Abstraction
@@ -431,7 +431,7 @@ shift once there is hardware to measure.
 | Screens | 🔄 Messages, people, pairing, applications: done and tested on a PC ([`firmware/src/ui`](../firmware/src/ui/)), see [`screens.md`](screens.md) |
 | Forth VM | 🚧 Written and tested on a PC, with all that is needed to run applications |
 | Wi-Fi mesh and link (ESP32-C3) | 🔄 Written ([`firmware/radio`](../firmware/radio/)). All but the radio's driver runs on emulated chips; no radio has been tried |
-| Bluetooth HID | 📋 Planned |
+| Bluetooth keyboard | 🔄 Done. The real program was tried on an emulated chip against keyboards made of software ([`firmware/radio`](../firmware/radio/)), never with a radio |
 | Firmware update (microSD + DFU) | 📋 Planned |
 | Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 31 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |
 

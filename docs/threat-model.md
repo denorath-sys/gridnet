@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.10**
+**REV 0.11**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -20,6 +20,7 @@ REV 0.7 adds to D9 how many messages may wait to be read.
 REV 0.8 puts the user's key in the Terminal instead of the Adapter (D5).
 REV 0.9 adds how the two are paired (D11).
 REV 0.10 adds what an unsigned common clock of the mesh costs.
+REV 0.11 adds the Bluetooth keyboard (D12).
 
 ## Scope
 
@@ -439,6 +440,21 @@ Somebody who gets in uses the Adapter's airtime and can lock its owner out until
 they pair again. The user's key and messages are in the Terminal (D5).
 [`pairing.md`](pairing.md) has the protocol and what was considered instead.
 
+### D12 — A Bluetooth keyboard needs a code and Secure Connections (REV 0.11)
+
+Whoever can read a wireless keyboard reads every letter before it is encrypted, and whoever can pretend to be one writes in the
+user's name. So the Terminal listens to a keyboard only if
+
+- it was **paired with six digits** that the Terminal showed and the user typed on it. Pairing without a code would accept whoever is in between;
+- with **LE Secure Connections**. With the older pairing, somebody who records it can work out the digits, and then read everything;
+- the connection is encrypted with the full key of 16 bytes, and with the keys of that pairing.
+
+Many cheap keyboards offer less, and do not work. That is the price. The code for the older pairing is not in the firmware.
+
+**What stays:** the built-in keyboard has no radio and is the safer one. While Bluetooth is on, it is one more piece of somebody else's software
+that hears strangers, on the chip that holds the private key; so it is off unless a keyboard is paired or being looked for. That
+somebody types, and how fast, can be seen from outside. And a stolen keyboard can type until `F` forgets it.
+
 ## What this does not fix
 
 Three things stay broken after all of the above, and stating them is the
@@ -542,4 +558,4 @@ than full-table advertisements, or a smaller table.
 
 ---
 
-Last updated: 2026 — REV 0.10
+Last updated: 2027 — REV 0.11

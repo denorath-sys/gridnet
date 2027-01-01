@@ -1,6 +1,6 @@
 # GRIDNET — Between the two processors of a Terminal
 
-**REV 0.1**
+**REV 0.2**
 
 The GD32VF103 has the screen, the keyboard and the user's archive. The ESP32-C3
 has the node: the keys, the radio, and every message until it has been fetched.
@@ -15,7 +15,7 @@ Not run on hardware. An Adapter has no second processor and needs none of it.
 
 - **The GD32VF103 asks, the ESP32-C3 answers.** One question at a time. Without an answer it asks the same again after 500 ms, with the same number, and goes on until there is one. After six tries (3 s) the user is told that the radio does not respond.
 - **The same number again gets the same answer again**, and nothing is done twice. The ESP32-C3 keeps its last answer for that.
-- **What nobody asked for is only a hint.** `NEWS` says what there is to ask about, at once and then every second until it has been asked. Losing one loses nothing. The exception is `LIVE`: a move in a game, or a broadcast that there was no room for.
+- **What nobody asked for is only a hint.** `NEWS` says what there is to ask about, at once and then every second until it has been asked. Losing one loses nothing. The exception is `LIVE`: a move in a game, or a broadcast that there was no room for; and `KEY`, as somebody who sees that a letter is missing types it again.
 - **After a reboot of either side** comes `HELLO`. Whoever has not been greeted answers every question with `WHO`.
 
 **Why not let the ESP32-C3 just send what arrives?** The GD32VF103 may be
@@ -35,7 +35,7 @@ boot ROM of the ESP32-C3 prints on this very UART. The CRC is the one of
 2 to 252 bytes. Integers are big-endian.
 
 An answer has the `KIND` of the question plus `0x80`, its `NUMBER`, and a status.
-Numbers run from 1 to 255 and over again. `HELLO`, `NEWS` and `LIVE` have 0.
+Numbers run from 1 to 255 and over again. `HELLO`, `NEWS`, `LIVE` and `KEY` have 0.
 
 ```
 00 02 01 04 01 EB 8D 00                                → HELLO, version 1
@@ -65,8 +65,14 @@ Numbers run from 1 to 255 and over again. `HELLO`, `NEWS` and `LIVE` have 0.
 | `12` | `PAIR_ENTER` | four ASCII digits | – |
 | `13` | `PAIR_STOP` | – | – |
 | `14` | `PAIR_STATE` | – | step; for up to 8 Adapters, strongest first: id 8B, paired already, dBm |
-| `40` | `NEWS` | set of: 1 rebooted, 2 mail, 4 outcome, 8 conflict, 16 pairing, 32 status | |
+| `18` | `KEYS_SEEK` | – | – |
+| `19` | `KEYS_CHOOSE` | id 8B | – |
+| `1A` | `KEYS_STOP` | – | – |
+| `1B` | `KEYS_FORGET` | – | – |
+| `1C` | `KEYS_STATE` | – | step; code 4B, or 0; for up to 8 Bluetooth keyboards, strongest first: id 8B, 0, dBm |
+| `40` | `NEWS` | set of: 1 rebooted, 2 mail, 4 outcome, 8 conflict, 16 pairing, 32 status, 64 Bluetooth keyboard | |
 | `41` | `LIVE` | `SRC`, `TYPE`, trust, text | |
+| `42` | `KEY` | what was typed on the Bluetooth keyboard, a character or a key of `ui.h`, 2B; 1 if it is only still down | |
 
 | Status | |
 |---|---|
@@ -82,6 +88,10 @@ Numbers run from 1 to 255 and over again. `HELLO`, `NEWS` and `LIVE` have 0.
 Steps of pairing: 0 idle, 1 seeking, 2 asking the chosen one, 3 its light is
 flashing, 4 checking the code, 5 done, 6 wrong code, 7 no answer, 8 could not be
 stored. See [`pairing.md`](pairing.md).
+
+Steps of the Bluetooth keyboard: 0 there is none, 1 it is not connected, 2 it is, 3 seeking, 4 asking the chosen one, 5 the code is to
+be typed on it, 6 no answer, a wrong code, or it does not take one, 7 it has no keys that we understand, 8 could not be stored. Seeking ends
+after three minutes, pairing after 90 s.
 
 ## Nothing lost, nothing twice
 
@@ -181,9 +191,8 @@ Since REV 0.9 of the Main Board the GD32VF103 can restart it: `PB8`, open drain,
 ## Open
 
 - **`PB9`** is not used yet.
-- **Bluetooth keyboards** also come in through the ESP32-C3. There is nothing for them here yet.
 - **Forgetting an Adapter, or an address book entry's key**, is not possible yet.
 
 ---
 
-Last updated: 2026 — REV 0.1
+Last updated: 2027 — REV 0.2

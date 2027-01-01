@@ -6,7 +6,7 @@ The program for the GD32VF103CBT6 on the Main Board. It joins what is in [`../sr
 
 | | |
 |---|---|
-| Flash | 92.7 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 15.3 KB are left |
+| Flash | 94.5 KB of 128. 20 KB are reserved for the [bootloader](../bootloader/), so 13.5 KB are left |
 | RAM | 18.3 KB of 32, with all stacks |
 
 | File | |
@@ -65,6 +65,7 @@ What it measured. The times hold as far as the emulator's idea of the chips does
 | Opening a conversation | 80 ms |
 | The display is back after its power was lost | 0.24 s |
 | A key, until the dark display is back | 0.2 s |
+| A key, from Bluetooth to the display | 10 ms |
 | Nothing to do, display on or dark | asleep 99.8 % of the time |
 | The sound for a message | 0.5 s, 988 and 1319 Hz, without a click |
 | Display dark | asleep at 8 MHz 98.6 % of the time; the ESP32-C3 is kept awake 0.7 % of it |
