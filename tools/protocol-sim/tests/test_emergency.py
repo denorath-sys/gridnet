@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Calls for help in spite of a nuisance, a new Terminal, or a first day. See docs/threat-model.md D9."""
 import hashlib
 import random

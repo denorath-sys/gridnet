@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """What is kept for a Terminal that is not there (docs/threat-model.md D9)."""
 
 import copy

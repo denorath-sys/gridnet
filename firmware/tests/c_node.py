@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/node behind the simulator's interface. Its callbacks lead to an
 Authenticator: the simulator's, or firmware/src/auth."""
 

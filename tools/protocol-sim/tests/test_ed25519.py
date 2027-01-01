@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 import unittest
 
 from gridnet_sim import ed25519

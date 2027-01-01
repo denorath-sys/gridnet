@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """docs/pairing.md: a Terminal and an Adapter in a street full of others."""
 
 import collections

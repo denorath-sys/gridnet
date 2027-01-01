@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/router to the simulator's Router: the same events at the
 same times, and after each of them the same packets sent, the same random
 numbers asked for, the same next deadline, and the same answers.

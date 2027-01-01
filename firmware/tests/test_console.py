@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """The frames of docs/console.md, against another implementation of them."""
 
 import ctypes

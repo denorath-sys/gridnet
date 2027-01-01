@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Minimal discrete-event simulator core.
 
 Simulated time is a float in seconds. Because it's event-driven rather than

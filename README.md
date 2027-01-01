@@ -7,21 +7,29 @@
 > *Messages between neighbours, over the power line and a Wi-Fi mesh. No internet. No GSM. No servers.*
 
 [![Hardware: CERN-OHL-W-2.0](https://img.shields.io/badge/Hardware-CERN--OHL--W--2.0-blue)](LICENSE)
-[![Firmware: GPL-3.0](https://img.shields.io/badge/Firmware-GPL--3.0-blue)](firmware/)
+[![Firmware: GPL-3.0](https://img.shields.io/badge/Firmware-GPL--3.0-blue)](firmware/LICENSE)
+[![Tests](https://github.com/denorath-sys/gridnet/actions/workflows/tests.yml/badge.svg)](https://github.com/denorath-sys/gridnet/actions/workflows/tests.yml)
 [![Status: design stage](https://img.shields.io/badge/Status-Design_stage-yellow)](#project-status)
 [![CPU: RISC-V](https://img.shields.io/badge/CPU-RISC--V_GD32VF103-orange)](docs/firmware-arch.md)
 [![Powerline: ST7580](https://img.shields.io/badge/Powerline-ST7580-red)](docs/plc-coupling.md)
 
 <p align="center">
   <a href="media/gridnet.mp4"><img src="media/video.png" width="720" alt="Watch the video: GRIDNET in 69 seconds"></a><br>
-  <em>69 seconds, with sound and captions. The voice is synthetic (ElevenLabs); the screens and boards are the project's own.</em>
+  <em>69 seconds, with sound and captions. The voice is synthetic (ElevenLabs); the screens and boards are the project's own.<br>
+  Two things in it are too good: the wires in the walls only help <a href="#in-a-power-cut">while there is electricity</a>, and in full sun the screen is hard to read. The Adapter's board has changed since.</em>
 </p>
+
+> [!WARNING]
+> **One of the boards is connected to 230 V mains, which can kill.** No board has been built, and no qualified person has
+> reviewed the design. We know of [faults](#project-status) in the Adapter's board. **Do not order or build it yet.**
+
+**Help wanted most:** somebody who has designed mains-powered electronics, to [look at the Adapter's board](https://github.com/denorath-sys/gridnet/issues/52).
 
 ---
 
 ## What Is GRIDNET?
 
-An open-hardware terminal for writing to the people around you when nothing else works. It comes in two parts:
+An open-hardware terminal for writing to the people in your building and next door. It comes in two parts:
 
 - **The Terminal** — screen, keyboard, battery and radio, in the shape of a small laptop.
 - **The Adapter** — a box with a cord to the wall socket. It sends messages over the wiring that is already there.
@@ -32,22 +40,42 @@ No internet, no cell towers, no central servers, no accounts.
 
 **The power line and the radio are not each other's fallback.** They reach different people. The power line carries to
 *electrical* neighbours, on the same segment and in practice the same phase. The Wi-Fi mesh carries to *physical* ones, through
-walls into the next flat. Both run all the time, and the router picks for each destination ([`docs/channels.md`](docs/channels.md)).
+walls into the next flat. While there is mains, both run all the time, and the router picks for each destination ([`docs/channels.md`](docs/channels.md)).
 
-**When the power fails,** the Terminal runs from its battery and joins the mesh itself. Nobody has to do anything. The Adapters
-are silent until the mains is back, so for that time only the radio carries.
+### In a power cut
+
+**The power line carries nothing then, and the Adapters are off.** What is left is the radio between Terminals that are switched on:
+each joins the mesh by itself and runs from its battery. Wi-Fi is made for short distances, so a message gets further only
+if enough neighbours have a Terminal, too. How far it really gets [nobody has measured](#known-limits).
+
+So the full network is for when **the internet or the phones are down and the electricity is not**, and for every ordinary day.
 
 ## Why?
 
-Every year, earthquakes, floods and infrastructure failures cut millions of people off. The internet fails and cell towers
-fail, but the wiring in the walls is often still there.
-
 | | |
 |---|---|
-| 🏚 **Disasters** | Coordinate with neighbours when grid, internet and phones are down |
-| 🏘 **Neighbourhoods** | Local messages without a subscription |
+| 🏘 **Neighbourhoods** | Local messages without a subscription or an account |
+| 📵 **Outages** | Reach the neighbours when internet and phones are down. Without electricity as well, only as far as the radio carries |
 | 🛒 **Local shops** | An order system in some 15 lines of Forth, without a cloud or a monthly fee |
 | 👾 **Tinkerers** | Amber screen, mechanical keys, Forth, RISC-V |
+
+### Why not Meshtastic?
+
+If you want something for a disaster, and today, **take a LoRa radio with [Meshtastic](https://meshtastic.org/docs/introduction)**. It exists, costs less
+and reaches further.
+
+| | GRIDNET | Meshtastic |
+|---|---|---|
+| **Can be bought** | No, nothing has been built | Yes |
+| **Cost for one person** | Hundreds of dollars, see [Hardware](#hardware) | Around €100 with [its own keyboard](https://openelab.io/products/lilygo-t-deck-plus); less for a radio that is used with a phone |
+| **Reach of its radio** | The next flat, by estimate | [Typically 2 to 5 km](https://en.wikipedia.org/wiki/Meshtastic) |
+| **Without electricity** | Terminals only | Yes, from batteries |
+| **Over the power line** | Yes, while there is mains | No |
+| **What you write on** | 64 mechanical keys and a 5" screen | Usually a phone |
+
+What GRIDNET wants to add is a path through the wiring, where radio has a hard time, and a device that stays on the desk
+and is pleasant to write on. Whether that is worth it has to be tried in a real building. LoRa in place of Wi-Fi between the
+houses is an open question.
 
 ---
 
@@ -58,7 +86,7 @@ Every screen below is drawn by the firmware itself, running on a PC. More of the
 | | |
 |---|---|
 | ![List of conversations](docs/screens/2-messages.png) **Messages.** One line for each conversation | ![A conversation](docs/screens/3-conversation.png) **A conversation.** Each message says how far it has got |
-| ![The same in day mode](docs/screens/11-day-conversation.png) **Day mode,** for reading in sunlight | ![Applications](docs/screens/12-applications.png) **Applications,** copied from a microSD card |
+| ![The same in day mode](docs/screens/11-day-conversation.png) **Day mode,** for bright places. In full sun it is still [hard to read](docs/screens.md) | ![Applications](docs/screens/12-applications.png) **Applications,** copied from a microSD card |
 
 ![The keyboard](docs/keyboard.png)
 
@@ -77,18 +105,22 @@ These are renderings, not photographs. A few parts have no 3D model and show as 
 
 **Nothing has been built yet.** The design and much of the firmware exist, and the firmware has only run on PCs and emulators.
 
+**Made with AI.** One person directs this project. An AI assistant (Claude) has written nearly all of the firmware, the tests and these
+documents, and has drawn the boards and the cases by program. Where it says "checked", programs and the assistant did that
+against data sheets, not an engineer. Nobody with a qualification in electronics has reviewed any of it.
+
 | Part | Status |
 |---|---|
-| Main Board | ✅ Schematic and layout done, checked against the makers' data sheets, no design rule violations. Waits for a human look at the autorouted copper |
-| Adapter's board | ✅ Schematic and four-layer layout done, no design rule errors. Repaired in December 2026: the earlier drawing had no fuse and could not have worked. Waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances checked against the standard |
-| Keyboard board | ✅ Drawn and routed, KiCad's design rules pass. None made yet |
-| Protocol | ✅ Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
+| Main Board | 🔄 Drawn and routed, **not reviewed**. KiCad's design rules pass. Waits for a human look at the autorouted copper |
+| Adapter's board | ⚠️ Drawn and routed, **not reviewed, with known faults**: the chosen capacitor `C17` is not allowed in series with the mains by its maker, and the filter that the supply module's data sheet shows is missing ([details](hardware/pcb/plc-board/README.md)). After that it waits for a human look at the analogue copper, the transformer's insulation, and the mains clearances |
+| Keyboard board | 🔄 Drawn and routed, **not reviewed**. KiCad's design rules pass |
+| Protocol | 🔄 Routing, encryption, signing and pairing run in a [simulator](tools/protocol-sim/), also against an attacker |
 | Firmware: network | 🔄 Packets, routing, forwarding, signing, encryption, storage, inbox, pairing: written in C, held to the simulator. The [ESP32-C3's program](firmware/radio/) joins them with Wi-Fi, Bluetooth keyboards and the [powerline modem](firmware/src/plc/plc.h): Terminals and Adapters pair and exchange messages on emulated chips |
 | Firmware: Terminal | 🔄 Screens, display driver, keyboard and its [controller](firmware/keyboard-controller/), message archive, Forth applications, the [main program](firmware/terminal/) that joins them, and a [bootloader](firmware/bootloader/) that installs signed updates from a microSD card: written in C. All of it runs on an emulated board and fits the chip |
 | Cases | 🔄 Drawn for a 3D printer and checked by a program: the [Terminal's](hardware/case/terminal/) and the [Adapter's](hardware/case/adapter/). None printed yet |
-| Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First somebody has to review the boards |
+| Prototype | 📋 **The next step.** The [production files](hardware/pcb/production/) and parts lists are there, and [the plan](docs/bring-up.md) for what to try and measure in which order. First the known faults have to go and somebody has to review the boards |
 | Transmit level | 🔄 Set to about 0.76 Vrms by calculation. To be measured on a prototype, and the limit to be confirmed in the text of EN 50065-1 ([why](docs/electrical-safety.md)) |
-| Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. A prototype has to tell |
+| Survey of real buildings | 📋 How far the power line and the mesh carry is still an estimate. For the radio, a few development boards in a real building could tell before anything is ordered |
 
 The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-arch.md`](docs/firmware-arch.md) and the README of each board.
 
@@ -120,7 +152,9 @@ The details are in [`firmware/README.md`](firmware/README.md), [`docs/firmware-a
 | **Supply** | HLK-5M05, 230 V AC to 5 V, isolated. No connector but the mains plug: it talks to the Terminal by Wi-Fi only |
 | **Protection** | Fuse, varistor with a thermal cutoff inside (TMOV20RP275E), and clamps behind the coupling capacitor |
 
-**Parts for one Terminal and one Adapter: about $234** at single-unit prices, $169.57 and $64.07. See [`hardware/bom.md`](hardware/bom.md).
+**What it costs.** [`hardware/bom.md`](hardware/bom.md) adds up to about $234 for the parts of one Terminal and one Adapter, and that is too low:
+some prices there are old, and soldering, shipping, tax and minimum quantities are missing. For the first two Terminals and two
+Adapters together we estimate **about $1,200 before tax** (January 2027), without instruments.
 
 ---
 
@@ -230,6 +264,8 @@ They are listed here so that nobody has to discover them.
 - **Duplicate addresses are found but not resolved.** One of the two owners has to choose another.
 - **No power line in a power cut.** The Adapter has no battery and, for safety, no socket to feed it through. Who is out of reach by radio is out of reach until the mains is back.
 - **The range is unmeasured.** Every figure for routing and channels comes from data sheets and arithmetic.
+- **It takes many neighbours.** If the radio only reaches the flats beside, above and below, and half of 36 flats have a Terminal, fewer than half of the pairs among them can reach each other in a power cut. If 9 in 10 have one, nearly all can. That is a count of random cases, not a measurement.
+- **Encrypted radio may need a permit** in some countries. We have not clarified that for any.
 - **Stolen devices, traffic analysis and jamming** are out of scope.
 
 ---
@@ -270,6 +306,8 @@ Open an [issue](../../issues), or see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## License
 
 Hardware and documentation: [CERN Open Hardware Licence v2 — Weakly Reciprocal](LICENSE).
-Firmware: GPL-3.0, except [`firmware/lib/monocypher`](firmware/lib/monocypher/) (2-clause BSD or CC0).
+Firmware and tools: [GPL-3.0](firmware/LICENSE), except [`firmware/lib/monocypher`](firmware/lib/monocypher/) (2-clause BSD or CC0).
+Some KiCad footprints come from others under their own licences, named in the README beside them
+([Adapter](hardware/pcb/plc-board/gridnet_footprints.pretty/README.md), [Main Board](hardware/pcb/main-board/gridnet_footprints.pretty/README.md)).
 
 © 2026 Yasar — Open Hardware Project

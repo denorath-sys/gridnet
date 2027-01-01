@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/inbox against the simulator's inbox, with reboots."""
 
 import collections

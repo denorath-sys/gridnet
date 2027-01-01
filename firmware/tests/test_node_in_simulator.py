@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """The simulator's own tests, on whole networks with a lossy and shared medium,
 whose nodes all run firmware/src/node and firmware/src/auth."""
 

@@ -3,6 +3,10 @@
 **REV 0.15 — Prototype (Single Unit, Retail Pricing)**
 *(revision fifteen, following 0.14)*
 
+> **The real cost is several times higher** (January 2027). Some prices here are old: `DS3231SN` is now $6.97 at LCSC instead of
+> $1.80, `ESP32-C3-MINI-1U` $3.15 instead of $0.80. Soldering, shipping, tax and minimum quantities are missing. For the first two
+> Terminals and two Adapters we estimate some $1,200 before tax, and $700 to 1,050 for instruments if you have none.
+>
 > **For ordering, use the `parts.csv` in each board's directory and not this file**
 > ([Adapter](pcb/plc-board/parts.csv), [Main Board](pcb/main-board/parts.csv),
 > [keyboard](pcb/keyboard-board/parts.csv)): each designator has a real part there, and
@@ -101,7 +105,7 @@ checked against the schematic directly.
 
 | # | Component | Part Number | Description | Qty | Unit Cost (USD) | Total |
 |---|---|---|---|---|---|---|
-| 1 | PLC SoC | ST7580 | `U4` — CENELEC EN50065, OFDM/FSK, 9–148kHz | 1 | $5.70 | $5.70 |
+| 1 | PLC SoC | ST7580 | `U4` — CENELEC EN50065, FSK and PSK, 9–148kHz | 1 | $5.70 | $5.70 |
 | 2 | Wi-Fi module | ESP32-C3-MINI-1-H4X | `U2` — Wi-Fi AP for the Terminal's link, and UART host for the ST7580. Plain MINI-1, not the "U" variant Board 2 uses: the antenna is on the module. The `-N4` of earlier lists is no longer recommended by Espressif and out of stock | 1 | $2.50 | $2.50 |
 | 3 | Fuse, varistor, bleeder | Littelfuse 0215001.MXP + holder XFCN PTF-77, Littelfuse TMOV20RP275E, 2× Vishay VR25 1M | `F1` T1AH 250V ceramic, `RV1` with a thermal cutoff inside, `R22` and `R9` 1600V | 1 set | $3.80 | $3.80 |
 | 4 | Clamps | P6KE15CA, 2× STPS1L30A, PESD5V0S1BA | `D1` behind `C17` at the transformer; `D9`, `D10`, `D11` at the ST7580 | 1 set | $0.70 | $0.70 |

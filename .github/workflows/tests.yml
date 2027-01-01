@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: Firmware on a PC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y python3-cryptography
+      - run: make -j4 -C firmware/tests PYTHON=/usr/bin/python3
+
+  simulator:
+    name: Protocol simulator and Forth prototype
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y python3-cryptography
+      - run: /usr/bin/python3 -m unittest discover -s tests
+        working-directory: tools/protocol-sim
+      - run: /usr/bin/python3 -m unittest discover -s tests
+        working-directory: tools/forth-vm
+
+  riscv:
+    name: Firmware on an emulated RISC-V
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y clang lld qemu-system-misc
+      - run: make -j4 -C firmware/tests rv32
+
+  terminal:
+    name: The Terminal's firmware on an emulated board
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
+          cmake ninja-build device-tree-compiler gperf python3-venv
+      - run: firmware/terminal/emulator/run.sh "$RUNNER_TEMP/gridnet"
+
+  boards:
+    name: KiCad's design rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the three boards
+        run: |
+          for board in main-board plc-board keyboard-board; do
+            echo "== $board"
+            docker run --rm -v "$PWD/hardware/pcb:/pcb" -w "/pcb/$board" --user root kicad/kicad:9.0 \
+              kicad-cli pcb drc --severity-error --exit-code-violations -o /tmp/drc.rpt "$board.kicad_pcb"
+          done

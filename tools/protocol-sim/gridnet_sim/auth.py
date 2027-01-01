@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Who sent this, and is it new? (docs/threat-model.md)
 
 Trust-on-first-use pins from addresses to Ed25519 keys, conflicts between them,

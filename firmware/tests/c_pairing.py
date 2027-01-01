@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/pairing with the interface of the simulator's Adapter and
 Terminal."""
 

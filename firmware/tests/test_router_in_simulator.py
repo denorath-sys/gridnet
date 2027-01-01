@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """The simulator's own tests of routing, forwarding and flooding, with
 firmware/src/router in every node instead of the Python router: whole networks,
 on a lossy and shared medium, whose nodes all run the C code."""

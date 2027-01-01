@@ -239,8 +239,9 @@ Frequently asked questions
 
 **Will GRIDNET damage my neighbour's television / refrigerator /
 computer?**
-No. The signal sits inside EN 50065-1's limits at 95–148.5 kHz and is
-filtered out by every household appliance's power supply.
+We do not expect it. The signal is meant to stay inside EN 50065-1's limits at
+95–148.5 kHz, where smart meters work as well, and household power supplies filter
+such frequencies. But nothing has been measured yet, and we know the limits only from summaries.
 
 **Will GRIDNET interfere with my neighbour's HomePlug adapter?**
 HomePlug AV operates at 1.8–30 MHz, far above GRIDNET's band, so direct
@@ -249,10 +250,9 @@ interference is unlikely. Other CENELEC-band devices in the same
 (listen-before-transmit) to minimise this.
 
 **Is it legal to put signals on the power line?**
-In Europe, yes, within EN 50065-1's limits and in the bands available to
+As far as we know, in Europe yes, within EN 50065-1's limits and in the bands available to
 general-purpose equipment (95–148.5 kHz). It is *not* legal for a project
-like this to operate in the A-band, and docs/protocol.md still needs
-updating on that point. Elsewhere, check local EMC regulations.
+like this to operate in the A-band. Elsewhere, check local EMC regulations.
 
 **What happens when the power goes out?**
 The adapter goes off. The Terminals carry on from their batteries and pass

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """GRIDNET-specific words layered on top of the core Forth VM: the 80x25
 screen, keyboard input, and SEND-MSG, matching docs/firmware-arch.md's
 "Forth VM" section and docs/protocol.md's Forth Application Protocol.

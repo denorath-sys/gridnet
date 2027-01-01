@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """A single GRIDNET device: forwarding and store-and-forward
 (docs/protocol.md). What the forwarding decisions are based on is in routing.py;
 whom to believe is in auth.py.

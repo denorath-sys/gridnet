@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """A Terminal and its Adapter are two nodes. With mains the Adapter does the
 work; without it the Terminal carries on alone (docs/channels.md C5)."""
 

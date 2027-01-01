@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Ed25519 (RFC 8032).
 
 Uses the `cryptography` package when it happens to be installed, because it is

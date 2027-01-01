@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """How a Terminal and its Adapter get to know each other (docs/pairing.md).
 
 The Adapter has no buttons and no screen. For some minutes after it gets power

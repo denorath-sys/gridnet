@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Hierarchical 4-byte GRIDNET addressing (docs/protocol.md)."""
 
 from __future__ import annotations

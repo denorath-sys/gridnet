@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Core Forth interpreter.
 
 Design notes (deviations from a "real" Forth, chosen because this is a
