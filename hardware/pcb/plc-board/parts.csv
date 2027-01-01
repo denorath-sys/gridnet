@@ -37,7 +37,7 @@ L1,22uH,Cenker CKCS6028-22uH/M (1.8A),C354622,LCSC,
 L2,150uH,TDK NLCV32T-151K-EFD (6.1 ohm),C295220,LCSC,Not NLV32T: that one has 15 ohm
 C36,100nF X2,Hongzhi MPX104K8BA3A00R0 (310VAC),C333830,LCSC,Safety part: X2 with approvals
 L3,12uH,Wuerth 7447779112 (2.4A 58 mohm),,Mouser,
-L4,2x100mH,TDK B82731M2351A030 (0.35A),C3211548,LCSC,"Its stray inductance of 1 mH counts, so no ring core. B82731M2501A030, 2x47mH, fits as well"
+L4,2x100mH,TDK B82731M2351A030 (0.35A),C3211548,LCSC,"Its stray inductance of 1 mH counts, so no ring core. B82731M2401A033, with 0.7 mH, is the next best"
 R1,1k,any 0.25W axial resistor,,anywhere,
 R2 R3,330R,any 0.25W axial resistor,,anywhere,
 Q1,MMBT3904,JSCJ MMBT3904 (SOT-23),C20526,LCSC,
