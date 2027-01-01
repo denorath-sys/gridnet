@@ -476,7 +476,7 @@ int main(int argc, char **argv)
 		run(rnd(SECOND / 2));
 	}
 	together = until_together(30);
-	run(600 * (int64_t)SECOND);
+	run(720 * (int64_t)SECOND); /* until all have said that they are there */
 	assert(apart(false) <= 25);
 	rest = listening(1200 * (int64_t)SECOND);
 	assert(rest < 11);

@@ -9,7 +9,7 @@ chip, on Espressif's QEMU. That has no radio, so there [`air_emulated.c`](main/a
 
 | | Terminal | Adapter |
 |---|---|---|
-| Flash | 819 KB of 1536 | 617 KB of 1536 |
+| Flash | 820 KB of 1536 | 618 KB of 1536 |
 | RAM before Wi-Fi starts | 198 KB of 314 | 168 KB of 314 |
 
 How much RAM Wi-Fi takes when it runs has to be measured on a board. It is usually some 50 KB. Bluetooth takes

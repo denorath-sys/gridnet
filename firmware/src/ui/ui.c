@@ -153,10 +153,16 @@ static void draw_bar(struct gn_ui *u)
 	if (u->silent) {
 		puts_at(u, x, "RADIO DOES NOT ANSWER");
 	} else if (u->post->has_status) {
-		x = puts_at(u, x, "RADIO ");
-		x = s->iface[1].state == 2 ? put_number(u, x, s->iface[1].neighbours, 1) : puts_at(u, x, "OFF");
+		const bool linked = s->iface[2].state == 2 && s->iface[2].neighbours;
+
+		/* With an Adapter the radio to the others rests. That is no fault, so it is not mentioned. */
+		if (s->iface[1].state == 2) {
+			x = put_number(u, puts_at(u, x, "RADIO "), s->iface[1].neighbours, 1) + 3;
+		} else if (!linked) {
+			x = puts_at(u, x, "RADIO OFF") + 3;
+		}
 		if (s->adapters) {
-			puts_at(u, x + 3, s->iface[2].state == 2 && s->iface[2].neighbours ? "ADAPTER OK" : "ADAPTER OFF");
+			puts_at(u, x, linked ? "ADAPTER OK" : "ADAPTER OFF");
 		}
 	}
 	for (unsigned i = 0; i < GN_BOXES; i++) {
@@ -863,6 +869,7 @@ static void draw_foot(struct gn_ui *u)
 	    u->typing > LETTER            ? "Y yes   N no" :
 	    u->view == CONFLICT && same(u->rival, u->post->status.address) ?
 					    "A change your address   N next   Esc later" :
+	    u->view == TALK && u->strangers ? "Enter write to this one   Up/Down older/newer   Tab about them   Esc back" :
 	    u->view == APPS && u->apps->card ? "Enter copy to the Terminal   Esc back" :
 					    keys[u->view]);
 }
@@ -1178,9 +1185,24 @@ static void key_home(struct gn_ui *u, uint32_t key)
 	}
 }
 
+/* Who has called, in the newest call on the display. */
+static bool caller(struct gn_ui *u, struct gn_addr *who)
+{
+	const uint8_t box = talk_box(u);
+	uint8_t text[GN_LETTER_MAX];
+	struct gn_letter l;
+
+	if (box == GN_NO_BOX || !gn_archive_letter(u->archive, box, u->back, &l, text) || l.state != GN_LETTER_RECEIVED) {
+		return false;
+	}
+	*who = l.who;
+	return true;
+}
+
 static void key_talk(struct gn_ui *u, uint32_t key)
 {
 	const uint8_t box = talk_box(u);
+	struct gn_addr who;
 
 	switch (key) {
 	case GN_KEY_UP:
@@ -1198,6 +1220,14 @@ static void key_talk(struct gn_ui *u, uint32_t key)
 	case GN_KEY_TAB:
 		if (!u->strangers && !same(u->who, everybody)) {
 			person(u, u->who);
+		} else if (caller(u, &who)) {
+			person(u, who);
+			u->before = HOME;
+		}
+		break;
+	case GN_KEY_ENTER: /* only if nothing can be typed here */
+		if (u->strangers && caller(u, &who)) {
+			talk_to(u, who, false);
 		}
 		break;
 	case GN_KEY_ESCAPE:

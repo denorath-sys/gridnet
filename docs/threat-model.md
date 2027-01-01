@@ -1,6 +1,6 @@
 # GRIDNET — Threat Model
 
-**REV 0.11**
+**REV 0.12**
 
 This document says who GRIDNET defends against, who it does not, and why.
 It exists because the protocol had no authentication of any kind and no
@@ -21,6 +21,8 @@ REV 0.8 puts the user's key in the Terminal instead of the Adapter (D5).
 REV 0.9 adds how the two are paired (D11).
 REV 0.10 adds what an unsigned common clock of the mesh costs.
 REV 0.11 adds the Bluetooth keyboard (D12).
+REV 0.12 changes D9 after a review: Terminals make themselves known in advance, a call under a new
+key is carried, and radio can no longer fill the powerline.
 
 ## Scope
 
@@ -362,13 +364,24 @@ hours.** They are hours of the receiver's uptime, since the ESP32-C3 has no
 clock, and they are kept in flash. Each acquaintance has an allowance of its
 own. All strangers share one, so a thousand identities are worth one.
 
+**A Terminal makes itself known in advance** (REV 0.12). Beacons go one hop, so an
+Adapter never heard the Terminal behind another one until it wrote something. Everybody
+who rarely writes was a stranger in an emergency, and one radio with ever new names
+kept their calls from getting beyond their own house. Now every Terminal sends a `BROADCAST`
+without a text: one to eleven minutes after it starts, then about every three hours, or every twelve while
+it is without an Adapter, to spare the batteries. It is
+relayed like any other but nobody is shown it, and it is paid from the allowance for forwarding, not from the
+one for emergencies. After about three days of uptime everybody in reach is an acquaintance.
+
 | Allowance, per interface | Burst | Then |
 |---|---|---|
 | Repeating one acquaintance's broadcasts | 3 s airtime | 0.2% of the channel |
 | Repeating all strangers' broadcasts | 3 s | 0.2% |
 | Forwarding one acquaintance's signed packets | 10 s | 2% |
 | Forwarding all strangers' signed packets | 30 s | 10% |
-| Forwarding all unsigned packets | 30 s | 20% |
+| Forwarding all unsigned packets that came in by one interface | 30 s | 20% |
+| From the mesh to the powerline, all unsigned packets | 30 s | 1% |
+| From the mesh to the powerline, all strangers' signed packets, not broadcasts | 30 s | 1% |
 | `IDENT` to everyone in earshot | 4 | one per 5 min |
 | `IDENT` to somebody further away (not per interface) | 32 | one per 2 min |
 | `IDENT_REQ` (not per interface) | 32 | one per min |
@@ -376,13 +389,15 @@ own. All strangers share one, so a thousand identities are worth one.
 
 - **Unsigned packets share one allowance whatever name they carry.** Otherwise borrowing twenty names is worth twenty allowances. The way out for somebody being crowded out is to sign.
 - **Airtime is what is counted**, so on the mesh the same allowance goes a hundred times further.
+- **From the mesh to the powerline the limit is lower** (REV 0.12). A packet costs a hundred times more there than its sender has spent, and every Adapter in reach of a radio has an allowance to give: with 20% each, five of them filled the powerline.
+- **Our own Terminal's unsigned packets are not in one pot with a neighbour's** (REV 0.12), since they come in over the link.
 - **A broadcast over the limit is still shown** by whoever hears it. It is just not repeated.
-- **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
+- **Tables are bounded too:** 256 keys, of which an acquaintance's is never dropped to make room, and the last 64 are only for those who have something to say; 64 strange neighbours per interface; 192 routes, at most 96 of them through strangers; 256 addresses in all ([`routing.md`](routing.md), "Memory").
 - **1024 delivered message numbers, of all senders together** (REV 0.5; it was 1024 for each of 256). When they run out, strangers lose theirs first, then whoever has the most. Losing the oldest number means that everything from that sender up to it is refused, never that it could be replayed.
 - **Messages taken** (REV 0.6), since each wears out the flash: 500 at once and 120 an hour from each acquaintance, 300 at once and 240 an hour from all strangers together. Whoever has more is put off, not refused: without an `ACK` the sender tries again.
 - **Messages waiting to be read** (REV 0.7): 96, at most 24 from one sender and 48 from strangers; and 32 broadcasts, at most 4 and 16. Strangers cannot keep acquaintances out, but two strangers can keep out all other strangers. A message that has been acknowledged is never dropped to make room ([`firmware-arch.md`](firmware-arch.md), "Received messages").
 - **Eight key conflicts** waiting for the user (REV 0.5). The oldest makes room, and returns when that key is heard again.
-- **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped and an emergency takes the place of a flood. When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
+- **So is what is remembered about packets and people:** the last 64 packets seen, six waiting to be repeated, 16 questions about keys, and the allowances of 32 acquaintances. If a seventh packet is to be repeated, a flood is dropped, an emergency takes the place of a flood, and an acquaintance's takes that of a stranger's (REV 0.12). When a 33rd acquaintance needs an allowance, the one that has used the least of its own is forgotten.
 
 The numbers are judgement, not measurement. They are in
 `gridnet_sim/quota.py`.
@@ -418,6 +433,7 @@ a third to reach each other and have no route yet, it took two to three minutes.
 **Relays do not judge other people's keys.** A relay that had pinned another key
 for the sender used to drop the packet, which let any relay decide who may be
 heard. It now carries it on the strangers' allowance, and the recipient decides.
+Since REV 0.12 that goes for broadcasts, too.
 
 **When something does not open,** either it is forged or one side has a new key
 that the other missed, as happens when a distant neighbour's module is
@@ -473,7 +489,7 @@ work.
 **A replay can still be news to someone.** The window only protects a node
 that has heard something newer. A `BROADCAST` captured yesterday is accepted as
 fresh by a node that was off, or that has heard nothing from its sender since.
-Clocks cannot help: the Terminal has a DS3231, the Adapter has no RTC at all,
+Clocks cannot help: the Terminal has one that its user sets, the Adapter has none at all,
 and a disaster network cannot assume time sync.
 
 **Someone on two segments can make them look like one.** A beacon captured on
@@ -482,17 +498,20 @@ validly signed, and a lie about who is in earshot. The cost to the victim is a
 wasted first attempt per message, after which it floods.
 
 **A genuine node with a new key goes unheard until a person decides.** If a
-neighbour's ESP32-C3 has been replaced, even its emergency broadcasts are
-refused by everyone who pinned the old key, and the conflict is shown instead.
-The alternative is that anyone can raise a false alarm in a trusted name.
+neighbour's ESP32-C3 has been replaced, everyone who pinned the old key is shown
+the conflict instead of its emergency broadcasts.
+The alternative is that anyone can raise a false alarm in a trusted name. But each
+decides only for themselves: the broadcasts are carried on (REV 0.12). Adapters have no user to
+ask, so until then such a Terminal was cut off from everybody for good. They still count it as a
+stranger.
 
-**On its first day a network is all strangers.** Everyone shares the one
+**In its first three days a network is all strangers.** Everyone shares the one
 allowance, so a spammer can use up the repeats a genuine emergency needs. In the
 measurements above 47 of 57 deliveries still arrived with nodes deaf to each
-other and 62 of 72 across a bridge. After a day, all of them did. A newcomer to
-an old network is in the same position for its first day.
+other and 62 of 72 across a bridge. Later, all of them did. A newcomer to
+an old network is in the same position at first.
 
-**Patience defeats it.** Someone who keeps a hundred keys alive for a day has a
+**Patience defeats it.** Someone who keeps a hundred keys alive for some days has a
 hundred allowances, and two hundred and fifty fill a key table for good, after
 which newcomers are refused. Whether to let people vouch for each other, or
 prune acquaintances that have gone silent, is undecided.

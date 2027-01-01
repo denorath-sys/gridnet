@@ -143,7 +143,7 @@ The Adapter gets its address when the two are paired ([`pairing.md`](pairing.md)
 |---|---|---|
 | MSG | `0x01` | Standard message, encrypted, up to 214 bytes of text, 150 if also signed |
 | ACK | `0x02` | Delivery acknowledgement: the 4-byte `SEQ` received. Encrypted (20 bytes) and signed if what it acknowledges was |
-| BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 134 bytes of text. Never acknowledged, never retried |
+| BROADCAST | `0x03` | Emergency broadcast, all nodes, always signed. Payload: the sender's 32-byte public key, then up to 134 bytes of text. Never acknowledged, never retried. Without a text it only says that its sender is there, see below |
 | ROUTE | `0x04` | Routing table update, always signed |
 | IDENT | `0x05` | A node's 32-byte Ed25519 public key, signed with it |
 | IDENT_REQ | `0x06` | Asks `DST` for its `IDENT`; no payload, unsigned |
@@ -159,6 +159,7 @@ The Adapter gets its address when the two are paired ([`pairing.md`](pairing.md)
 - Known destination: sent by the cheapest path, naming the next hop in `NEXT`; only that node forwards it
 - Unknown destination, or a routed attempt that got no `ACK`: flooded on every interface. On the mesh everyone repeats a flood once ([`routing.md`](routing.md) R10). A node on several interfaces carries it across after a random delay of up to 0.5 s, unless it hears another node do it first
 - Broadcast: every node repeats it once on each interface after a random delay of up to 5 s, unless it has by then heard three copies there from nodes that hear exactly whom it hears
+- Presence: a Terminal sends a `BROADCAST` without a text 1–11 minutes after it starts and then every 180–190 minutes, without an Adapter only every fourth time. It is relayed like any other, but not shown to anybody. It makes the Terminal known before it has to call for help ([`threat-model.md`](threat-model.md) D9)
 - Store-and-forward: if the destination is unreachable, the sender keeps the message for up to 7 days, across reboots. At most 32 messages wait at a time; the next is refused, and the user told
 - Retries: four after 30 s each, then after 1, 2, 4, 8 and from there on every 16 minutes, each plus up to 10% random. A signed packet from the destination, an `ACK` from it or a new route to it starts the schedule over, with the first attempt within 5 s but not less than 30 s after the last
 - Every device forwards for others automatically. A message received twice is acknowledged twice and shown once
@@ -189,8 +190,8 @@ typedef struct {
 - **Asking:** a node with an undelivered message, or an `ACK` to send, and no path sends the destination at 64, at most once per 600 s per destination.
 - **Expiry:** a neighbour after 1000 s of silence, with every route through it; a route after 1990 s without refresh.
 
-On an ordinary segment, where every node hears every other, no `ROUTE` packet
-is ever sent. Twenty silent nodes spend 1.9% of a 2.4 kbps channel, against
+On a single segment, where every node hears every other and none has a second
+interface to somewhere else, no `ROUTE` packet is ever sent. Twenty silent nodes spend 1.9% of a 2.4 kbps channel, against
 13.2% for the REV 0.5 scheme that re-broadcast full tables every 60 s.
 
 ## Text
@@ -289,7 +290,7 @@ in the simulator only:
 - **Old messages, if a key leaks.** Whoever recorded them can then read them.
 - **A signed route can still be a lie.** It says who claims to know the way, not that there is one.
 - **First contact.** Whoever is heard first under an address owns it on that device, until people compare fingerprints.
-- **Flooding by the patient.** Strangers share one small allowance of other nodes' airtime, but a key that has been around for a day gets its own.
+- **Flooding by the patient.** Strangers share one small allowance of other nodes' airtime, but a key that has been around for some three days gets its own.
 
 ---
 

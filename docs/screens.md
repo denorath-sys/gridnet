@@ -1,6 +1,6 @@
 # GRIDNET — The Terminal's screens
 
-**REV 0.2**
+**REV 0.3**
 
 What the user sees and which keys do what. 80 by 25 characters, amber on black by night
 and black on white by day.
@@ -158,7 +158,9 @@ the light under the keys with them.
 - **Any key makes light, and does nothing else**: whoever pressed it could not see what it would do. The display is back after 0.2 s.
 - **A short press of the button** at the left makes light, too, or makes dark at once.
 - **A message makes light for half a minute.** It counts as unread until a key is pressed, even if its conversation is on the display. If a conversation already has unread messages, the next ones make light only once every ten minutes.
-- **Strangers do not make light**, and neither do messages for applications. Otherwise anybody could empty the battery.
+- **Strangers make light and sound only once every ten minutes**, all together, and each time it takes twice as long, up to 160 minutes, until somebody presses a key. Otherwise anybody could empty the battery. But one of them may need help, so they are not ignored.
+- **Whoever is in the address book is no stranger**, even if the radio part has hardly heard of them.
+- **Messages for applications** do not make light.
 - **Everything else goes on**: messages are stored, and applications run.
 
 ## Text

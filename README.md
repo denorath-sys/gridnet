@@ -226,7 +226,7 @@ They are listed here so that nobody has to discover them.
 - **Keys are permanent.** Whoever recorded the wire and later gets hold of a device can read its old messages.
 - **First contact is trusted.** Whoever is heard first under an address owns it on that device, until two people compare fingerprints.
 - **A signature proves who said it, not that it is true.** A node can announce a route that does not exist, and only be identified for it.
-- **Strangers are limited, the patient are not.** Unknown keys share a small allowance of airtime, but a key that has been around for a day gets its own.
+- **Strangers are limited, the patient are not.** Unknown keys share a small allowance of airtime, but a key that has been around for some three days gets its own. Every Terminal makes itself known every three hours for that.
 - **Duplicate addresses are found but not resolved.** One of the two owners has to choose another.
 - **No power line in a power cut.** The Adapter has no battery and, for safety, no socket to feed it through. Who is out of reach by radio is out of reach until the mains is back.
 - **The range is unmeasured.** Every figure for routing and channels comes from data sheets and arithmetic.

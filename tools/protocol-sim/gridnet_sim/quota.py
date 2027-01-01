@@ -2,7 +2,8 @@
 
 Keys are free, so counting per identity limits nobody. Nodes we have known for
 a while each get an allowance of their own, for what they sign; all strangers
-share one, and so do all unsigned packets, whatever name is on them. A thousand
+share one, and so do all unsigned packets that come in by one interface,
+whatever name is on them. A thousand
 strangers are one stranger.
 """
 
@@ -27,7 +28,10 @@ class Allowance:
 # In seconds of airtime on the interface concerned, so the mesh is nearly free.
 RELAY_KNOWN = Allowance(burst=10.0, rate=0.02)
 RELAY_STRANGERS = Allowance(burst=30.0, rate=0.10)
-RELAY_UNSIGNED = Allowance(burst=30.0, rate=0.20)
+RELAY_UNSIGNED = Allowance(burst=30.0, rate=0.20)  # of each interface they come in by, so our own Terminal has one alone
+# From the mesh to the powerline, strangers and unsigned ones each. There a
+# packet costs a hundred times what its sender has spent.
+RELAY_FROM_AIR = Allowance(burst=30.0, rate=0.01)
 BROADCAST_KNOWN = Allowance(burst=3.0, rate=0.002)
 BROADCAST_STRANGERS = Allowance(burst=3.0, rate=0.002)
 

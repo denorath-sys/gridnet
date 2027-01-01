@@ -196,7 +196,8 @@ struct gn_relay { /* a packet to be repeated */
 	enum gn_trust trust;
 	struct gn_addr src;
 	bool broadcast;
-	int8_t came_by; /* interface, of a flood */
+	uint8_t rank; /* what it matters, see relay_slot() */
+	uint8_t came_by; /* interface */
 	uint8_t len;
 	uint8_t data[GN_PACKET_MAX];
 };
@@ -278,6 +279,7 @@ int gn_node_send(struct gn_node *n, struct gn_addr dst, enum gn_type type, const
 		 bool is_signed, uint32_t *seq, int64_t now);
 
 /* To everyone, once: nobody acknowledges it. Returns 0 or an error. */
+/* Without a text it only says that we are here; nobody is shown that. */
 int gn_node_broadcast(struct gn_node *n, const uint8_t *text, size_t len, int64_t now);
 
 /* For the driver, see transmit(). */

@@ -74,6 +74,8 @@ struct gn_unit {
 	bool linked;
 	bool must_renew; /* the Adapter has got another address or network */
 	int64_t hour_at;
+	int64_t show_at; /* when to tell everybody again that we are here */
+	uint32_t shows;
 	struct gn_storage storage;
 	struct gn_auth auth;
 	struct gn_node node;

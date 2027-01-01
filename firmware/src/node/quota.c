@@ -14,6 +14,8 @@ struct allowance {
 static const struct allowance relay_known = {10000, 50};      /* 10 s, then 2 % of the channel */
 static const struct allowance relay_strangers = {30000, 10};  /* 30 s, then 10 % */
 static const struct allowance relay_unsigned = {30000, 5};    /* 30 s, then 20 % */
+/* From the mesh to the powerline, where a packet costs a hundred times what its sender has spent. */
+static const struct allowance relay_from_air = {30000, 100};  /* 30 s, then 1 % */
 static const struct allowance broadcast_any = {3000, 500};    /* 3 s, then 0.2 % */
 static const struct allowance ident_answers = {4, 300000};    /* 4, then one per 5 min */
 static const struct allowance ident_remote = {32, 120000};    /* 32, then one per 2 min */
@@ -64,18 +66,29 @@ bool gn_quota_acquaintance(struct gn_quotas *q, struct gn_addr whose, enum gn_in
 	return true;
 }
 
-bool gn_quota_unsigned(struct gn_quotas *q, enum gn_interface iface, uint32_t airtime, int64_t now)
+bool gn_quota_unsigned(struct gn_quotas *q, enum gn_interface from, enum gn_interface iface, uint32_t airtime,
+		       int64_t now)
 {
-	return spend(&q->shared[GN_ACCOUNT_UNSIGNED + iface], &relay_unsigned, airtime_cost(&relay_unsigned, airtime),
+	const struct allowance *a = from == GN_MESH && iface == GN_PLC ? &relay_from_air : &relay_unsigned;
+
+	return spend(&q->shared[GN_ACCOUNT_UNSIGNED + (int)from * GN_INTERFACES + (int)iface], a, airtime_cost(a, airtime),
 		     now);
 }
 
-bool gn_quota_strangers(struct gn_quotas *q, enum gn_interface iface, bool broadcast, uint32_t airtime, int64_t now)
+bool gn_quota_strangers(struct gn_quotas *q, enum gn_interface from, enum gn_interface iface, bool broadcast,
+			uint32_t airtime, int64_t now)
 {
-	const struct allowance *a = broadcast ? &broadcast_any : &relay_strangers;
-	const int account = broadcast ? GN_ACCOUNT_STRANGERS_BROADCAST : GN_ACCOUNT_STRANGERS;
+	const struct allowance *a = &relay_strangers;
+	int account = GN_ACCOUNT_STRANGERS + (int)iface;
 
-	return spend(&q->shared[account + (int)iface], a, airtime_cost(a, airtime), now);
+	if (broadcast) {
+		a = &broadcast_any;
+		account = GN_ACCOUNT_STRANGERS_BROADCAST + (int)iface;
+	} else if (from == GN_MESH && iface == GN_PLC) {
+		a = &relay_from_air;
+		account = GN_ACCOUNT_STRANGERS_FROM_AIR;
+	}
+	return spend(&q->shared[account], a, airtime_cost(a, airtime), now);
 }
 
 bool gn_quota_ident(struct gn_quotas *q, enum gn_interface iface, int64_t now)

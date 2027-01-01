@@ -404,6 +404,12 @@ static bool on_installed(void *ctx, const struct gn_app_name *app)
 	return true;
 }
 
+static bool on_named(void *ctx, struct gn_addr who)
+{
+	(void)ctx, (void)who;
+	return false;
+}
+
 static void on_changed(void *ctx, uint8_t box)
 {
 	(void)ctx;
@@ -421,7 +427,7 @@ static void on_trouble(void *ctx, bool trouble)
 static void boot_screen(struct device *d)
 {
 	const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
-	const struct gn_post_callbacks post = {d, on_time, on_installed, on_changed, on_trouble};
+	const struct gn_post_callbacks post = {d, on_time, on_installed, on_named, on_changed, on_trouble};
 	const struct gn_fs fs = disk_fs(&d->disk);
 
 	d->news = 0;

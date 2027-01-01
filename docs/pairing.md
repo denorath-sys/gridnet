@@ -60,7 +60,7 @@ the owner's key or messages, because those are in the Terminal.
 | Wi-Fi | network name and passphrase | the same |
 | Its own address | had one | **gets it here**: the Terminal's with `UNIT` + 128. A second, third and fourth Adapter of the same Terminal get 32 more each, going around at 256 to 128 |
 
-- **They know each other's keys from the start.** There is no first contact that somebody else could get in on (D1), and both are acquaintances at once instead of after 24 hours (D9). So the Adapter forwards for its own Terminal on that Terminal's own allowance, not on the one all strangers share.
+- **They know each other's keys from the start.** There is no first contact that somebody else could get in on (D1), and both are acquaintances at once instead of after some three days (D9). So the Adapter forwards for its own Terminal on that Terminal's own allowance, not on the one all strangers share.
 - **The link is an encrypted Wi-Fi network of its own.** The passphrase is 128 random bits from the Adapter, in hexadecimal. The name is `GRIDNET-` and 8 digits from the hash of the Adapter's key.
 - **Several Terminals can share an Adapter**, for instance a family's. They all have the same passphrase, so taking it away from one means a new one for all: that is what "no" to the question above does.
 - **A Terminal remembers 4 Adapters**, for example at home and at work, and uses whichever it hears.

@@ -23,7 +23,7 @@ struct uart {
 	uint32_t ctl0, baud;
 	uint8_t data;
 	uint64_t changed_at; /* its clock or its divider */
-	bool has, overrun;
+	bool has, overrun, told;
 	unsigned long lost, sent, got, damaged;
 	void (*out)(uint8_t byte);
 };
@@ -478,6 +478,7 @@ static uint32_t uart_access(unsigned n, uint32_t at, bool write, uint32_t v)
 	needs_clock(n ? 1 : 2, n ? 18 : 14);
 	switch (at) {
 	case 0:
+		u->told = u->overrun;
 		return (u->has ? 0x20u : 0) | (u->overrun ? 8u : 0) | (cycles + BYTE_TIME >= u->sent_at ? 0x80u : 0) |
 		       (cycles >= u->sent_at ? 0x40u : 0);
 	case 4:
@@ -500,7 +501,8 @@ static uint32_t uart_access(unsigned n, uint32_t at, bool write, uint32_t v)
 			}
 			return 0;
 		}
-		u->has = u->overrun = false;
+		u->has = false;
+		u->overrun = u->overrun && !u->told; /* only if the status was read with it in there */
 		return u->data;
 	case 8:
 		if (write) {

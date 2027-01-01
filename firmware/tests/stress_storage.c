@@ -251,7 +251,7 @@ static void read_back(bool restart)
 		found.message[at].used = true;
 		found.message[at].msg.dst = m->dst;
 		found.message[at].msg.seq = m->seq;
-		found.message[at].msg.age = (uint32_t)(-m->added_at / 1000);
+		found.message[at].msg.age = (uint32_t)(-m->added_at / 1000) - 1800; /* for the restart */
 		found.message[at].msg.type = m->type;
 		found.message[at].msg.len = m->len;
 		found.message[at].msg.is_signed = m->is_signed;

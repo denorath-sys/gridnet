@@ -68,7 +68,7 @@ takes 18.3 of the 32 KB there are. They run on the ESP32-C3 in both units:
 - The Terminal is a whole node, so it goes on working when the Adapter has no power ([`channels.md`](channels.md) C5).
 - What the two processors say to each other is in [`console.md`](console.md).
 
-**The rest fits the GD32VF103:** 94.5 KB of flash and 18.3 KB of RAM. That leaves 13.5 KB of flash beside
+**The rest fits the GD32VF103:** 95.1 KB of flash and 18.3 KB of RAM. That leaves 12.9 KB of flash beside
 the bootloader, for which 20 KB are reserved. What each part takes: [`firmware/size`](../firmware/size/).
 
 ## Node Storage
@@ -122,6 +122,7 @@ Numbers are never used twice.
 - **And for 32 broadcasts**, at most 4 from one sender and 16 from strangers. They come only once, so here a new one replaces the oldest: the sender's own, or else a stranger's. A stranger's never replaces an acquaintance's. One that cannot be kept is still shown if somebody is there.
 - **Game packets do not wait.**
 - **Their age is counted in hours of uptime.** There is no clock, and hours without power are missing.
+- **So is the age of what waits to be sent**, which ends after seven days. It is written down every hour, and a restart counts as half an hour, or a Terminal that is never on for a whole hour would try for ever.
 
 ## Filesystem Layout
 
@@ -160,7 +161,7 @@ their own messages, and no cleaning up is ever needed.
 | Applications | 14: 7 applications, each with one for messages from strangers | The same. So with more than 7 applications that get messages, unread ones can be lost |
 | Broadcasts | 2 | |
 
-- **Whoever the user has written to is no stranger**, nor is an acquaintance of the node.
+- **Whoever the user has written to is no stranger**, nor is an acquaintance of the node or anybody in the address book.
 - **What has not been sent yet is never pushed out.** Up to 32 messages can wait for that. A box with one that has no outcome yet is not given up either.
 - **An application's messages wait until it takes them**, also while it is not running. If 128 are waiting, new ones are dropped: they were acknowledged, but nobody has read what came before. Those for an application that is not installed are dropped at once, or they would block the ESP32-C3's inbox.
 - **What an application sends is not kept.** If power fails before the ESP32-C3 has it, it is lost.

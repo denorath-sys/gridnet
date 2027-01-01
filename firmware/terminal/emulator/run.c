@@ -715,6 +715,14 @@ static void use(void)
 		assert(!panel.asleep);
 	}
 
+	/* A byte was lost just after the status had been read: only the mark of it is left. */
+	for (unsigned i = 0; i < 2; i++) {
+		chip.uart[i].overrun = true;
+		chip.uart[i].told = false;
+		run(100);
+		assert(!chip.uart[i].overrun);
+	}
+
 	/* At a computer the ESP32-C3 has to stay awake. */
 	run(121000);
 	assert(panel.asleep);

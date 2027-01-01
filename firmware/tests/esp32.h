@@ -24,6 +24,7 @@ static struct {
 	} mail[64];
 	uint32_t outcome[64];
 	bool deaf; /* it hangs */
+	bool alone; /* its Adapter is gone */
 	bool given_up;
 	bool all_answer; /* Mehmet, too, who is away otherwise */
 	struct gn_line line;
@@ -71,7 +72,8 @@ static void radio_answers(const uint8_t *f, size_t len)
 	case GN_STATUS:
 		memcpy(p, esp.address.b, 4);
 		p += 4;
-		memcpy(p, (const uint8_t[]){0, 0, 2, 6, 2, 1, 0, 0, 1}, 9);
+		/* Either the link to its Adapter or the mesh. */
+		memcpy(p, esp.alone ? (const uint8_t[]){0, 0, 2, 6, 1, 0, 0, 0, 1} : (const uint8_t[]){0, 0, 1, 0, 2, 1, 0, 0, 1}, 9);
 		p += 9;
 		esp.news &= (uint8_t)~GN_NEWS_STATUS;
 		break;

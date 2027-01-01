@@ -117,7 +117,7 @@ on its one:
 
 - **Its position is fixed and known.** It is in a wall socket. The Terminal is carried around, closed, and switched off.
 - **Its radio is already an AP and already powered** for W1.
-- **It is present when the Terminal is not**, which matters for a network whose store-and-forward relays traffic for seven days.
+- **It is present when the Terminal is not**, which matters for a network in which everybody carries the packets of the others.
 
 The Terminal reaches the mesh through its own Adapter over W1, so this costs
 the Terminal nothing. **Without mains none of the three holds.** The Adapter has

@@ -368,7 +368,7 @@ void gn_plc_bytes(struct gn_plc *p, const uint8_t *data, size_t len, int64_t now
 		return;
 	}
 	p->byte_at = now;
-	while (len--) {
+	while (len-- && p->state != GN_PLC_RESET) { /* what it says may have been a reason to begin again */
 		p->rx[p->len++] = *data++; /* a whole frame just fits, and does not stay */
 		parse(p, now);
 	}

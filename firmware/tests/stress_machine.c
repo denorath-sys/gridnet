@@ -620,13 +620,60 @@ static void display_sleeps(void)
 	run(121000);
 	assert(panel.asleep);
 
-	/* From a stranger it waits until one looks. */
-	arrives((struct gn_addr){{9, 9, 9, 9}}, GN_MSG, 2, false, 0, "Buy something!");
+	/* Strangers can call, but the more seldom the longer nobody answers them. */
+	arrives((struct gn_addr){{9, 9, 9, 9}}, GN_BROADCAST, 2, false, 0, "Help, third floor!");
 	run(5000);
-	assert(panel.asleep && rung == 4);
+	assert(!panel.asleep && rung == 5);
+	run(31000);
+	assert(panel.asleep);
+	for (unsigned i = 1; i <= 200; i++) { /* ever new ones, once a minute */
+		arrives((struct gn_addr){{9, 9, 8, (uint8_t)i}}, GN_BROADCAST, 2, false, 0, "Buy something!");
+		run(60000);
+	}
+	assert(rung >= 8 && rung <= 9 && panel.asleep); /* after 10, 30, 70 and 150 minutes */
+	/* Once somebody has been there, it begins anew: after 10 minutes, 10 more, and then 20. */
+	press(GN_KEY_ESCAPE);
+	rung = 0;
+	for (unsigned i = 1; i <= 4; i++) {
+		run(601000);
+		arrives((struct gn_addr){{9, 9, 7, (uint8_t)i}}, GN_BROADCAST, 2, false, 0, "Is nobody there?");
+		run(3000);
+		assert(rung == (i < 3 ? i : i - 1));
+	}
+	run(31000);
+	assert(panel.asleep);
+	rung = 4;
+	/* Whoever has a name here is none, whatever the radio part says. */
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
+	press('p');
+	press('a');
+	write_text("1.3.9.1");
+	press(GN_KEY_ENTER);
+	write_text("Zeki");
+	press(GN_KEY_ENTER);
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
+	run(121000);
+	assert(panel.asleep);
+	arrives((struct gn_addr){{1, 3, 9, 1}}, GN_BROADCAST, 2, false, 0, "Water in the cellar");
+	run(5000);
+	assert(!panel.asleep && rung == 5 && m.archive.box[GN_BOX_CALLS].unread == 1);
+	gn_post_live(&m.post, (struct gn_addr){{1, 3, 9, 1}}, GN_BROADCAST, GN_TRUST_PINNED, (const uint8_t *)"More!", 5);
+	assert(m.archive.box[GN_BOX_CALLS].unread == 2);
+	run(31000);
+	assert(panel.asleep);
 	press(GN_KEY_ESCAPE);
 	run(100);
-	MUST_SEE("3 NEW");
+	/* They are somebody one can write to. */
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	MUST_SEE("Calls by strangers");
+	press(GN_KEY_ENTER);
+	MUST_SEE("09.09.07.04");
+	MUST_SEE("Enter send");
+	press(GN_KEY_ESCAPE);
+	press(GN_KEY_ESCAPE);
 	press(GN_KEY_ESCAPE);
 	press(GN_KEY_DOWN);
 

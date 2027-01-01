@@ -25,7 +25,9 @@ ALWAYS_SIGNED = frozenset({
 
 REPLAY_WINDOW = 256  # sequence numbers, one bit each: 32 bytes per known node
 MESSAGE_LIFETIME_HOURS = 7 * 24  # a sender gives up on a stored message after this
-SAVE_INTERVAL = 6 * 3600.0  # how often the ages of waiting messages go to flash
+SAVE_INTERVAL = 3600.0  # how often the ages of waiting messages go to flash
+SAVE_FIRST = 60.0  # after a reboot
+AGE_LOST = SAVE_INTERVAL / 2  # by a reboot, on average. Without it, messages never expire if none lasts an hour
 MAX_REMEMBERED = 1024  # delivered message numbers, of all senders together
 MAX_CONFLICTS = 8
 # Each message kept is a write to flash, which lasts for so many. How many to take
@@ -42,6 +44,7 @@ SEQ_RESERVE = 1000  # docs/protocol.md: persist a counter ahead of the current o
 ACQUAINTED_AFTER = 24
 ACQUAINTANCE_TICK = 3600.0
 MAX_PINS = 256
+MAX_PINS_FOR_PRESENCE = 192  # the rest is for those who have something to say
 
 
 class Trust(Enum):
@@ -173,7 +176,11 @@ class Authenticator:
         refused = None if pkt.dst in (self.address, BROADCAST) else Trust.UNKNOWN
         if not ed25519.verify(key, pkt.signed_content(), pkt.signature):
             return refused
+        if pkt.type == MessageType.BROADCAST and pkt.dst == BROADCAST:
+            refused = Trust.UNKNOWN  # that goes for a call to everybody too, once we know that it has an author
         if pinned is None:
+            if pkt.is_presence and len(self.store.pins) >= MAX_PINS_FOR_PRESENCE:
+                return refused
             if len(self.store.pins) >= MAX_PINS and not self._forget_a_stranger():
                 return None
             self.store.pins[pkt.src] = key
