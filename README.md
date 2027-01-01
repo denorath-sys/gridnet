@@ -16,7 +16,7 @@
 <p align="center">
   <a href="media/gridnet.mp4"><img src="media/video.png" width="720" alt="Watch the video: GRIDNET in 69 seconds"></a><br>
   <em>69 seconds, with sound and captions. The voice is synthetic (ElevenLabs); the screens and boards are the project's own.<br>
-  The video shows an older Adapter, and its first sentence needs the same correction as this page got: see <a href="#in-a-power-cut">In a power cut</a>.</em>
+  Two things in it are too good: the wires in the walls only help <a href="#in-a-power-cut">while there is electricity</a>, and in full sun the screen is hard to read. The Adapter's board has changed since.</em>
 </p>
 
 > [!WARNING]
@@ -264,7 +264,7 @@ They are listed here so that nobody has to discover them.
 - **Duplicate addresses are found but not resolved.** One of the two owners has to choose another.
 - **No power line in a power cut.** The Adapter has no battery and, for safety, no socket to feed it through. Who is out of reach by radio is out of reach until the mains is back.
 - **The range is unmeasured.** Every figure for routing and channels comes from data sheets and arithmetic.
-- **It takes many neighbours.** If the radio only reaches the flats beside, above and below, and half of 36 flats have a Terminal, fewer than half of their pairs can reach each other in a power cut. That is a simulation.
+- **It takes many neighbours.** If the radio only reaches the flats beside, above and below, and half of 36 flats have a Terminal, fewer than half of the pairs among them can reach each other in a power cut. If 9 in 10 have one, nearly all can. That is a count of random cases, not a measurement.
 - **Encrypted radio may need a permit** in some countries. We have not clarified that for any.
 - **Stolen devices, traffic analysis and jamming** are out of scope.
 
