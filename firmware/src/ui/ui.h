@@ -121,6 +121,7 @@ struct gn_ui {
 	struct gn_addr own;
 	uint8_t step, found_count, chosen;
 	bool take_over;
+	uint32_t code; /* to be typed on the Bluetooth keyboard */
 	struct {
 		uint8_t id[8];
 		bool owned;

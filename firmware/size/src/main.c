@@ -207,9 +207,10 @@ static void live(void *c, struct gn_addr s, uint8_t t, enum gn_trust tr, const u
 #endif
 	lcd_write(x, n);
 }
+static void other_key(void *c, uint32_t k, bool r) { lcd_write((uint8_t *)&k, 2); }
 static void silent(void *c, bool s) { gpio_pin_configure(D(gpiob), 8, s ? GPIO_OUTPUT_LOW | GPIO_OPEN_DRAIN : GPIO_INPUT); }
 static void mismatch(void *c, uint8_t v) { lcd_write(&v, 1); }
-static const struct gn_screen_callbacks cb = { 0, w, reply, news, live, silent, mismatch };
+static const struct gn_screen_callbacks cb = { 0, w, reply, news, live, other_key, silent, mismatch };
 static void every_question(uint8_t *b, int64_t t)
 {
 	struct gn_addr a = { { b[0], b[1], b[2], b[3] } };

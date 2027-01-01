@@ -511,8 +511,18 @@ static void display_sleeps(void)
 	report(key_for('n', &(bool){0}, &(bool){0}), true);
 	run(5000);
 	assert(!panel.asleep && light && panel_brightness() == 3);
-	assert(!panel_shows("To whom"));
+	assert(!panel_shows("Write to (name"));
 	report(key_for('n', &(bool){0}, &(bool){0}), false);
+	run(121000);
+	assert(panel.asleep);
+	radio_key('n', false); /* the same with the Bluetooth keyboard */
+	radio_key('n', true);
+	run(100);
+	assert(!panel.asleep && !panel_shows("Write to (name"));
+	radio_key('n', false);
+	run(100);
+	MUST_SEE("Write to (name");
+	radio_key(GN_KEY_ESCAPE, false);
 	run(121000);
 	report(key_for(GN_KEY_BRIGHTER, &(bool){0}, &(bool){0}), true);
 	run(3000); /* it would repeat */
@@ -815,6 +825,9 @@ static void monkey(unsigned rounds)
 				 "abcdefghi jklmnopqrstuvw xyz abcdefghi jklmnopqrstuvw xyz abcdefghi jklmnopqrstuvw xyz abcde");
 			text[GN_LETTER_MAX] = 0;
 			arrives((struct gn_addr){{2, 1, 1, (uint8_t)(1 + rnd(30))}}, GN_MSG, 2, rnd(2), 0, text);
+		}
+		if (rnd(20) == 0) {
+			radio_key(rnd(2) ? rnd(0x200) : 0xF700 + rnd(10), rnd(4) == 0);
 		}
 		if (rnd(30) == 0) {
 			for (unsigned k = rnd(400); k; k--) {

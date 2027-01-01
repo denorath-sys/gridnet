@@ -203,6 +203,11 @@ bool gn_screen_choose(struct gn_screen *s, const uint8_t id[8], bool take_over, 
 	return go(s, now);
 }
 
+bool gn_screen_choose_keys(struct gn_screen *s, const uint8_t id[8], int64_t now)
+{
+	return ask_about(s, GN_KEYS_CHOOSE, id, 8, now);
+}
+
 bool gn_screen_enter(struct gn_screen *s, const char code[4], int64_t now)
 {
 	return ask_about(s, GN_PAIR_ENTER, code, 4, now);
@@ -285,6 +290,18 @@ static bool read(struct gn_reply *r, const uint8_t *p, size_t len)
 			r->is.pairing.found[i].strength = (int8_t)p[10 + 10 * i];
 		}
 		return true;
+	case GN_KEYS_STATE:
+		if (len % 10 != 5 || len > 5 + 10 * GN_SCREEN_FOUND) {
+			return false;
+		}
+		r->is.keys.step = (enum gn_keys_step)p[0];
+		r->is.keys.code = get32(p + 1);
+		r->is.keys.count = (uint8_t)(len / 10);
+		for (size_t i = 0; i < len / 10; i++) {
+			r->is.keys.found[i].id = p + 5 + 10 * i;
+			r->is.keys.found[i].strength = (int8_t)p[14 + 10 * i];
+		}
+		return true;
 	default:
 		return len == 0;
 	}
@@ -349,6 +366,8 @@ void gn_screen_push(struct gn_screen *s, uint8_t byte, int64_t now)
 		}
 	} else if (frame[0] == GN_LIVE && len >= 8) {
 		s->cb.live(s->cb.ctx, get_addr(frame + 2), frame[6], (enum gn_trust)frame[7], frame + 8, len - 8);
+	} else if (frame[0] == GN_KEY && len == 5) {
+		s->cb.key(s->cb.ctx, (uint32_t)(frame[2] << 8 | frame[3]), frame[4]);
 	} else if ((frame[0] & GN_ANSWER) && len >= 3) {
 		answered(s, frame, len, now);
 	}

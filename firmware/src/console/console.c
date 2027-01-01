@@ -55,6 +55,15 @@ static void put_fingerprint(struct gn_console *c, struct gn_addr addr, const uin
 	put(c, print, sizeof(print));
 }
 
+static void put_found(struct gn_console *c, const struct gn_found_list *list)
+{
+	for (size_t i = 0; i < list->count; i++) {
+		put(c, list->at[i].id, GN_FOUND_ID);
+		put8(c, list->at[i].owned);
+		put8(c, (uint8_t)list->at[i].strength);
+	}
+}
+
 /* ---------------------------------- news ---------------------------------- */
 
 static void tell(struct gn_console *c, enum gn_news what)
@@ -119,6 +128,31 @@ void gn_console_conflict(void *console, struct gn_addr addr, const uint8_t *know
 	tell(c, GN_NEWS_CONFLICT);
 }
 
+/* ----------------------------- the other keyboard ------------------------- */
+
+void gn_console_key(struct gn_console *c, uint32_t key, bool repeated)
+{
+	uint8_t frame[5 + 2] = {GN_KEY, 0, (uint8_t)(key >> 8), (uint8_t)key, repeated};
+
+	if (c->greeted) {
+		gn_wire_send(frame, 5, c->cfg.write, c->cfg.ctx);
+	}
+}
+
+void gn_console_keys_changed(struct gn_console *c)
+{
+	if (c->keys_watched) {
+		tell(c, GN_NEWS_KEYS);
+	}
+}
+
+static void stop_keys(struct gn_console *c)
+{
+	c->keys_watched = false;
+	gn_wireless_stop(c->cfg.wireless);
+	done(c, GN_NEWS_KEYS);
+}
+
 /* --------------------------------- pairing -------------------------------- */
 
 static void step(struct gn_console *c, enum gn_pairing_step to)
@@ -130,31 +164,10 @@ static void step(struct gn_console *c, enum gn_pairing_step to)
 static void on_found(void *console, const uint8_t id[GN_PAIRING_ID_SIZE], bool owned)
 {
 	struct gn_console *c = console;
-	const struct gn_found new = {{0}, owned, c->strength};
-	size_t at = 0;
 
-	while (at < c->found_count && memcmp(c->found[at].id, id, GN_PAIRING_ID_SIZE) != 0) {
-		at++;
+	if (gn_found_add(&c->found, id, owned, c->strength)) {
+		tell(c, GN_NEWS_PAIRING);
 	}
-	if (at < c->found_count) {
-		if (c->found[at].strength == new.strength && c->found[at].owned == owned) {
-			return;
-		}
-	} else if (at < GN_MAX_FOUND) {
-		c->found_count++;
-	} else if (c->found[--at].strength >= new.strength) {
-		return;
-	}
-	/* `at` is free now. Move what is weaker down, or what is stronger up. */
-	for (; at > 0 && c->found[at - 1].strength < new.strength; at--) {
-		c->found[at] = c->found[at - 1];
-	}
-	for (; at + 1u < c->found_count && c->found[at + 1].strength > new.strength; at++) {
-		c->found[at] = c->found[at + 1];
-	}
-	c->found[at] = new;
-	memcpy(c->found[at].id, id, GN_PAIRING_ID_SIZE);
-	tell(c, GN_NEWS_PAIRING);
 }
 
 static bool remember(struct gn_console *c, const struct gn_pairing_link *link)
@@ -195,7 +208,8 @@ static void stop_pairing(struct gn_console *c)
 {
 	gn_terminal_stop(&c->terminal);
 	c->step = GN_PAIR_IDLE;
-	c->found_count = 0;
+	c->found.count = 0;
+	done(c, GN_NEWS_PAIRING); /* nobody will ask about it */
 }
 
 void gn_console_pairing(struct gn_console *c, const uint8_t *frame, size_t len, int8_t strength, int64_t now)
@@ -211,6 +225,7 @@ static enum gn_wire_status hello(struct gn_console *c)
 {
 	/* Whoever was pairing is not there any more, or does not know. */
 	stop_pairing(c);
+	stop_keys(c);
 	c->greeted = true;
 	c->news = GN_NEWS_MAIL | GN_NEWS_OUTCOME | GN_NEWS_CONFLICT | GN_NEWS_STATUS;
 	c->news_at = INT64_MIN;
@@ -430,13 +445,38 @@ static enum gn_wire_status enter(struct gn_console *c, const uint8_t *p)
 static enum gn_wire_status pairing_state(struct gn_console *c)
 {
 	put8(c, c->step);
-	for (size_t i = 0; i < c->found_count; i++) {
-		put(c, c->found[i].id, GN_PAIRING_ID_SIZE);
-		put8(c, c->found[i].owned);
-		put8(c, (uint8_t)c->found[i].strength);
-	}
+	put_found(c, &c->found);
 	done(c, GN_NEWS_PAIRING);
 	return GN_OK;
+}
+
+static enum gn_wire_status keys(struct gn_console *c, uint8_t kind, const uint8_t *p, size_t len)
+{
+	struct gn_wireless *w = c->cfg.wireless;
+
+	if (len != (kind == GN_KEYS_CHOOSE ? GN_FOUND_ID : 0)) {
+		return GN_BAD;
+	}
+	c->keys_watched = kind != GN_KEYS_STOP;
+	switch (kind) {
+	case GN_KEYS_SEEK:
+		gn_wireless_seek(w, c->now);
+		return GN_OK;
+	case GN_KEYS_CHOOSE:
+		return gn_wireless_choose(w, p, c->now) ? GN_OK : GN_BAD;
+	case GN_KEYS_STOP:
+		stop_keys(c);
+		return GN_OK;
+	case GN_KEYS_FORGET:
+		gn_wireless_forget(w);
+		return GN_OK;
+	default:
+		put8(c, (uint8_t)gn_wireless_state(w));
+		put32(c, w->step == GN_KEYS_CODE ? w->code : 0);
+		put_found(c, &w->found);
+		done(c, GN_NEWS_KEYS);
+		return GN_OK;
+	}
 }
 
 static enum gn_wire_status answer(struct gn_console *c, uint8_t kind, const uint8_t *p, size_t len)
@@ -499,6 +539,12 @@ static enum gn_wire_status answer(struct gn_console *c, uint8_t kind, const uint
 		return len == 0 ? GN_OK : GN_BAD;
 	case GN_PAIR_STATE:
 		return len == 0 ? pairing_state(c) : GN_BAD;
+	case GN_KEYS_SEEK:
+	case GN_KEYS_CHOOSE:
+	case GN_KEYS_STOP:
+	case GN_KEYS_FORGET:
+	case GN_KEYS_STATE:
+		return keys(c, kind, p, len);
 	default:
 		return GN_BAD;
 	}

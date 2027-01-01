@@ -449,6 +449,11 @@ static void on_reply(void *ctx, const struct gn_reply *r)
 	u->replies++;
 }
 static void on_news(void *ctx, uint8_t news) { (void)ctx, (void)news; }
+static void on_other_key(void *ctx, uint32_t key, bool repeated)
+{
+	assert(false); /* there is no Bluetooth here */
+}
+
 static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust trust, const uint8_t *text, size_t len)
 {
 	(void)ctx, (void)src, (void)type, (void)trust, (void)text, (void)len;
@@ -654,7 +659,7 @@ int main(int argc, char **argv)
 	signal(SIGINT, give_up);
 	for (int i = 0; i < UNITS; i++) {
 		struct unit *u = &unit[i];
-		const struct gn_screen_callbacks cb = {u, on_write, on_reply, on_news, on_live, on_silent, on_mismatch};
+		const struct gn_screen_callbacks cb = {u, on_write, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
 		char path[300];
 
 		u->me = i;

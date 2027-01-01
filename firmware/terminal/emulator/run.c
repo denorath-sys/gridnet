@@ -645,6 +645,49 @@ static void use(void)
 	run(300);
 	assert(panel.asleep);
 
+	/* A keyboard through Bluetooth: it wakes the display as the built-in one does, and then types. */
+	press(GN_KEY_ESCAPE);
+	press('T');
+	press('B');
+	WAIT_FOR("There is none.", 1000);
+	press('S');
+	run(100);
+	esp.found = 3;
+	esp.news |= GN_NEWS_KEYS;
+	WAIT_FOR("Keyboard 3", 3000);
+	press(GN_KEY_ENTER);
+	WAIT_FOR("040718", 3000);
+	shot("bluetooth");
+	esp.keys_step = GN_KEYS_HERE;
+	esp.found = 0;
+	esp.news |= GN_NEWS_KEYS;
+	WAIT_FOR("It is connected.", 3000);
+	radio_key('f', false);
+	costs("a key, from Bluetooth to the display", WAIT_FOR("Forget this keyboard?", 1000));
+	radio_key('n', false);
+	radio_key(GN_KEY_ESCAPE, false);
+	radio_key(GN_KEY_ESCAPE, false);
+	WAIT_FOR("N write  E to all", 1000);
+	board.button = true;
+	run(150);
+	board.button = false;
+	run(5000);
+	assert(panel.asleep);
+	radio_key('n', false);
+	from = cycles;
+	while (panel.asleep) {
+		run(1);
+		assert((cycles - from) / MS < 1000);
+	}
+	costs("a dark display, until it is light again", (unsigned)((cycles - from) / MS));
+	run(300);
+	WAIT_FOR("N write  E to all", 1000); /* that key did nothing else */
+	board.button = true;
+	run(150);
+	board.button = false;
+	run(300);
+	assert(panel.asleep);
+
 	/* Keys and letters at any moment of a nap. */
 	press(GN_KEY_ESCAPE);
 	for (unsigned i = 0; i < 26 /* as many people as fit on the screen */; i++) {

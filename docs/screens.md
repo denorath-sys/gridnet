@@ -1,6 +1,6 @@
 # GRIDNET — The Terminal's screens
 
-**REV 0.1**
+**REV 0.2**
 
 What the user sees and which keys do what. 80 by 25 characters, amber on black by night
 and black on white by day.
@@ -73,6 +73,12 @@ is let go, and it switches itself off when the battery is empty.
 
 Pairing is described in [`pairing.md`](pairing.md). The strongest signal comes first. If
 somebody uses the Adapter already, the Terminal asks whether they may go on.
+
+![Pairing a Bluetooth keyboard](screens/14-bluetooth.png)
+
+**`B`** is for a [Bluetooth keyboard](keyboard.md#a-bluetooth-keyboard). Switch on its pairing, press `S` here, and choose it with
+Enter: the strongest signal comes first. They have no names here, because anybody near could choose one. Then type the six digits on
+that keyboard, and Enter. From then on it connects by itself when a key is pressed. `F` forgets it.
 
 ## Applications
 
@@ -197,4 +203,4 @@ one drawn anew.
 
 ---
 
-Last updated: 2026 — REV 0.1
+Last updated: 2027 — REV 0.2

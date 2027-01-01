@@ -27,6 +27,7 @@ run at all, and the one for the powerline modem only against a stand-in made fro
 | [`src/ui/contacts.c`](src/ui/contacts.h), [`text.c`](src/ui/text.h) | The address book; UTF-8, addresses and dates |
 | [`src/display/display.c`](src/display/display.h) | The Terminal's display, an RA8875 on SPI. The four functions that move the pins are for the main program |
 | [`src/keyboard/keyboard.c`](src/keyboard/keyboard.h) | The Terminal's keyboard: what stands on which key, and repeating ([`docs/keyboard.md`](../docs/keyboard.md)). |
+| [`src/keyboard/hid.c`](src/keyboard/hid.h), [`src/console/wireless.c`](src/console/wireless.h) | A Bluetooth keyboard: what its reports mean, and how far pairing is. On the ESP32-C3 |
 | [`keyboard-controller`](keyboard-controller/main.c) | The program of the CH32V203K8T6 that reads the keys |
 | [`src/machine`](src/machine/machine.h) | What joins all of the Terminal's main processor, and its clock chip, battery and power button |
 | [`terminal`](terminal/) | That program on Zephyr, with its drivers, and an emulated Main Board to try it on |
@@ -35,7 +36,6 @@ run at all, and the one for the powerline modem only against a stand-in made fro
 | [`src/unit`](src/unit/unit.h) | What joins all of the ESP32-C3's program, and the link between Terminal and Adapter |
 | [`radio`](radio/) | That program on ESP-IDF, for the Terminal and for the Adapter, with the radio's driver, and four emulated chips to try it on |
 | [`src/plc/plc.c`](src/plc/plc.h) | The driver of the powerline modem, an ST7580 |
-| Everything else below | Not started: Bluetooth |
 
 It is plain C99 without RTOS, allocation or globals. Compiled for RV32IMAC:
 
@@ -65,8 +65,8 @@ node and router do not fit the GD32VF103, see
 [`docs/firmware-arch.md`](../docs/firmware-arch.md). Nothing has run on the
 target.
 
-The whole program of the GD32VF103 takes 92.7 KB of flash and 18.3 KB of RAM. That leaves
-15.3 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
+The whole program of the GD32VF103 takes 94.5 KB of flash and 18.3 KB of RAM. That leaves
+13.5 KB of flash beside the [bootloader](bootloader/) ([`terminal/`](terminal/)). How much each part takes is in [`size/`](size/).
 
 **What wears out the flash is limited.** A peer's record is written at most once
 an hour, except for its first message and when the user accepts a key. At most 32

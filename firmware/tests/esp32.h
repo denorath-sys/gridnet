@@ -14,7 +14,7 @@ static void radio_sends(void *ctx, const uint8_t *data, size_t len);
 
 static struct {
 	struct gn_addr address;
-	uint8_t news, step, peer_iface;
+	uint8_t news, step, keys_step, peer_iface;
 	uint32_t id, seq;
 	unsigned mails, outcomes, conflicts, found;
 	struct {
@@ -176,6 +176,33 @@ static void radio_answers(const uint8_t *f, size_t len)
 		}
 		esp.news &= (uint8_t)~GN_NEWS_PAIRING;
 		break;
+	case GN_KEYS_SEEK:
+		esp.keys_step = GN_KEYS_SEEKING;
+		esp.found = 0;
+		break;
+	case GN_KEYS_CHOOSE:
+		assert(len == 10);
+		esp.keys_step = GN_KEYS_CODE;
+		esp.news |= GN_NEWS_KEYS;
+		break;
+	case GN_KEYS_STOP:
+		esp.keys_step = esp.keys_step == GN_KEYS_HERE ? GN_KEYS_HERE : GN_KEYS_NONE;
+		esp.news &= (uint8_t)~GN_NEWS_KEYS;
+		break;
+	case GN_KEYS_FORGET:
+		esp.keys_step = GN_KEYS_NONE;
+		break;
+	case GN_KEYS_STATE:
+		*p++ = esp.keys_step;
+		p = put32(p, esp.keys_step == GN_KEYS_CODE ? 40718 : 0);
+		for (uint8_t i = 0; i < esp.found; i++) {
+			memset(p, i + 1, 8);
+			p[8] = 0;
+			p[9] = (uint8_t)strength[i];
+			p += 10;
+		}
+		esp.news &= (uint8_t)~GN_NEWS_KEYS;
+		break;
 	case GN_CALL_ALL:
 		break;
 	default:
@@ -202,6 +229,13 @@ static void arrives(struct gn_addr from, uint8_t type, uint8_t trust, bool known
 	memcpy(esp.mail[i].text, text, strlen(text));
 	esp.mails++;
 	esp.news |= GN_NEWS_MAIL;
+}
+
+static void radio_key(uint32_t key, bool repeated)
+{
+	uint8_t frame[5 + 2] = {GN_KEY, 0, (uint8_t)(key >> 8), (uint8_t)key, repeated};
+
+	gn_wire_send(frame, 5, radio_sends, NULL);
 }
 
 /* What it says on its own once in a second. */

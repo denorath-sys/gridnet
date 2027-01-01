@@ -1,6 +1,6 @@
 # GRIDNET — The Terminal's keyboard
 
-**REV 0.4**
+**REV 0.5**
 
 64 keys. A controller of its own reads them and reports them to the
 GD32VF103, which knows what stands on each key: [`firmware/src/keyboard`](../firmware/src/keyboard/keyboard.h).
@@ -96,10 +96,27 @@ key is 8 × row + column.
 The Terminal was planned with a red pointing stick, for $2.50 and with an analogue output. No such part could be found.
 What is sold for 3.3V, the Sprintek SK8707-01, speaks PS/2 and costs $24 to $28.55. All it would do here is replace four arrow keys, so there are four arrow keys.
 
+## A Bluetooth keyboard
+
+One can be used beside the built-in keyboard, which goes on working. It talks to the ESP32-C3, which passes its keys on
+([`console.md`](console.md), `KEY`). How to pair it is in [`screens.md`](screens.md).
+
+- **It must be Bluetooth LE**; the ESP32-C3 has no other. Older keyboards, and those with a USB receiver of their own, do not work.
+- **It must know Secure Connections** (Bluetooth 4.2 or newer) **and take a code of six digits.** Others are refused: what they send could be read ([`threat-model.md`](threat-model.md) D12).
+- **Turkish Q, whatever is printed on it**: letters, Shift and AltGr are as on a computer with that layout. `€` and `₺` are missing because the display does not have them.
+- **Caps Lock works, but its light does not go on.** The number pad always gives numbers.
+- **`F1`, `F2` and `F3`** do what M1, M2 and M3 do: day or night, darker, brighter.
+- **Together with Ctrl, Alt or the Windows key** a key does nothing.
+- **What repeats** is the same as above.
+- **One at a time.** A new one takes the place of the old one, but only once it is paired.
+
+Tried with keyboards made of software, never with a real one.
+
 ## Open
 
-- **Bluetooth keyboards** come in through the ESP32-C3, which has nothing for them yet.
+- **Other layouts** for the Bluetooth keyboard.
+- **What a Bluetooth keyboard costs**: the time the battery lasts, and whether it disturbs the mesh ([`firmware/radio`](../firmware/radio/README.md)).
 
 ---
 
-Last updated: 2026 — REV 0.4
+Last updated: 2027 — REV 0.5

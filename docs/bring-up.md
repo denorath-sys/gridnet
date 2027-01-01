@@ -110,7 +110,8 @@ bench supply is at `J2`:* the charger would push current into it.
 | 9 | On the battery, touch nothing for two minutes, then press a key. Measure the current at `J2` lit and dark | Dim after 110 s, dark after 120, back at once. By estimate, dark some 20 to 25 mA at 3.8 V on average: without an Adapter with a peak of 160 ms every 2 s, linked to one with short ones three times a second. Much more means that the ESP32-C3 does not sleep. Then leave two Terminals without Adapter dark for ten minutes and write from one to the other: it must arrive within some seconds, or they do not listen at the same time |
 | 10 | With a paired Adapter: dark and linked for an hour, then send it messages. Then plug it into a computer | Each arrives within some 2 s, and the Terminal never said that the radio does not answer. The computer finds the ESP32-C3 |
 | 11 | *This Terminal*, then `S` four times | Two notes at loud, quiet and medium, nothing at off. No click before or after. Medium should be heard in the next room |
-| 12 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
+| 12 | A Bluetooth keyboard that takes a code: *This Terminal*, `B`, `S`. Type a page, leave it alone until it goes to sleep, press a key. Then repeat steps 9 and 10 with it, connected and away, and compare the current | No letter is missing. It is back within some 2 s. **Nobody knows yet** what it costs, and whether messages still arrive in time without an Adapter: [the two share the antenna](../firmware/radio/README.md#bluetooth) |
+| 13 | The voltage at `J2` against the percentage under *This Terminal* | 3.8 V is some 50 % |
 
 On a source that cannot give 1.5 A, a computer's socket for example, the voltage at `J1` should stay near 4.55 V while it charges, and the source should not switch off.
 

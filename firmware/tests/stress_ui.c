@@ -195,6 +195,12 @@ static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust t
 	gn_post_live(&post, src, type, trust, text, len);
 }
 
+static void on_other_key(void *ctx, uint32_t key, bool repeated)
+{
+	(void)ctx, (void)repeated;
+	gn_ui_key(&ui, key);
+}
+
 static void on_silent(void *ctx, bool silent)
 {
 	(void)ctx;
@@ -221,7 +227,7 @@ static void on_trouble(void *ctx, bool trouble)
 
 static void boot(void)
 {
-	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
+	const struct gn_screen_callbacks cb = {NULL, screen_writes, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
 	const struct gn_post_callbacks post_cb = {NULL, on_time, installed, on_changed, on_trouble};
 	const struct gn_ui_host host = {NULL, on_draw, on_cursor, on_time, on_set_time, on_light, on_ring};
 	const struct gn_apps_host apps_host = {NULL, ram_read, ram_write, on_card};
@@ -595,6 +601,58 @@ static void pairing(void)
 	press(GN_KEY_ESCAPE);
 }
 
+static void wireless(void)
+{
+	press('t');
+	press('b');
+	run(100);
+	MUST_SEE("There is none.");
+	press('s');
+	run(100);
+	esp.found = 3;
+	esp.news |= GN_NEWS_KEYS;
+	run(2000);
+	MUST_SEE("Keyboard 3");
+	press(GN_KEY_DOWN);
+	press(GN_KEY_ENTER);
+	run(2000);
+	MUST_SEE("Type this on the other keyboard");
+	MUST_SEE("040718");
+	assert(!sees("Keyboard 1"));
+	shot("14-bluetooth");
+	esp.keys_step = GN_KEYS_REFUSED;
+	esp.news |= GN_NEWS_KEYS;
+	run(2000);
+	MUST_SEE("No answer, or not that code");
+	press('f'); /* there is none */
+	assert(!sees("Forget this keyboard?"));
+	press('s');
+	run(100);
+	esp.keys_step = GN_KEYS_HERE;
+	esp.news |= GN_NEWS_KEYS;
+	run(2000);
+	MUST_SEE("It is connected.");
+	radio_key('f', false);
+	run(20);
+	MUST_SEE("Forget this keyboard?");
+	radio_key('n', false);
+	run(100);
+	MUST_SEE("It is connected.");
+	press('f');
+	press('y');
+	run(100);
+	MUST_SEE("There is none.");
+	esp.found = 0;
+	press('s');
+	press(GN_KEY_ESCAPE);
+	run(100);
+	assert(esp.keys_step == GN_KEYS_NONE);
+	esp.news |= GN_NEWS_KEYS; /* it does not go on for ever if nobody looks */
+	run(2000);
+	assert(!(esp.news & GN_NEWS_KEYS));
+	press(GN_KEY_ESCAPE);
+}
+
 static void conflicts(void)
 {
 	esp.conflicts = 2;
@@ -914,7 +972,8 @@ static void monkey(unsigned rounds)
 			no_card = rnd(4) == 0;
 			esp.found = rnd(5);
 			esp.step = (uint8_t)rnd(9);
-			esp.news |= GN_NEWS_PAIRING;
+			esp.keys_step = (uint8_t)rnd(10);
+			esp.news |= GN_NEWS_PAIRING | GN_NEWS_KEYS;
 		}
 		if (rnd(60) == 0) {
 			esp.conflicts = rnd(3);
@@ -1020,6 +1079,7 @@ int main(int argc, char **argv)
 	people();
 	talking();
 	pairing();
+	wireless();
 	conflicts();
 	light();
 	applications();

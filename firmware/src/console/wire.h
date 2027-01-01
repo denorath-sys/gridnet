@@ -40,10 +40,16 @@ enum gn_wire_kind {
 	GN_PAIR_ENTER = 0x12, /* the code as 4 ASCII digits -> */
 	GN_PAIR_STOP = 0x13,  /* -> */
 	GN_PAIR_STATE = 0x14, /* -> struct gn_pairing_view */
+	GN_KEYS_SEEK = 0x18,  /* Bluetooth keyboards -> */
+	GN_KEYS_CHOOSE = 0x19, /* id 8 -> */
+	GN_KEYS_STOP = 0x1A,  /* -> */
+	GN_KEYS_FORGET = 0x1B, /* -> */
+	GN_KEYS_STATE = 0x1C, /* -> struct gn_keys_view; there will be news until GN_KEYS_STOP */
 
 	/* Nobody asked for these. Their number is 0, and they are not answered. */
 	GN_NEWS = 0x40, /* a set of enum gn_news */
 	GN_LIVE = 0x41, /* src 4, type, trust, text: the only chance to see it */
+	GN_KEY = 0x42,  /* on the Bluetooth keyboard: character or enum gn_key 2, still down */
 
 	GN_ANSWER = 0x80,
 };
@@ -67,6 +73,7 @@ enum gn_news {
 	GN_NEWS_CONFLICT = 0x08,  /* GN_CONFLICT: none */
 	GN_NEWS_PAIRING = 0x10,   /* GN_PAIR_STATE */
 	GN_NEWS_STATUS = 0x20,    /* GN_STATUS */
+	GN_NEWS_KEYS = 0x40,      /* GN_KEYS_STATE */
 };
 
 enum gn_pairing_step {
@@ -79,6 +86,18 @@ enum gn_pairing_step {
 	GN_PAIR_WRONG,    /* choose again for a new code */
 	GN_PAIR_SILENT,   /* no answer */
 	GN_PAIR_UNSTORED, /* the Adapter has agreed, but we could not store it */
+};
+
+enum gn_keys_step {
+	GN_KEYS_NONE, /* there is no keyboard */
+	GN_KEYS_AWAY, /* it is not connected */
+	GN_KEYS_HERE,
+	GN_KEYS_SEEKING,
+	GN_KEYS_ASKING,     /* the chosen one */
+	GN_KEYS_CODE,       /* is to be typed on it */
+	GN_KEYS_REFUSED,    /* no answer, a wrong code, or it does not take one */
+	GN_KEYS_UNSUITABLE, /* it is paired with us, but has no keys that we understand */
+	GN_KEYS_UNSTORED,   /* it is, but we could not store that */
 };
 
 #define GN_FINGERPRINT_SIZE 12 /* six groups of four digits, 2 bytes each */

@@ -49,6 +49,7 @@ struct device {
 	struct gn_auth auth;
 	struct gn_node node;
 	struct gn_inbox inbox;
+	struct gn_wireless wireless;
 	struct gn_console console;
 	bool must_restart, is_up;
 	/* the wire */
@@ -242,13 +243,18 @@ static void on_paired(void *ctx, const struct gn_pairing_link *link)
 }
 static void on_restart(void *ctx) { D->must_restart = true; }
 #undef D
+/* Its keyboard is tried in stress_unit. */
+static void on_keys(void *ctx) { (void)ctx; }
+static void on_keys_id(void *ctx, const uint8_t id[8]) { (void)ctx, (void)id; }
+static void on_no_key(void *ctx, uint32_t key, bool repeated) { (void)ctx, (void)key, (void)repeated; }
 
 static void boot_radio(struct device *d)
 {
 	const struct gn_flash flash = {d, SECTORS, on_read, on_erase, on_program};
 	const struct gn_auth_callbacks auth_cb = {d, store_peer, store_delivered, store_week, on_conflict};
-	const struct gn_console_config console = {&d->node, &d->auth, &d->storage, &d->inbox, d, radio_writes,
+	const struct gn_console_config console = {&d->node, &d->auth, &d->storage, &d->inbox, &d->wireless, d, radio_writes,
 						  send_pairing, on_random_bytes, on_paired, on_restart};
+	const struct gn_wireless_host wireless = {d, on_keys, on_keys_id, on_keys, on_keys, on_no_key, on_keys};
 	static struct gn_node_config cfg;
 	uint8_t seed[GN_SEED_SIZE];
 	static const uint8_t rom[] = "ESP-ROM:esp32c3-api1-20210207\r\nrst:0x1 (POWERON)";
@@ -283,6 +289,7 @@ static void boot_radio(struct device *d)
 	gn_inbox_resume(&d->inbox);
 	gn_node_init(&d->node, &cfg, now);
 	gn_console_init(&d->console, &console, now);
+	gn_wireless_init(&d->wireless, &wireless);
 	if (cfg.address.b[0]) {
 		gn_node_attach(&d->node, GN_MESH, 1, now);
 		gn_storage_resume(&d->storage, &d->node, now);
@@ -373,6 +380,7 @@ static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust t
 	((struct device *)ctx)->lives++;
 }
 
+static void on_other_key(void *ctx, uint32_t key, bool repeated) { (void)ctx, (void)key, (void)repeated; }
 static void on_silent(void *ctx, bool silent)
 {
 	((struct device *)ctx)->silences += silent;
@@ -412,7 +420,7 @@ static void on_trouble(void *ctx, bool trouble)
 
 static void boot_screen(struct device *d)
 {
-	const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
+	const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
 	const struct gn_post_callbacks post = {d, on_time, on_installed, on_changed, on_trouble};
 	const struct gn_fs fs = disk_fs(&d->disk);
 

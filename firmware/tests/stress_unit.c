@@ -404,10 +404,26 @@ static void on_reply(void *ctx, const struct gn_reply *r)
 	}
 	d->replies++;
 }
-static void on_news(void *ctx, uint8_t news) { (void)ctx, (void)news; }
+static uint8_t last_news;
+static unsigned news_count;
+static char typed[64];
+static unsigned typed_count;
+static void on_news(void *ctx, uint8_t news)
+{
+	(void)ctx;
+	last_news = news;
+	news_count++;
+}
 static void on_live(void *ctx, struct gn_addr src, uint8_t type, enum gn_trust trust, const uint8_t *text, size_t len)
 {
 	(void)ctx, (void)src, (void)type, (void)trust, (void)text, (void)len;
+}
+static void on_other_key(void *ctx, uint32_t key, bool repeated)
+{
+	(void)ctx, (void)repeated;
+	assert(typed_count < sizeof(typed) - 1);
+	typed[typed_count++] = (char)key;
+	typed[typed_count] = 0;
 }
 static void on_silent(void *ctx, bool silent) { (void)ctx, (void)silent; }
 static void on_mismatch(void *ctx, uint8_t version)
@@ -485,6 +501,14 @@ static void write_and_fetch(struct device *d)
 	assert(d->step == ASKING ? gn_screen_ask(&d->screen, GN_OUTCOME, now) : gn_screen_fetch(&d->screen, 0, now));
 }
 
+/* What Bluetooth was told last. */
+static char keys_do;
+static uint8_t keys_chosen[8];
+static void on_keys_seek(void *ctx) { (void)ctx, keys_do = 's'; }
+static void on_keys_choose(void *ctx, const uint8_t id[8]) { (void)ctx, keys_do = 'c', memcpy(keys_chosen, id, 8); }
+static void on_keys_stop(void *ctx) { (void)ctx, keys_do = 'x'; }
+static void on_keys_forget(void *ctx) { (void)ctx, keys_do = 'f'; }
+
 /* ----------------------------------- time --------------------------------- */
 
 static void boot(struct device *d, bool powered)
@@ -493,7 +517,8 @@ static void boot(struct device *d, bool powered)
 		.ctx = d, .flash = {d, SECTORS, on_read, on_erase, on_program}, .random = on_random,
 		.mesh_send = on_mesh_send, .link_send = on_link_send, .write = on_write, .scan = on_scan, .join = on_join,
 		.leave = on_leave, .listen = on_listen, .restart = on_restart, .serve = on_serve, .light = on_light, .mains = on_mains,
-		.modem_reset = on_modem_reset, .modem_request = on_modem_request, .modem_write = on_modem_write};
+		.modem_reset = on_modem_reset, .modem_request = on_modem_request, .modem_write = on_modem_write,
+		.keys_seek = on_keys_seek, .keys_choose = on_keys_choose, .keys_stop = on_keys_stop, .keys_forget = on_keys_forget};
 
 	d->life++;
 	if (d->me >= HOMES && !d->powered) {
@@ -764,7 +789,7 @@ static void begin(void)
 		d->home = i % HOMES;
 		d->joined = -1;
 		if (i < HOMES) {
-			const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_silent, on_mismatch};
+			const struct gn_screen_callbacks cb = {d, screen_writes, on_reply, on_news, on_live, on_other_key, on_silent, on_mismatch};
 
 			gn_screen_init(&d->screen, &cb, now);
 			boot(d, true);
@@ -795,6 +820,114 @@ static void begin(void)
 		assert(a->unit.running && a->serving && a->light);
 		assert(memcmp(a->unit.auth.address.b, address_of(HOMES + i).b, 4) == 0);
 	}
+}
+
+/* The Bluetooth keyboard of the first Terminal. What the wire says in the end is what counts. */
+static const struct gn_keys_view *keys_state(void)
+{
+	assert(answer(&device[0], gn_screen_ask(&device[0].screen, GN_KEYS_STATE, now))->status == GN_OK);
+	return &device[0].last.is.keys;
+}
+
+static void bluetooth(void)
+{
+	static const uint8_t near[8] = {1, 2, 3, 4, 5, 6, 7}, far[8] = {1, 9, 9, 9, 9, 9, 9};
+	const struct gn_hid_map map = {2, {{0, false, 1, 8, 0, 0xE0}, {0, true, 8, 6, 16, 0}}};
+	struct device *d = &device[0];
+	struct gn_unit *u = &d->unit;
+	const struct gn_keys_view *k = keys_state();
+	int64_t from;
+
+	assert(k->step == GN_KEYS_NONE && !k->count);
+	assert(answer(d, gn_screen_choose_keys(&d->screen, near, now))->status == GN_BAD); /* nobody has sought */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK && keys_do == 's');
+	gn_unit_keys_found(u, far, -80);
+	gn_unit_keys_found(u, near, -40);
+	news_count = 0;
+	run(now + 100);
+	assert(news_count && last_news & GN_NEWS_KEYS);
+	k = keys_state();
+	assert(k->step == GN_KEYS_SEEKING && k->count == 2 && k->found[0].strength == -40 && k->found[1].strength == -80);
+	news_count = 0;
+	gn_unit_keys_found(u, near, -40);
+	run(now + 3000);
+	assert(!(news_count && last_news & GN_NEWS_KEYS)); /* that is nothing new */
+	assert(answer(d, gn_screen_choose_keys(&d->screen, near, now))->status == GN_OK);
+	assert(keys_do == 'c' && !memcmp(keys_chosen, near, 8) && keys_state()->step == GN_KEYS_ASKING);
+	gn_unit_keys_code(u, 40718);
+	k = keys_state();
+	assert(k->step == GN_KEYS_CODE && k->code == 40718);
+	gn_unit_keys_step(u, GN_KEYS_REFUSED);
+	k = keys_state();
+	assert(k->step == GN_KEYS_REFUSED && !k->code);
+	gn_unit_keys_code(u, 1); /* too late */
+	assert(keys_state()->step == GN_KEYS_REFUSED);
+	/* Leaving switches Bluetooth off after a failure too, and what comes late changes nothing. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK && keys_do == 'x');
+	gn_unit_keys_found(u, near, -40);
+	gn_unit_keys_step(u, GN_KEYS_UNSUITABLE);
+	k = keys_state();
+	assert(k->step == GN_KEYS_NONE && !k->count);
+	/* Again, and the user gives up; and again, and nobody does anything. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK && keys_do == 'x');
+	news_count = last_news = 0;
+	gn_unit_keys_step(u, GN_KEYS_NONE);
+	run(now + 3000);
+	assert(!(last_news & GN_NEWS_KEYS)); /* nobody looks */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK && keys_do == 's');
+	from = now;
+	while (keys_do == 's') {
+		run(now + 1000);
+		assert(now - from < 200000);
+	}
+	assert(now - from > 170000 && keys_do == 'x' && keys_state()->step == GN_KEYS_NONE);
+	/* And now it works. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK);
+	gn_unit_keys_found(u, near, -40);
+	assert(answer(d, gn_screen_choose_keys(&d->screen, near, now))->status == GN_OK);
+	gn_unit_keys_code(u, 999999);
+	gn_unit_keys_here(u, &map);
+	assert(keys_state()->step == GN_KEYS_HERE);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK);
+	typed_count = 0;
+	for (const char *p = "merhaba"; *p; p++) {
+		uint8_t data[8] = {0, 0, (uint8_t)(4 + *p - 'a')};
+
+		gn_unit_keys_report(u, 0, data, 8, now);
+		data[2] = 0;
+		gn_unit_keys_report(u, 0, data, 8, now);
+	}
+	run(now + 100);
+	assert(!strcmp(typed, "merhaba"));
+	typed_count = 0;
+	gn_unit_keys_report(u, 0, (const uint8_t[]){0, 0, 0x2A}, 3, now);
+	run(now + 650); /* it repeats */
+	assert(typed_count > 4 && typed_count < 8 && typed[4] == 0x08);
+	gn_unit_keys_step(u, GN_KEYS_AWAY);
+	run(now + 100);
+	typed_count = 0;
+	run(now + 1000);
+	assert(!typed_count && keys_state()->step == GN_KEYS_AWAY);
+	gn_unit_keys_report(u, 0, (const uint8_t[]){0, 0, 4}, 3, now);
+	run(now + 100);
+	assert(!typed_count);
+	/* It comes back while the user looks for another one. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_SEEK, now))->status == GN_OK);
+	gn_unit_keys_here(u, &map);
+	assert(keys_state()->step == GN_KEYS_SEEKING);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK);
+	assert(keys_state()->step == GN_KEYS_HERE);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_FORGET, now))->status == GN_OK && keys_do == 'f');
+	assert(keys_state()->step == GN_KEYS_NONE);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_KEYS_STOP, now))->status == GN_OK);
+
+	/* Whoever leaves the pairing with an Adapter is not told about it for ever. */
+	assert(answer(d, gn_screen_ask(&d->screen, GN_PAIR_SEEK, now))->status == GN_OK);
+	assert(answer(d, gn_screen_ask(&d->screen, GN_PAIR_STOP, now))->status == GN_OK);
+	last_news = 0;
+	run(now + 5000);
+	assert(!(last_news & GN_NEWS_PAIRING));
 }
 
 static uint32_t next_what = 1;
@@ -1398,6 +1531,7 @@ int main(int argc, char **argv)
 		state = (uint32_t)atoi(argv[1]) * 7919 + 1;
 	}
 	begin();
+	bluetooth();
 	ordinary_life();
 	powerline();
 	others();
