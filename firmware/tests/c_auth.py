@@ -23,6 +23,10 @@ class CRecord(ctypes.Structure):
     _fields_ = [("addr", CAddr), ("key", u8 * 32), ("highest", u32), ("floor", u32), ("mark", u32), ("hours", u8),
                 ("seen", flag)]
 
+    def fields(self):
+        """What it says, without the unused bytes at its end, which can hold anything."""
+        return bytes(self)[:CRecord.seen.offset + CRecord.seen.size].ljust(ctypes.sizeof(self), b"\0")
+
 
 record = ctypes.POINTER(CRecord)
 STORE_PEER = ctypes.CFUNCTYPE(None, ctx, u8, record)
@@ -109,7 +113,7 @@ class CAuth:
         self.flash = {slot: (rec, set(seqs)) for slot, (rec, seqs) in flash.items()} if flash is not None else {}
         self.storage = CStorage.switched_on(own, store)
         self.storage.load_auth(self._a)
-        found = {slot: (bytes(rec), set(self._numbers(slot))) for slot, rec in self._records()}
+        found = {slot: (rec.fields(), set(self._numbers(slot))) for slot, rec in self._records()}
         for slot in found.keys() - self.flash.keys():
             lib.peek_forget(self._a, slot)  # a test wanted it gone
         assert {slot: found[slot] for slot in self.flash} == self.flash, (found, self.flash)
@@ -126,7 +130,7 @@ class CAuth:
     # Flash
 
     def _store_peer(self, _, slot, rec):
-        self.flash[slot] = (bytes(rec[0]), set(self._numbers(slot)))
+        self.flash[slot] = (rec[0].fields(), set(self._numbers(slot)))
         self.storage.store_peer(slot, rec)
 
     def _store_delivered(self, _, slot, seq):
