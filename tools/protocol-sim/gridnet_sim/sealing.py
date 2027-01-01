@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Encryption between two nodes that know each other's Ed25519 keys
 (docs/threat-model.md D10): X25519 (RFC 7748) on the same keys, then
 ChaCha20-Poly1305 (RFC 8439).

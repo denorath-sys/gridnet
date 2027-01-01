@@ -2,6 +2,13 @@ GRIDNET — PLC/Power Board KiCad Schematic + PCB
 REV 1.3 (Board 1, the PLC Adapter's own PCB — see "Board 1 is the PLC
 Adapter's PCB" below.)
 
+> **Do not order or build this board.** It is connected to 230 V, which can kill. No qualified person has reviewed it, and these
+> faults are known and not yet repaired (found in a review in January 2027):
+>
+> - **`C17` must not be used the way it is.** The data sheet of the chosen part (Faratronic C44) says "Not for use in series with the mains",
+>   and here it is in series with the coupling transformer. Another type has to be chosen.
+> - **The HLK-5M05 has no input filter.** Its data sheet shows an X capacitor and a common-mode choke in front of it.
+
 The schematic in pictures
 -------------------------
 

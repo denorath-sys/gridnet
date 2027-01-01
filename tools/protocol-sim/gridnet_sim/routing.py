@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Routing control plane (docs/routing.md): passive neighbour discovery,
 beacons, and a distance-vector table that only talks about what cannot be
 heard.

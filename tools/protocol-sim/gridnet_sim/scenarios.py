@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Runnable demonstrations of the behaviors described in docs/protocol.md and
 docs/routing.md. Each function builds a small network, drives it, and
 returns the (sim, nodes) so a caller (run_demo.py or a test) can inspect the

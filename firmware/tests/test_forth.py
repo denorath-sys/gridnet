@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/forth to tools/forth-vm: the prototype's own tests with the
 C code in its place, and random programs side by side."""
 

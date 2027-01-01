@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/protocol to tools/protocol-sim: same packets, same bytes,
 same verdict on damaged ones. Run through the Makefile, which builds the code."""
 

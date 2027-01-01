@@ -276,8 +276,7 @@ Security constraints enforced by the VM sandbox:
 
 The constraints above are sandbox rules. They bound what a Forth application
 can do on the device running it. What protects the network is in
-[`threat-model.md`](threat-model.md), which gives the reasoning; in short, and
-in the simulator only:
+[`threat-model.md`](threat-model.md), which gives the reasoning. In short:
 
 - Each node has an Ed25519 key. An address is pinned to the first key it is seen with, and a different one later is refused and reported.
 - `ROUTE`, `BEACON`, `BROADCAST` and `IDENT` are signed or dropped. `MSG` and `APP_DATA` are encrypted to their recipient, which also proves who sent them. They can be signed as well.

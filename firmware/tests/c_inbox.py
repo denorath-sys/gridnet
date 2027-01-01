@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/inbox, on top of CAuth and its storage."""
 
 import ctypes

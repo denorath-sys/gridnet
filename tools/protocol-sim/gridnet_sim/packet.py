@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """GRIDNET packet framing (docs/protocol.md).
 
 Wire format:

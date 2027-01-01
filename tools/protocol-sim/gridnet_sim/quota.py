@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """How much of our airtime other people may spend (docs/threat-model.md D9).
 
 Keys are free, so counting per identity limits nobody. Nodes we have known for

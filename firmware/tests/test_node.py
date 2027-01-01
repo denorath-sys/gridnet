@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/node to the simulator's Node: the same packets arriving at
 the same times, and after each of them the same packets sent, byte for byte, the
 same messages shown, and the same ones still waiting.

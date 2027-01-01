@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF, not reflected, no final XOR),
 as docs/protocol.md specifies. "123456789" gives 0x29B1.
 """

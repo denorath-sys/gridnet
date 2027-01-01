@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/auth to the simulator's Authenticator: the same packets
 get the same verdict, and afterwards both remember the same. Their cryptography
 is not the same code: Monocypher here, OpenSSL or plain Python there."""

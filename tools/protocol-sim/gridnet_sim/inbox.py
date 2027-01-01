@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Messages that have arrived and that the user's Terminal has not fetched yet.
 
 A message in here has been acknowledged, so it is never dropped: when there is no

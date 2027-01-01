@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Shared broadcast medium — models one PLC segment or the WiFi mesh.
 
 Each Medium is a collision domain: overlapping transmissions from different

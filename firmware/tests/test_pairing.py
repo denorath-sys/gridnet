@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Holds firmware/src/pairing to the simulator's. The simulator's tests are run
 with the C code on both sides and on either, and in lockstep the two have to
 send the same frames."""

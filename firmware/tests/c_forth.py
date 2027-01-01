@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/forth with the interface of the prototype's GridnetVM."""
 
 import ctypes

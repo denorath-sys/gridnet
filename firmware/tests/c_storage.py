@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/storage on a flash in memory. Its records go to the simulator's
 Store as well, so that after every reboot the two can be compared."""
 

@@ -14,6 +14,8 @@ measurement disagrees, stop and find out why.
 
 ## 0. The review
 
+Two faults of the Adapter's board are known already and have to go first: [`C17` and the missing filter](../hardware/pcb/plc-board/README.md).
+
 | Board | Look at |
 |---|---|
 | Adapter | Fuse, varistor, bleeder and their tracks. The [distances](electrical-safety.md#distances-on-the-board). All of it against the standards, which we have not read |

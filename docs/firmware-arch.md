@@ -261,8 +261,8 @@ as it has a bit for (`replaced` in `forth.h`).
 
 These rules bound what an application can do on the device running it. They
 are not a network security model — nothing here authenticates a *remote*
-sender. That is the network's job; the design and its simulator are in
-[`threat-model.md`](threat-model.md), and no firmware implements it yet.
+sender. That is the network's job, see [`threat-model.md`](threat-model.md) and
+[`firmware/src/auth`](../firmware/src/auth/).
 
 All of these are enforced. In addition, an application cannot name a memory
 address at all. Its variables are numbered, every access is checked, and each value
@@ -418,7 +418,6 @@ shift once there is hardware to measure.
 
 | Component | Status |
 |---|---|
-| Architecture design | ✅ Complete |
 | Main program of the Terminal | 🚧 Runs on an emulated board, not on hardware ([`firmware/terminal`](../firmware/terminal/)) |
 | ST7580 PLC driver | 🚧 Written ([`firmware/src/plc`](../firmware/src/plc/plc.h)) and tried against a stand-in for the modem, on a PC and on emulated chips, not on hardware |
 | LCD driver (RA8875) | 🚧 Written and tried on a stand-in for the chip, not on hardware ([`screens.md`](screens.md), "The driver") — see `hardware/bom.md` REV 0.5 history: ILI9488 (REV 0.4) doesn't support this display's 800×480 resolution |
@@ -433,7 +432,7 @@ shift once there is hardware to measure.
 | Forth VM | 🚧 Written and tested on a PC, with all that is needed to run applications |
 | Wi-Fi mesh and link (ESP32-C3) | 🔄 Written ([`firmware/radio`](../firmware/radio/)). All but the radio's driver runs on emulated chips; no radio has been tried |
 | Bluetooth keyboard | 🔄 Done. The real program was tried on an emulated chip against keyboards made of software ([`firmware/radio`](../firmware/radio/)), never with a radio |
-| Firmware update (microSD + DFU) | 📋 Planned |
+| Firmware update | 🔄 From a microSD card: written, runs on an emulated board ([`firmware/bootloader`](../firmware/bootloader/)). By USB: does not exist |
 | Message authentication and encryption | 🔄 Done and tested on a PC and an emulated RV32 ([`firmware/src/auth`](../firmware/src/auth/)), with Monocypher: 31 KB of RAM on the ESP32-C3. See [`threat-model.md`](threat-model.md) |
 
 ---

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """firmware/src/router behind the interface of the simulator's Router."""
 
 import ctypes

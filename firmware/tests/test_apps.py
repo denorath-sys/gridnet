@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Applications that write to each other, on Terminals that are C code from the Forth
 to the packets, in the simulator's network."""
 
