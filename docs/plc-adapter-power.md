@@ -197,14 +197,16 @@ AN4068 rather than infer it here; the datasheet does not give the circuit.
 
 ### Energy budget
 
-| Mode | ST7580 `VCC` | Logic (+3V3) | Total from 5V |
-|---|---|---|---|
-| Receive / idle | 0.35 mA @ 12V ≈ 4 mW | ESP32-C3 AP ~120 mA @ 3.3V ≈ 400 mW | ~0.5 W |
-| Transmit, mains, `RCL` ceiling | ~250 mA @ 12V ≈ 3.0 W | ~400 mW | ~4.0 W |
+| Mode | ST7580 `VCC` | Logic, from 5 V through the linear `U3` | From the HLK-5M05 | From the socket |
+|---|---|---|---|---|
+| Receive / idle | 0.35 mA at 12 V | ESP32-C3 ~120 mA, ST7580's digital part 35 to 41 mA | ~0.8 W | ~1.3 W |
+| Transmit without a pause, at the ceiling of `RCL` | ~250 mA at 12 V, 3.5 W into the boost | the same | ~4.5 W | ~6.5 W |
 
-Mains mode peaks at ~4.0W against the HLK-5M05's 5W rating. That fits, but
-without much margin, so the 12V rail carries bulk capacitance to ride
-transmit bursts rather than sizing the supply for peak.
+- **The last column is what heats the case**, less the few tenths of a watt that leave as signal. The HLK-5M05 is 70 % efficient at full load by its data sheet; at rest we reckon with 60 %.
+- **The ceiling is not the working point.** The firmware sends far below it, and not without a pause.
+- It fits the HLK-5M05's 5 W without much margin, so the 12 V rail has bulk capacitance for the bursts.
+
+Up to REV 0.3 this table said 0.5 W and 4 W: it had left out the ST7580's digital part, the loss in `U3` and that of the HLK-5M05.
 
 In an outage the adapter does not run. The Terminal joins the mesh itself ([`channels.md`](channels.md) C5) and
 lasts about 12 hours of use or 11 days of standby.

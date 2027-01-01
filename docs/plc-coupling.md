@@ -192,7 +192,17 @@ insertion loss and distortion under a heavily loaded line go with it.
 
 `C17` is the X1 safety capacitor as well as a filter element: it is the part
 standing between this board's analog ground and the live conductor. X1 grade
-and the 15 mm through-hole pitch are not negotiable for a filter value.
+is not negotiable for a filter value, and neither is **a maker who allows it in
+series with the mains**: most X1 and X2 capacitors are made to stand across it.
+It is a Vishay F339X1 480VAC; its [data sheet](https://www.vishay.com/docs/28186/f339x1480vac.pdf) names this use.
+
+The supply must not swallow the signal
+--------------------------------------
+
+The HLK-5M05 stands across the same two wires, and it needs an X capacitor against its own noise (`C36`, 100 nF). Straight across the line that would be
+14 Ω at 110 kHz, in parallel with everything the signal is meant for. AN4068 (Figure 39) puts 1 mH before it, besides a choke of 2 × 18 mH.
+Here one part does both: `L4`, TDK B82731M2351A030, 2 × 100 mH with a D core, whose stray inductance is 1 mH. Behind it, `C36` looks like 680 Ω at
+110 kHz. The two resonate at 16 kHz, far below the band. Up to REV 1.3 the module stood on the line without any filter.
 
 The coupling transformer
 -------------------------

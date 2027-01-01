@@ -23,7 +23,7 @@ PROJECT = "plc-board"
 
 def build() -> Schematic:
     lib_text = open("../gridnet_parts.kicad_sym", encoding="utf-8").read()
-    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.3")
+    sch = Schematic("GRIDNET PLC/Power Board", lib_text, project_name=PROJECT, rev="1.4")
 
     # ------------------------------------------------------------------ #
     # Mains input + protection: docs/electrical-safety.md
@@ -60,9 +60,10 @@ def build() -> Schematic:
     sch.net(mov, "1", "AC_L")
     sch.net(mov, "2", "AC_N")
 
-    # Bleeder. C17 holds the mains peak after the plug is pulled, and the
-    # plug's pins can be touched. 1M x 150nF = 0.15 s, so it is below 60 V
-    # within 0.3 s. One high-voltage part (1600 V) and not an ordinary 0207
+    # Bleeder. C17 and C36 hold the mains peak after the plug is pulled, and the
+    # plug's pins can be touched. 1M x 250nF = 0.25 s, so they are below 60 V
+    # within 0.5 s, and within 0.25 s as long as R9 works too.
+    # One high-voltage part (1600 V) and not an ordinary 0207
     # resistor, which is rated for less than the mains peak plus a surge.
     # Two of them side by side: if one breaks, the other still does it alone.
     for ref in ("R22", "R9"):
@@ -77,13 +78,32 @@ def build() -> Schematic:
     # requirement (isolation is inside the HLK module itself).
     # ------------------------------------------------------------------ #
 
+    # Filter between the supply and the line, after AN4068 Figure 39 and the
+    # HLK-5M05's data sheet (0.1uF and 10 to 15mH, "could not be omitted").
+    # It keeps the module's switching noise off the line this board listens to,
+    # and C36 from loading the signal: at 110kHz it is only 14 ohm, so it
+    # stands behind the choke. Figure 39 has 1mH for that besides the 2x18mH;
+    # here the stray inductance of L4, 1mH, does it. 680 ohm at 110kHz.
+    choke = sch.place("Device:L_Coupled_1423", "L", "2x100mH",
+                      footprint_override="gridnet_footprints:L_CommonMode_TDK_B82731M", ref="L4")
+    sch.net(choke, "4", "AC_L")      # windings 4-1 and 3-2
+    sch.net(choke, "1", "AC_L_F")
+    sch.net(choke, "3", "AC_N")
+    sch.net(choke, "2", "AC_N_F")
+    x2 = sch.place("Device:C", "C", "100nF X2",
+                   footprint_override="Capacitor_THT:C_Rect_L13.0mm_W6.0mm_P10.00mm_FKS3_FKP3_MKS4", ref="C36")
+    sch.net(x2, "1", "AC_L_F")
+    sch.net(x2, "2", "AC_N_F")
+    sch.pwr_flag("AC_L_F")
+    sch.pwr_flag("AC_N_F")
+
     psu = sch.place(
         "Converter_ACDC:HLK-5M05", "U", "HLK-5M05",
         footprint_override="Converter_ACDC:Converter_ACDC_Hi-Link_HLK-5Mxx",
         ref="U1",
     )
-    sch.net(psu, "1", "AC_L")
-    sch.net(psu, "2", "AC_N")
+    sch.net(psu, "1", "AC_L_F")
+    sch.net(psu, "2", "AC_N_F")
     sch.net(psu, "4", "PSU_5V")
     sch.power_pin(psu, "3", "GND")
     psu_cout = sch.place("Device:C_Polarized", "C", "220uF", footprint_override="Capacitor_THT:CP_Radial_D8.0mm_P3.50mm", ref="C1")
@@ -665,9 +685,11 @@ def build() -> Schematic:
         "Device:L", "L", "12uH",
         footprint_override="Inductor_SMD:L_7.3x7.3_H4.5", ref="L3",
     )
+    # A type its maker allows in series with the mains. Ordinary X1 and X2 parts
+    # are made to stand across it and lose capacitance here over the years.
     line_c = sch.place(
         "Device:C", "C", "150nF X1",
-        footprint_override="Capacitor_THT:C_Rect_L18.0mm_W8.0mm_P15.00mm_FKS3_FKP3", ref="C17",
+        footprint_override="Capacitor_THT:C_Rect_L26.5mm_W7.0mm_P22.50mm_MKS4", ref="C17",
     )
     sch.net(dc_block, "1", "ST_PA_OUT")
     sch.net(dc_block, "2", "PLC_COUPLING")

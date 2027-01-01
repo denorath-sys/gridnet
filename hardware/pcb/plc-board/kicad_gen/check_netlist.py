@@ -12,7 +12,7 @@ import sys
 
 from build_pcb import parse_netlist
 
-MAINS = {"/AC_L_IN", "/AC_L", "/AC_N"}
+MAINS = {"/AC_L_IN", "/AC_L", "/AC_N", "/AC_L_F", "/AC_N_F"}
 
 # ref -> (net of pin 1, net of pin 2). A diode's pin 1 is its cathode.
 TWO_PIN = {
@@ -22,6 +22,7 @@ TWO_PIN = {
     "C17": ("/PLC_LINE_X1", "/AC_L"),
     "R22": ("/AC_L", "/AC_N"),
     "R9": ("/AC_L", "/AC_N"),
+    "C36": ("/AC_L_F", "/AC_N_F"),   # behind L4, or it swallows the signal
     # What holds the voltages if a regulator or a resistor of one fails.
     "D13": ("/PSU_5V", "GND"),
     "D12": ("/+12V", "/OVP_Z"),
@@ -55,6 +56,11 @@ PINS = {
     ("U4", "24"): "/+12V",
     **{("Q1", n): net for n, net in (("1", "/OVP_B"), ("2", "GND"), ("3", "/BOOST_EN"))},
     ("U5", "4"): "/BOOST_EN",
+    # One winding in each wire, both from the line to the supply: the other way
+    # round the core is magnetised by the 50 Hz current and the choke is none.
+    **{("L4", n): net for n, net in (("4", "/AC_L"), ("1", "/AC_L_F"), ("3", "/AC_N"), ("2", "/AC_N_F"))},
+    ("U1", "1"): "/AC_L_F",
+    ("U1", "2"): "/AC_N_F",
     **{("U6", n): net for n, net in (("1", "/SUPERCAP"), ("2", "/C7_REF"), ("3", "GND"))},
 }
 # "External pull-up required", or a pin the chip may drive itself.

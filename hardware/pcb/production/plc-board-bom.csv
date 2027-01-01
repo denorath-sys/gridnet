@@ -9,7 +9,7 @@ Samsung CL10C102JB8NNNC,C12,C_0603_1608Metric,C163508,1,LCSC,C0G and nothing els
 Samsung CL10C680JB8NNNC,"C13,C14",C_0603_1608Metric,C28262,2,LCSC,C0G and nothing else
 CCTC TCC0603X7R123K500CT (50V),C15,C_0603_1608Metric,C376809,1,LCSC,
 Fenghua 1210B106K500NT (X7R),C16,C_1210_3225Metric,C116808,1,LCSC,X7R is as good or better
-Faratronic C44R1154K6SC000 (330VAC),C17,C_Rect_L18.0mm_W8.0mm_P15.00mm_FKS3_FKP3,C5121883,1,LCSC,Safety part: X1 with approvals. Low stock
+Vishay F339X141548KIP2T0 (480VAC),C17,C_Rect_L26.5mm_W7.0mm_P22.50mm_MKS4,,1,Mouser,"Safety part: X1, and its maker allows it in series with the mains. Most X1 and X2 parts are not for that. F339X141548, K or M, I, any ending, fits"
 Samsung CL10B105KA8NNNC (25V X7R),C18,C_0603_1608Metric,C29936,1,LCSC,
 Kyocera AVX TAJB226K010RNJ,C19,CP_EIA-3528-21_Kemet-B,C7198,1,LCSC,Tantalum: the regulator needs its resistance. The stripe is plus
 Fenghua 0603B103K500NT (X7R),C24,C_0603_1608Metric,C57112,1,LCSC,
@@ -18,6 +18,7 @@ Samsung CL10C270JB8NNNC,C28,C_0603_1608Metric,C1656,1,LCSC,C0G and nothing else
 Fenghua 0603CG4R7C500NT,C29,C_0603_1608Metric,C1669,1,LCSC,C0G and nothing else
 Samsung CL21A475KAQNNNE (25V X5R),C33,C_0805_2012Metric,C1779,1,LCSC,
 Samsung CL10C101JB8NNNC,C35,C_0603_1608Metric,C14858,1,LCSC,
+Hongzhi MPX104K8BA3A00R0 (310VAC),C36,C_Rect_L13.0mm_W6.0mm_P10.00mm_FKS3_FKP3_MKS4,C333830,1,LCSC,Safety part: X2 with approvals
 JKSEMI P6KE15CA,D1,D_5W_P10.16mm_Horizontal,C362164,1,LCSC,CA: works both ways. It sits behind C17 and not across the mains
 any 5mm green LED,D2,LED_D5.0mm,,1,anywhere,The flat side is minus
 any 5mm amber LED,D3,LED_D5.0mm,,1,anywhere,
@@ -36,6 +37,7 @@ pin header 1x2 2.54mm,J4,PinHeader_1x02_P2.54mm_Vertical,,1,anywhere,Inside the 
 Cenker CKCS6028-22uH/M (1.8A),L1,L_6.3x6.3_H3,C354622,1,LCSC,
 TDK NLCV32T-151K-EFD (6.1 ohm),L2,L_1210_3225Metric,C295220,1,LCSC,Not NLV32T: that one has 15 ohm
 Wuerth 7447779112 (2.4A 58 mohm),L3,L_7.3x7.3_H4.5,,1,Mouser,
+TDK B82731M2351A030 (0.35A),L4,L_CommonMode_TDK_B82731M,C3211548,1,LCSC,"Its stray inductance of 1 mH counts, so no ring core. B82731M2401A033, with 0.7 mH, is the next best"
 JSCJ MMBT3904 (SOT-23),Q1,SOT-23,C20526,1,LCSC,
 any 0.25W axial resistor,"R1,R2,R3",R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,,3,anywhere,
 Uni-Royal 0603WAF1002T5E (1%),"R4,R5,R6,R7,R8,R19,R21,R25,R26,R27,R28,R32,R33,R34,R35,R36,R37,R39",R_0603_1608Metric,C25804,18,LCSC,

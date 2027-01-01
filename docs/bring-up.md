@@ -14,8 +14,6 @@ measurement disagrees, stop and find out why.
 
 ## 0. The review
 
-Two faults of the Adapter's board are known already and have to go first: [`C17` and the missing filter](../hardware/pcb/plc-board/README.md).
-
 | Board | Look at |
 |---|---|
 | Adapter | Fuse, varistor, bleeder and their tracks. The [distances](electrical-safety.md#distances-on-the-board). All of it against the standards, which we have not read |
@@ -50,7 +48,8 @@ Two faults of the Adapter's board are known already and have to go first: [`C17`
 | `GD32VF103CBT6`, the Terminal's processor | At [Maritex](https://www.maritex.com.pl/polprzewodniki/mikrokontrolery/gigadevice/gd32vf103cbt6.html) in Poland. **Buy it before ordering the Main Board**, see below |
 | `ST7580` | None at LCSC, but at Mouser |
 | `T1`, `L3`, `J1` and its plug, `C7`, `R9`, `R22` | At Mouser |
-| `C17`, the X1 capacitor | 95 pieces at LCSC. Another one must be class X1, 150 nF, 15 mm between the pins, at most 18 × 8.5 mm |
+| `C17`, the X1 capacitor | Vishay [F339X1 480VAC](https://www.vishay.com/docs/28186/f339x1480vac.pdf), `F339X141548…`, at Mouser and others. **Another one must be class X1 and its data sheet must allow it in series with the mains.** 150 nF, 22.5 mm between the pins, at most 26.5 × 7 mm |
+| `L4`, the choke | `B82731M2351A030`: a few at LCSC, thousands elsewhere. Its stray inductance counts, so a choke with a ring core will not do |
 
 ### The Terminal's processor
 
@@ -164,11 +163,12 @@ The signal leaves through `J1` just the same when there is no mains, so its leve
 
 | | Volts RMS | Peak to peak | dB(µV) |
 |---|---|---|---|
-| **Expected** | 0.76 | 2.1 V | 117.6 |
-| Highest with every tolerance | 0.97 | 2.7 V | 119.7 |
-| **Must not be exceeded** | **1.26** | **3.6 V** | 122 |
+| **Expected** | 0.76 | 3.0 V | 117.6 |
+| Highest with every tolerance | 0.97 | 3.8 V | 119.7 |
+| **Must not be exceeded** | **1.26** | 4.9 V | 122 |
 
-The signal is phase modulated, so its height changes a little within a packet; the RMS value counts. **If it is above 1 V RMS, do
+The signal is phase modulated, so its height changes within a packet, and its highest peaks are some 3.9 times the RMS value apart, not 2.8 times as with a
+sine. The RMS value counts. **If it is above 1 V RMS, do
 not go on.** Something is not what we calculated, and `GN_PLC_GAIN` in [`plc.h`](../firmware/src/plc/plc.h) has to come down, by 1 for each decibel.
 
 4. Without the resistor: at most a little more. With 4.7 Ω: a little less, `overcurrent` stays 0, and nothing gets hot.

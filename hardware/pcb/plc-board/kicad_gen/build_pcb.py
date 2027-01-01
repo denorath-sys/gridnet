@@ -136,7 +136,7 @@ SELV_MIN = BARRIER_X + HALF_GAP    # 39.98 -- isolated copper may start here
 # isolated secondary. /PLC_LINE and /PLC_LINE_X1 are the coupling path between
 # T1's secondary and the live conductor -- they carry the PLC signal, but they
 # are referenced to the mains, not to this board's ground.
-MAINS_NETS = ("/AC_L_IN", "/AC_L", "/AC_N", "/PLC_LINE", "/PLC_LINE_X1")
+MAINS_NETS = ("/AC_L_IN", "/AC_L", "/AC_N", "/AC_L_F", "/AC_N_F", "/PLC_LINE", "/PLC_LINE_X1")
 
 # The two parts allowed to have pads on both sides, because each contains the
 # insulation the barrier is made of: the AC-DC module and the transformer.
@@ -279,11 +279,11 @@ MOUNTING_HOLES = (("H1", 3.6, 3.6), ("H2", 3.6, 88.4), ("H3", 96.4, 3.6), ("H4",
 
 # Printed on the board besides the designators: (text, x, y, size in mm).
 BOARD_TEXTS = (
-    ("230V~", 7.0, 70.0, 1.6),
-    ("DANGER", 7.0, 65.8, 1.6),
+    ("230V~", 26.8, 54.6, 1.6),
+    ("DANGER", 26.8, 57.8, 1.6),
     ("F1 = T1AH 250V", 18.6, 38.4, 1.0, 90),
-    ("RV1 = TMOV20RP275E", 21.6, 12.6, 1.0, 90),
-    ("GRIDNET Adapter REV 1.3", 86.0, 71.5, 1.0),
+    ("RV1 = TMOV20RP275E", 27.0, 12.6, 1.0, 90),
+    ("GRIDNET Adapter REV 1.4", 86.0, 71.5, 1.0),
     ("TX", 75.2, 21.65, 0.8),   # J2, a name beside each pin
     ("RX", 75.2, 24.19, 0.8),
     ("GND", 74.8, 26.73, 0.8),
@@ -470,6 +470,17 @@ def add_plane_zones(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM"
     return len(PLANES)
 
 
+# U4's heat copper: /ST_VSSA on B.Cu, (left, top, right, bottom) in mm. AN4068
+# 9.1.1 wants the area below "as large as possible" and tracks far from it. Up to
+# REV 1.3 it was 29mm2, cut in three by two tracks. It also carries the
+# amplifier's return: C26 and D10 stand at its lower end.
+HEAT_AREA = (57.0, 5.0, 69.4, 31.5)
+# The part of it that stays free of tracks. Beside it the copper takes what the
+# tracks leave: U4's pins need the way out.
+HEAT_KEEPOUT = ((60.3, 7.8), (68.2, 7.8), (68.2, 19.0), (66.6, 20.6), (66.6, 31.0), (60.3, 31.0))
+HEAT_AREA_NAME = "U4_HEAT"
+
+
 def add_keepout_zones(board: "pcbnew.BOARD") -> int:
     """Rule areas the autorouter has to respect, added at PLACEMENT time.
 
@@ -512,15 +523,20 @@ def add_keepout_zones(board: "pcbnew.BOARD") -> int:
         specs.append(("antenna-to-edge",
                       [(right, top), (BOARD_W, top), (BOARD_W, bottom), (right, bottom)]))
 
+    # 3. U4's heat copper on the underside: no tracks through it, vias are fine.
+    specs.append((HEAT_AREA_NAME, list(HEAT_KEEPOUT)))
+
     for name, points in specs:
+        heat = name == HEAT_AREA_NAME
         zone = pcbnew.ZONE(board)
         zone.SetIsRuleArea(True)
         zone.SetDoNotAllowTracks(True)
-        zone.SetDoNotAllowVias(True)
-        zone.SetDoNotAllowPads(True)
-        zone.SetDoNotAllowCopperPour(True)
+        zone.SetDoNotAllowVias(not heat)
+        zone.SetDoNotAllowPads(not heat)
+        zone.SetDoNotAllowCopperPour(not heat)
+        zone.SetDoNotAllowFootprints(False)
         layers = pcbnew.LSET()
-        for layer in ALL_COPPER:
+        for layer in (pcbnew.B_Cu,) if heat else ALL_COPPER:
             layers.AddLayer(layer)
         zone.SetLayerSet(layers)
         outline = zone.Outline()
@@ -953,6 +969,8 @@ def add_stitching_vias(board: "pcbnew.BOARD", gnd_net: "pcbnew.NETINFO_ITEM") ->
                 continue
             if not clear_of_copper(pt, clear):
                 continue
+            if HEAT_AREA[0] < x < HEAT_AREA[2] and HEAT_AREA[1] < y < HEAT_AREA[3]:
+                continue  # a GND via there is a hole in U4's heat copper
             make_via(board, gnd_net, pt.x, pt.y)
             count += 1
     return count
@@ -987,8 +1005,9 @@ def courtyard_boxes(board: "pcbnew.BOARD") -> List[Tuple[str, "pcbnew.BOX2I"]]:
 # a 2-side + vias PCB with a ground dissipating area on the bottom side". So
 # the area the vias need is VSSA, and until REV 0.7 there was none: the plane
 # under them is GND, which cut clearance around all sixteen, and DRC called
-# them dangling. 0.5mm past the pad keeps each island inside U4's own pin
-# ring, clear of the GND and +5V fanout vias that sit 1.6mm outside it.
+# them dangling. 0.5mm past the pad keeps the one on In1 inside U4's own pin
+# ring, clear of the GND and +5V fanout vias that sit 1.6mm outside it. The one
+# on B.Cu is HEAT_AREA.
 THERMAL_ISLANDS = {"U4": ("49", 0.5)}
 THERMAL_ISLAND_LAYERS = (pcbnew.In1_Cu, pcbnew.B_Cu)
 
@@ -1005,6 +1024,8 @@ def add_thermal_islands(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_I
         left, top = box.GetLeft() / 1e6 - margin, box.GetTop() / 1e6 - margin
         right, bottom = box.GetRight() / 1e6 + margin, box.GetBottom() / 1e6 + margin
         for layer in THERMAL_ISLAND_LAYERS:
+            if layer == pcbnew.B_Cu:
+                left, top, right, bottom = HEAT_AREA
             zone = pcbnew.ZONE(board)
             zone.SetLayer(layer)
             zone.SetNet(net)
@@ -1080,10 +1101,54 @@ def pour_ground(board_path: str) -> None:
 # chip. The router lays the pins beside them first and then finds no way: five
 # of seven attempts ended with pin 25 as the only thing unconnected.
 FIXED_TRACKS = (
-    ("/AC_N", pcbnew.F_Cu, 1.0, ((30.92, 8.19), (17.785, 8.19), (16.725, 9.25))),
-    ("/PLC_LINE", pcbnew.F_Cu, 1.0, ((30.92, 15.81), (30.0, 15.81), (15.81, 30.0), (10.2, 30.0))),
+    ("/AC_N", pcbnew.F_Cu, 1.0, ((30.92, 8.19), (23.185, 8.19), (22.125, 9.25))),
+    ("/PLC_LINE", pcbnew.F_Cu, 1.0, ((30.92, 15.81), (30.0, 15.81), (14.01, 31.8), (10.2, 31.8))),
+    ("/PLC_LINE_X1", pcbnew.F_Cu, 1.0, ((11.2, 25.35), (5.5, 25.35), (3.8, 27.05), (3.8, 31.8), (4.12, 38.8))),
+    # Everything else on 230 V. The autorouter knows the 2.5mm between these
+    # nets, but came out 0.01mm short of it. In the order of the current: plug,
+    # fuse, then varistor, C17, bleeders and choke; behind the choke C36 and U1.
+    ("/AC_L_IN", pcbnew.F_Cu, 1.0, ((15.81, 57.05), (18.65, 57.05), (26.0, 49.7))),
+    ("/AC_L", pcbnew.B_Cu, 1.0, ((26.0, 27.1), (26.0, 23.9), (18.875, 16.75))),
+    ("/AC_L", pcbnew.F_Cu, 1.0, ((18.875, 16.75), (11.2, 2.85))),
+    ("/AC_L", pcbnew.B_Cu, 1.0, ((26.0, 27.1), (20.5, 32.6), (20.5, 60.95), (17.05, 64.4))),
+    ("/AC_L", pcbnew.B_Cu, 1.0, ((14.58, 48.2), (14.58, 44.5), (20.5, 44.5))),
+    ("/AC_N", pcbnew.F_Cu, 1.0, ((8.19, 57.05), (4.55, 60.69), (4.55, 64.4))),
+    ("/AC_N", pcbnew.F_Cu, 1.0, ((8.19, 57.05), (4.42, 53.28), (4.42, 44.5), (7.5, 44.5), (13.2, 38.8), (14.28, 38.8))),
+    ("/AC_N", pcbnew.B_Cu, 1.0, ((14.28, 38.8), (15.4, 37.68), (15.4, 23.0), (14.6, 20.5), (14.6, 13.0), (18.35, 9.25), (22.125, 9.25))),
+    ("/AC_L_F", pcbnew.F_Cu, 1.0, ((17.05, 74.4), (18.45, 73.0), (26.1, 73.0))),
+    ("/AC_L_F", pcbnew.F_Cu, 1.0, ((17.05, 74.4), (17.05, 78.95), (15.0, 81.0))),
+    ("/AC_N_F", pcbnew.F_Cu, 1.0, ((4.55, 74.4), (5.0, 81.0))),
+    ("/AC_N_F", pcbnew.B_Cu, 1.0, ((5.0, 81.0), (9.1, 85.1), (20.0, 85.1), (26.1, 79.0))),
     ("/ST_VSSA", pcbnew.F_Cu, 0.2, ((61.25, 15.45), (61.25, 14.95), (61.75, 14.35))),
     ("/ST_VSSA", pcbnew.F_Cu, 0.2, ((66.25, 15.45), (66.25, 14.95), (65.75, 14.35))),
+    # The 5V from the HLK-5M05, up to 1A, past C1 to D5.
+    ("/PSU_5V", pcbnew.B_Cu, 1.0, ((59.7, 85.0), (59.7, 70.13), (67.03, 62.8))),
+    ("/PSU_5V", pcbnew.F_Cu, 0.4, ((67.03, 62.8), (67.1, 62.7), (67.1, 49.6), (67.1, 46.48), (65.92, 45.3), (64.6, 45.3), (60.52, 45.3))),
+    ("/PSU_5V", pcbnew.F_Cu, 1.0, ((67.1, 62.7), (67.1, 49.6))),      # wide but for the
+    ("/PSU_5V", pcbnew.F_Cu, 1.0, ((64.6, 45.3), (60.52, 45.3))),     # narrow place at C7
+    # The 12.6V converter. The MT3608's data sheet: capacitors close to the
+    # chip, the main current's tracks short and wide, "must be strictly
+    # followed". What switches 1.2 million times a second runs from U5's pin 1
+    # through D8 and C9 back to pin 2. Up to REV 1.3, D8 and C9 were 28mm apart.
+    ("/BOOST_SW", pcbnew.F_Cu, 0.8, ((80.86, 61.05), (80.6, 57.9))),
+    ("/BOOST_SW", pcbnew.F_Cu, 1.0, ((80.6, 57.9), (84.75, 56.2))),
+    ("/+12V", pcbnew.F_Cu, 1.0, ((76.6, 57.9), (77.3, 60.825))),
+    ("GND", pcbnew.F_Cu, 0.6, ((80.86, 62.0), (79.3, 62.0), (77.3, 63.775))),
+    ("GND", pcbnew.F_Cu, 0.6, ((77.3, 63.775), (77.3, 65.6))),
+    ("GND", pcbnew.F_Cu, 0.6, ((77.3, 63.775), (75.5, 63.775))),
+    ("+5V", pcbnew.F_Cu, 0.6, ((83.14, 62.0), (84.0, 62.0), (85.6, 61.425))),
+    ("+5V", pcbnew.F_Cu, 0.8, ((85.6, 61.425), (87.5, 61.425), (88.4, 61.425))),
+    ("+5V", pcbnew.F_Cu, 0.8, ((90.25, 56.2), (92.6, 56.2), (92.6, 57.2))),
+    ("GND", pcbnew.F_Cu, 0.6, ((85.6, 64.375), (87.4, 64.375))),
+    # The modem's amplifier: C26, D10 and U4's pad meet in the copper below.
+    ("/ST_VSSA", pcbnew.F_Cu, 1.0, ((64.5, 26.0), (64.2, 27.6), (64.0, 29.2))),
+    ("/ST_VSSA", pcbnew.F_Cu, 0.6, ((64.0, 29.2), (65.9, 29.2))),
+)
+# Vias at the ends or corners of those.
+FIXED_VIAS = (
+    ("GND", 77.3, 65.6), ("GND", 75.5, 63.775), ("GND", 87.4, 64.375),
+    ("+5V", 87.5, 61.425), ("+5V", 88.4, 61.425), ("+5V", 92.6, 56.2), ("+5V", 92.6, 57.2),
+    ("/ST_VSSA", 64.2, 27.6), ("/ST_VSSA", 65.9, 29.2),
 )
 
 
@@ -1091,7 +1156,9 @@ def add_fixed_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM
     for net_name, layer, width, points in FIXED_TRACKS:
         for x, y in (points[0], points[-1]):
             at = pcbnew.VECTOR2I(mm(x), mm(y))
-            if not any(p.GetNetname() == net_name and p.HitTest(at) for p in board.GetPads()):
+            if (net_name, x, y) in FIXED_VIAS:
+                continue
+            if not any(p.GetNetname() == net_name and p.HitTest(at) for p in (*board.GetPads(), *board.GetTracks())):
                 raise SystemExit(f"FIXED_TRACKS: no pad of {net_name} at ({x}, {y}) -- placement has moved")
         for (x1, y1), (x2, y2) in zip(points, points[1:]):
             track = pcbnew.PCB_TRACK(board)
@@ -1102,6 +1169,8 @@ def add_fixed_tracks(board: "pcbnew.BOARD", nets: Dict[str, "pcbnew.NETINFO_ITEM
             track.SetNet(nets[net_name])
             track.SetLocked(True)
             board.Add(track)
+    for net_name, x, y in FIXED_VIAS:
+        make_via(board, nets[net_name], mm(x), mm(y))
 
 
 def add_silkscreen(board: "pcbnew.BOARD") -> List[str]:
@@ -1450,23 +1519,28 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     # Order down the left edge follows the signal: the coupling path to the
     # line at the top, mains entry below it, the AC-DC module at the bottom.
     # F1 lies between J1 and everything else.
-    "C17": (5.5, 16.5, 90, "150nF X1"),      # X1 safety cap into AC_L
-    "L3": (7.0, 30.0, 180, "12uH"),          # coupling series inductor
-    "D1": (9.2, 38.0, 0, "P6KE15CA"),       # surge clamp behind C17
-    "R22": (9.5, 44.5, 180, "1M VR25"),        # discharges C17
+    "C17": (11.2, 14.1, 90, "150nF X1"),      # X1 safety cap into AC_L
+    "L3": (7.0, 31.8, 180, "12uH"),          # coupling series inductor
+    "D1": (9.2, 38.8, 0, "P6KE15CA"),       # surge clamp behind C17
+    "R22": (9.5, 44.5, 180, "1M VR25"),        # discharges C17 and C36
     "R9": (9.5, 48.2, 180, "1M VR25"),         # and again
     "J1": (12.0, 56.6, 0, "MAINS_L_N"),      # mains entry, left edge. Not further left:
                                              # the Wuerth block's silkscreen runs wider
                                              # than its courtyard.
-    "RV1": (15.1, 13.0, 90, "TMOV20RP275E"),      # MOV across L/N, behind the fuse
+    "RV1": (20.5, 13.0, 90, "TMOV20RP275E"),      # MOV across L/N, behind the fuse
     "F1": (26.0, 38.4, 90, "T1AH 250V"),     # 5x20 holder with cover
+
+    # The supply's filter. L4's pins 3 and 4 face J1 and F1, and C36 stands at
+    # the module's own pins.
+    "L4": (10.8, 69.4, 180, "2x100mH"),
+    "C36": (10.0, 81.0, 180, "100nF X2"),
 
     # --- The barrier itself ---------------------------------------------- #
     # Both of these have pads on both sides and are the only parts allowed to.
     # T1 sets HALF_GAP: its 10.16mm pad pitch less two 1.1mm pad radii.
     # U1's AC and DC pins are far more apart than the barrier needs.
     "T1": (36.0, 12.0, 180, "750510231"),   # rotated: secondary (10/7) faces the mains side
-    "U1": (34.8, 76.0, 0, "HLK-5M05"),
+    "U1": (42.9, 76.0, 0, "HLK-5M05"),
 
     # --- ST7580 ----------------------------------------------------------- #
     # REV 1.0 moved it 8mm right and 4mm down to make room for the parts of
@@ -1550,35 +1624,35 @@ PLACEMENT: Dict[str, Tuple[float, float, float, str]] = {
     "D5": (58.52, 45.3, 0, "SS34"),         # ORing, mains supply
     "D6": (58.52, 58.8, 0, "SS34"),         # ORing, bench supply
     "D7": (50.02, 45.3, 0, "SS34"),         # supercapacitor discharge
-    "D8": (79.02, 54.8, 0, "SS34"),         # boost rectifier
+    "D8": (78.6, 57.9, 0, "SS34"),         # boost rectifier
     "C1": (68.78, 62.8, 0, "220uF"),         # HLK output bulk
     "C7": (71.6, 47.6, 0, "1.5F 5.4V"),      # supercapacitor hold-up
     "R11": (47.8, 49.67, 0, "100R"),        # supercapacitor inrush limit
-    "C8": (60.82, 63.2, 0, "22uF"),         # boost input
-    "C9": (60.82, 67.2, 0, "22uF"),         # boost output
-    "L1": (88.0, 60.0, 0, "22uH"),          # boost inductor
-    "U5": (80.0, 60.0, 0, "MT3608"),        # 5V -> 12V boost
-    "R12": (79.0, 63.77, 0, "20k"),       # boost feedback, top
-    "R13": (80.0, 66.77, 0, "1k"),          # boost feedback, bottom
+    "C8": (85.6, 62.9, 270, "22uF"),         # boost input
+    "C9": (77.3, 62.3, 270, "22uF"),         # boost output
+    "L1": (87.5, 56.2, 180, "22uH"),          # boost inductor
+    "U5": (82.0, 62.0, 0, "MT3608"),        # 5V -> 12V boost
+    "R12": (80.2, 67.6, 0, "20k"),       # boost feedback, top
+    "R13": (80.2, 66.0, 0, "1k"),          # boost feedback, bottom
 
     # What holds the voltages if a part fails
-    "D13": (64.5, 71.6, 0, "SMAJ5.0A"),     # HLK output
+    "D13": (70.0, 71.6, 0, "SMAJ5.0A"),     # HLK output
     "U6": (85.5, 47.0, 0, "TL431B"),        # supercapacitor
     "R38": (89.5, 46.2, 0, "11k"),
     "R39": (89.5, 48.0, 0, "10k"),
-    "D12": (87.0, 66.3, 0, "BZT52C15"),     # boost output
-    "R31": (91.5, 66.3, 0, "1k"),
-    "R37": (91.5, 67.9, 0, "10k"),
-    "Q1": (95.2, 66.8, 0, "MMBT3904"),
-    "R10": (87.0, 68.4, 0, "100k"),
+    "D12": (87.0, 66.9, 0, "BZT52C15"),     # boost output
+    "R31": (91.5, 66.9, 0, "1k"),
+    "R37": (91.5, 68.5, 0, "10k"),
+    "Q1": (95.2, 67.4, 0, "MMBT3904"),
+    "R10": (87.0, 69.0, 0, "100k"),
 
     "J4": (87.5, 82.0, 90, "BENCH_5V"),        # for tests, inside the case
 
     # --- Seen through the closed case -------------------------------------- #
-    "D2": (60.0, 88.0, 0, "LED (green)"),      # power
-    "D3": (70.0, 88.0, 0, "LED (amber)"),      # PLC activity
-    "D4": (78.0, 88.0, 0, "LED (blue)"),       # Wi-Fi
-    "R1": (63.15, 77.05, 0, "1k"),
+    "D2": (68.4, 88.0, 0, "LED (green)"),      # power
+    "D3": (77.0, 88.0, 0, "LED (amber)"),      # PLC activity
+    "D4": (86.0, 88.0, 0, "LED (blue)"),       # Wi-Fi
+    "R1": (72.0, 77.05, 0, "1k"),
     "R2": (71.15, 81.55, 0, "330R"),
     "R3": (87.5, 41.5, 0, "330R"),
 }

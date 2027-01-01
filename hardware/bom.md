@@ -119,7 +119,8 @@ checked against the schematic directly.
 | 12 | Bench supply header | — | `J4` (`BENCH_5V`) — 1×2, 2.54mm, inside the case, for tests on 5V. It was a USB-C receptacle until REV 1.1 | 1 | $0.05 | $0.05 |
 | 13 | Coupling transformer | Würth Elektronik 750510231 | `T1` — PLC line coupling, 1:1 ±1%, 1mH, leakage ≤1µH, 30pF interwinding — the exact part AN4068 names (alternate: TDK SRW13EP-X05H002). REV 0.5 carried "WE-PLCC series, confirm against the application note"; that note has now been read, and every AN4068 Table 4 line is met except withstanding voltage, where Würth quotes 2000VAC/1s against Table 4's ≥4kV impulse figure — confirm with Würth before ordering ([`docs/plc-coupling.md`](../docs/plc-coupling.md)) | 1 | $2.00 | $2.00 |
 | 14 | Coupling inductor | Würth 7447779112 | `L3` — 12µH, 2.4A saturation, 58mΩ; AN4068 asks for ≥2A and ≤0.1Ω | 1 | $2.00 | $2.00 |
-| 15 | X1 safety capacitor | 150nF X1 MKP, p=15mm | `C17` — series coupling into the live conductor. X1 grade is a safety requirement, not a filter one: this part sits between the board's analog ground and 230V | 1 | $0.60 | $0.60 |
+| 15 | X1 safety capacitor | Vishay F339X141548KIP2T0, 150nF X1 480VAC | `C17` — series coupling into the live conductor. X1 grade is a safety requirement, not a filter one: this part sits between the board's analog ground and 230V. Its maker allows it in series with the mains; most X1 and X2 types are not for that | 1 | $1.00 | $1.00 |
+| 15a | Input filter | TDK B82731M2351A030 (2×100mH, 0.35A), 100nF X2 310VAC | `L4`, `C36` — between the mains and `U1`. The choke's stray inductance of 1mH keeps `C36` from loading the signal | 1 set | $2.10 | $2.10 |
 | 16 | Coupling passives | 150µH + 12nF (Rx resonance), 10µF/50V X5R (DC block), 68pF/1nF C0G + 5.1k/22k/33k/10k/1k/150R (Tx active filter) | `L2` (TDK NLCV32T-151K, 6.1Ω), `C15`, `C16`, `C12`–`C14`, `C24`, `C25`, `C27`–`C29` and the Tx filter resistor network — the rest of the line coupling, values rescaled from AN4068's A-band reference design to GRIDNET's 95–140kHz band, see [`docs/plc-coupling.md`](../docs/plc-coupling.md) | 1 set | $0.80 | $0.80 |
 | 17 | Mains header | Würth Elektronik 691311400102 | `J1` (`MAINS_L_N`) — WR-TBL series 3114, closed vertical PCB header, 2-pole, 7.62mm pitch, 300V / 20A (UL), 1600 VAC withstanding. The pitch is not a preference: the 5.08mm placeholder left 2.08mm between its own pads against the `Mains` netclass's standards-derived 2.5mm L-to-N rule, so it failed DRC on its own connector. The current rating is irrelevant here — the HLK-5M05 draws about 30mA at 230V — the pitch is what the clearance rule buys. This is the part the PCB footprint already uses | 1 | $0.42 | $0.42 |
 | 18 | Mains header mating plug | Würth Elektronik 691351400002 | Female plug for item 17 — the Schuko plug's L/N wires terminate here, and it plugs onto `J1`. **A pluggable header is only half a connector**; this part was missing from the BOM entirely through REV 0.9, so the board could have been fabricated with no way to attach mains wiring. Kept pluggable rather than swapped for a one-piece block because being able to detach mains from the board without desoldering is worth $1.25 during prototype bring-up | 1 | $1.25 | $1.25 |
@@ -127,7 +128,7 @@ checked against the schematic directly.
 | 20 | Programming header | — | `J2` (ESP32-C3 UART0 with `IO9` and `EN`) — without it nothing can be written into the module | 1 | $0.20 | $0.20 |
 | 21 | Passive components | — | All the rest. **`FB1` is not a signal bead**: it is the ST7580's VSS–GND bridge, and the amplifier's supply current returns through it. Murata BLM21PG300SN1D, 30Ω, 3A; `FB2` is BLM21PG331SN1D | — | $2.00 | $2.00 |
 | 22 | Protection against a failed part | BZT52C15, MMBT3904, TL431BIDBZR, SMAJ5.0A | `D12` with `Q1` switches the boost converter off above some 15V, `U6` keeps `C7` below its 5.4V, `D13` clamps the output of `U1`. With `R10`, `R31`, `R37`–`R39`. TI's pins for `U6`: other makers swap 1 and 2 | 1 set | $0.25 | $0.25 |
-| | | | | | **Board 1 Total** | **~$31.77** |
+| | | | | | **Board 1 Total** | **~$34.27** |
 
 > **On the one-piece alternative.** Würth 691214410002 (WR-TBL 2144, 7.62mm
 > horizontal entry, rising cage clamp) would replace both items above with a
@@ -290,11 +291,11 @@ Grouped by the two products this project actually builds.
 | Keyboard board fabrication | ~$30.00 |
 | *Terminal subtotal* | *~$169.57* |
 | **PLC Adapter** | |
-| Board 1 — PLC / Power | ~$31.77 |
+| Board 1 — PLC / Power | ~$34.27 |
 | Non-PCB parts (cord, enclosure) | ~$12.30 |
 | Board 1 fabrication | ~$20.00 |
-| *Adapter subtotal* | *~$64.07* |
-| **TOTAL (single prototype, one of each)** | **~$233.64** |
+| *Adapter subtotal* | *~$66.57* |
+| **TOTAL (single prototype, one of each)** | **~$236.14** |
 
 REV 0.4 totaled ~$135.80 and the top-level README separately claimed ~$112;
 REV 0.8 corrected those to ~$166.65. That figure did not survive either — it
@@ -304,7 +305,7 @@ the duplicate takes $14.60 of parts and $5.00 of fabrication off; adding the
 five components Board 1's schematic has but its BOM never listed (ESP32-C3,
 AMS1117-3.3, 8MHz crystal, 3 status LEDs, 2 programming headers) puts $1.80
 back, and pricing `J1` as the real part plus the mating plug it needs adds
-another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it was ~$212.21, and with a real battery pack and speaker it was ~$231.38, and with a charger that keeps up it is **~$233.64**.
+another $1.37 over the header it replaced. Net: ~$150.22; the USB protection chip of Main Board REV 1.1 made it ~$150.37, and choosing a real display made it ~$155.68. The 20 keys on the right were in the README but never here; with them, four arrow keys and no TrackPoint it was ~$162.83, the board that carries the keys made it ~$193.91, and the repair of Board 1 (fuse, clamps, a supercapacitor that can give the current) made it ~$202.41, and a varistor with a thermal cutoff in place of a plain one, less the USB-C connector, made it ~$203.76. With a real case, a cord and a gland it was ~$211.56, with the protection of REV 1.2 ~$212.11, and at the price somebody really asks for the GD32VF103CBT6 ~$217.21. With a case for the Terminal that is drawn and not only estimated it was ~$212.21, and with a real battery pack and speaker it was ~$231.38, and with a charger that keeps up it was ~$233.64, and with the input filter of Board 1's REV 1.4 and a better `C17` it is **~$236.14**.
 
 The display module remains the single largest line at $37.31 — more than
 either PCB and its parts.
